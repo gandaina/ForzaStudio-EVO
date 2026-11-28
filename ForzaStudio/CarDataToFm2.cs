@@ -721,6 +721,20 @@ namespace ForzaStudio
             return (id == null || id is DBNull) ? -1 : Convert.ToInt64(id, CultureInfo.InvariantCulture);
         }
 
+        // The stock aspiration of a source engine (Data_Engine.AspirationID_Stock: 1 natural, 2-4 turbo single / twin / quad), -1 if unknown.
+        private static long StockAspiration(SqliteDatabase db, object engine)
+        {
+            try
+            {
+                object a = db.Scalar("SELECT AspirationID_Stock FROM Data_Engine WHERE EngineID = ?", engine);
+                return (a == null || a is DBNull) ? -1 : Convert.ToInt64(a, CultureInfo.InvariantCulture);
+            }
+            catch (InvalidOperationException)
+            {
+                return -1;
+            }
+        }
+
         // The source rows of a pair, merged by level when the pair has front / rear tables; ordered by level (and Sequence).
         private static List<Dictionary<string, object>> SourceRows(SqliteDatabase db, Pair pair, long car, long engine = -1)
         {
@@ -735,6 +749,9 @@ namespace ForzaStudio
             }
             List<Dictionary<string, object>> merged = new List<Dictionary<string, object>>();
             List<List<Dictionary<string, object>>> sides = new List<List<Dictionary<string, object>>>();
+            List<Dictionary<string, object>> firstTurbo = null, aspirationTurbo = null;
+            int turboIndex = -1;
+            long stockAspiration = (pair.Sources.Length > 1 && pair.Table == "List_UpgradeEngineTurbo") ? StockAspiration(db, key) : -1;
             foreach (string[] source in pair.Sources)
             {
                 if (!HasTable(db, source[0]))
@@ -756,10 +773,27 @@ namespace ForzaStudio
                 }
                 if (pair.Sources.Length > 1 && pair.Table == "List_UpgradeEngineTurbo")
                 {
+                    // FM2 has one turbo table: the source table holding the stock turbo, else the one of the stock aspiration
+                    // (2 single, 3 twin, 4 quad), else the first with rows (a natural engine's conversion kits). Taking the
+                    // first with rows lost the stock turbo of FH1 BMW_1M_11 (stock in TurboTwin, kits in TurboSingle):
+                    // in FM2 189 kW / 340 Nm / PI 0.276 instead of 250 kW / 450 Nm / PI 0.419 (2026-11-28).
+                    turboIndex = Array.IndexOf(pair.Sources, source);
                     if (rows.Count > 0)
                     {
-                        merged = rows;
-                        break;
+                        if (rows.Exists(delegate(Dictionary<string, object> r) { return D(Get(r, "IsStock")) == 1; }))
+                        {
+                            merged = rows;
+                            firstTurbo = aspirationTurbo = null;
+                            break;
+                        }
+                        if (aspirationTurbo == null && stockAspiration == turboIndex + 2)
+                        {
+                            aspirationTurbo = rows;
+                        }
+                        if (firstTurbo == null)
+                        {
+                            firstTurbo = rows;
+                        }
                     }
                     continue;
                 }
@@ -767,6 +801,10 @@ namespace ForzaStudio
                 {
                     sides.Add(rows);
                 }
+            }
+            if (aspirationTurbo != null || firstTurbo != null)
+            {
+                merged = aspirationTurbo ?? firstTurbo;
             }
             if (sides.Count == 1)
             {
