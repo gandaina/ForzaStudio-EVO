@@ -1300,6 +1300,17 @@ namespace ForzaStudio
                 List<string> parts = new List<string>();
                 int built0 = 0;
                 int atlasRenames = 0;
+                // The body copied into the cockpit is its A pillar (user 2026-11-29: "body me lo chiami a_pillar"),
+                // FM4's cockpit part for the pillars. Left as body when the source already has an a_pillar.
+                if (cockpit && built.Find("a_pillar") == null)
+                {
+                    CarbinModel.Section pillar = built.Find("body");
+                    if (pillar != null)
+                    {
+                        pillar.Name = "a_pillar";
+                        this.Line("  {0}: the body's copy is named a_pillar", name);
+                    }
+                }
                 foreach (CarbinModel.Section section in built.Sections)
                 {
                     parts.Add(section.Name);

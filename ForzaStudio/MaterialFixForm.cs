@@ -59,6 +59,11 @@ namespace ForzaStudio
         private int rowIndex;
         private bool filling;
 
+        // A traffic car (placeholder close-ups in the source) or an FM2 car (none): _lod0 / _cockpit are not listed nor searched. Its _lod0 /
+        // _cockpit are placeholders in the source and rebuilt from the main model by the port, so a fix there is the main
+        // one's (user 2026-11-29). Set before ShowDialog.
+        public bool MainModelOnly { get; set; }
+
         // FM4 / FM3 Review grid: Where (parts) / Problem / Fix; carZip: the car's zip in the trial folder (null or missing:
         // the choices only, no picture).
         public MaterialFixForm(DataGridView grid, int row, string carZip, string gameRoot, Recommended recommended)
@@ -290,7 +295,8 @@ namespace ForzaStudio
                     string name = entry.Name;
                     bool isMain = string.Equals(name, main, StringComparison.OrdinalIgnoreCase);
                     if (!name.EndsWith(".carbin", StringComparison.OrdinalIgnoreCase)
-                        || name.IndexOf("_caliper", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("_rotor", StringComparison.OrdinalIgnoreCase) >= 0)
+                        || name.IndexOf("_caliper", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("_rotor", StringComparison.OrdinalIgnoreCase) >= 0
+                        || (this.MainModelOnly && (name.IndexOf("_lod0", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("_cockpit", StringComparison.OrdinalIgnoreCase) >= 0)))
                     {
                         continue;
                     }

@@ -764,6 +764,8 @@ namespace ForzaStudio
                 this.trialFolderOf.TryGetValue(this.reviewCar, out folder);
                 using (MaterialFixForm form = new MaterialFixForm(this.review, e.RowIndex, MaterialFixForm.TrialCarZip(folder, this.reviewCar), this.targetBox.Text.Trim(), RecommendedFix))
                 {
+                    Car shownCar = this.horizonCars.Find(delegate(Car c) { return string.Equals(c.MediaName, this.reviewCar, StringComparison.OrdinalIgnoreCase); });
+                    form.MainModelOnly = shownCar != null && (shownCar.Traffic || shownCar.Game == ForzaGame.Motorsport2);   // close-ups built by the port from the main model
                     form.ShowDialog(this);
                 }
             };

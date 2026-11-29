@@ -60,6 +60,7 @@ namespace ForzaStudio
             public string CarZip;       // the source car's zip and its wheel's (the plans' models), shown by the Materials double-click
             public string WheelZip;
             public string SourceRoot;   // the source game folder (its texture table for those models)
+            public bool Traffic;        // placeholder close-ups: Fix material shows the main carbin only
             public HashSet<string> Skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // the user's choices in the Materials grid: source material -> FM2 material (no entry: left as it is)
             public Dictionary<string, string> CarMaterials = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1365,6 +1366,7 @@ namespace ForzaStudio
             };
             using (MaterialFixForm form = new MaterialFixForm(this.materials, index, zipOf, current.SourceRoot, recommended, 2, 1, 3))
             {
+                form.MainModelOnly = current.Traffic;
                 form.ShowDialog(this);
             }
         }
@@ -2017,6 +2019,7 @@ namespace ForzaStudio
                 made.CarZip = GamePaths.FindCar(port.SourceRoot, car.MediaName);
                 made.WheelZip = port.PlannedWheelZip;
                 made.SourceRoot = port.SourceRoot;
+                made.Traffic = car.Traffic;
                 made.CarMaterials = carMaterials;
                 made.WheelMaterials = wheelMaterials;
                 if (record != null)

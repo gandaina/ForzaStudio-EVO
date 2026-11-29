@@ -80,6 +80,12 @@ namespace ForzaStudio
         // Colors every control below root (call again after adding controls).
         public static void Apply(Control root)
         {
+            // The part viewport keeps its own colours: a Transparent label or check box inside it repaints its parent,
+            // whose paint redraws the scene and invalidates the label again, a loop that starved the Fix material window (E12).
+            if (root is PartPreviewControl)
+            {
+                return;
+            }
             Form form = root as Form;
             if (form != null && AppIcon != null)
             {
