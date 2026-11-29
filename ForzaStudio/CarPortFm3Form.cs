@@ -47,6 +47,7 @@ namespace ForzaStudio
             public SourceCar Car;
             public string Donor;
             public CarChoices Choices;  // arcade, make, sound, brakes chosen when the car was added
+            public int Review = -1;     // after a Trial Pack: the car's things to fix (the Review tab's count); -1: no trial yet
         }
 
         private readonly PortMode mode;
@@ -348,12 +349,17 @@ namespace ForzaStudio
             return GameInfo.ConfiguredFolder(ForzaGame.Motorsport4) ?? "";
         }
 
-        // The FM3 folder: the last one used for this window, else Tools > Settings > Folder.FM3; an import goes to its test copy
-        // (<folder>_DEV) when there is one, never to the clean game.
+        // The FM3 folder. DLC mode: always Tools > Settings > Folder.FM3, the game the packs are built against (user 2026-11-29:
+        // a pack built against a remembered FM3_Extracted while the game ran FM3_Extracted_DEV gave the Huayra the name keys
+        // of the R8 GT installed there). Import: the last one used here, else Folder.FM3's test copy (<folder>_DEV) when there
+        // is one, never the clean game.
         private static string DefaultTarget(PortMode mode)
         {
-            string key = (mode == PortMode.Dlc) ? "PortFm3.DlcTarget" : "PortFm3.Target";
-            string last = AppSettings.Get(key, "");
+            if (mode == PortMode.Dlc)
+            {
+                return GameInfo.ConfiguredFolder(ForzaGame.Motorsport3) ?? "";
+            }
+            string last = AppSettings.Get("PortFm3.Target", "");
             if (last.Length > 0 && Directory.Exists(last))
             {
                 return last;
@@ -583,7 +589,10 @@ namespace ForzaStudio
                 return;
             }
             AppSettings.Set("PortFm3.Source", source);
-            AppSettings.Set((this.mode == PortMode.Dlc) ? "PortFm3.DlcTarget" : "PortFm3.Target", target);
+            if (this.mode != PortMode.Dlc)
+            {
+                AppSettings.Set("PortFm3.Target", target);     // DLC mode does not remember one: it is always the settings' folder
+            }
             // The source game's DLC packages: FM4's with an FM4 source, FM2's with an FM2 source (2026-11-22, through the FM4
             // form as the FM2 game's cars); a Horizon source lists the game's own cars only.
             bool fm2 = game == ForzaGame.Motorsport2;
@@ -1601,6 +1610,7 @@ namespace ForzaStudio
             this.packList.Columns.Add("Car", 140);
             this.packList.Columns.Add("Media name", 120);
             this.packList.Columns.Add("Template", 100);
+            this.packList.Columns.Add("Review", 70);     // after Trial Pack: "ok" / "N to see", as the FM4 window (user 2026-11-29)
             this.packList.SelectedIndexChanged += delegate { this.UpdateButtons(); this.ShowPackFixes(); };
             StyleList(this.packList);
 
@@ -1795,6 +1805,18 @@ namespace ForzaStudio
         private void PackChanged()
         {
             this.packTrialFolder = null;
+            this.FillPackList();
+            this.status.Text = this.pack.Count + " car(s) in the pack. Trial Pack next.";
+            this.SavePack();      // D5: the pack is remembered between sessions
+            this.UpdateButtons();
+        }
+
+        // The pack's rows; Review = the Review tab's count of the car's last Trial Pack, as the FM4 window's pack list:
+        // empty before a trial, "ok" with nothing to fix, else "N to see" (user 2026-11-29).
+        private void FillPackList()
+        {
+            PackItem selected = (this.packList.SelectedItems.Count == 1) ? (PackItem) this.packList.SelectedItems[0].Tag : null;
+            this.packList.BeginUpdate();
             this.packList.Items.Clear();
             foreach (PackItem item in this.pack)
             {
@@ -1802,11 +1824,16 @@ namespace ForzaStudio
                 row.Tag = item;
                 row.SubItems.Add(item.Car.MediaName);
                 row.SubItems.Add(item.Donor);
+                row.SubItems.Add(ReviewText(item.Review));
+                row.Selected = item == selected;
                 this.packList.Items.Add(row);
             }
-            this.status.Text = this.pack.Count + " car(s) in the pack. Trial Pack next.";
-            this.SavePack();      // D5: the pack is remembered between sessions
-            this.UpdateButtons();
+            this.packList.EndUpdate();
+        }
+
+        internal static string ReviewText(int count)
+        {
+            return (count < 0) ? "" : (count == 0) ? "ok" : count.ToString(CultureInfo.InvariantCulture) + " to see";
         }
 
         private void RunPackTrial()
@@ -1917,6 +1944,12 @@ namespace ForzaStudio
                     {
                         this.issuesOf[pair.Key] = pair.Value;
                     }
+                    foreach (PackItem item in this.pack)
+                    {
+                        List<CarPort.Issue> found;
+                        item.Review = foundInPack.TryGetValue(item.Car.MediaName, out found) ? ((found == null) ? 0 : found.Count) : -1;
+                    }
+                    this.FillPackList();
                     this.ShowPackTrialFixes();
                     if (error != null)
                     {

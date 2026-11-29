@@ -1089,11 +1089,17 @@ namespace ForzaStudio
             string newPrefix = this.carName.ToLowerInvariant();
             int models = 0;
             int textures = 0;
+            int animations = 0;
             foreach (ForzaZip.Entry entry in from.Entries)
             {
                 string name = entry.Name.ToLowerInvariant();
                 if (name == "versiondata.xml" || name == "buildnumber.txt" || name.EndsWith("_build_report.html") || name == "port_log.txt")
                 {
+                    continue;
+                }
+                if (name.EndsWith(".gr2") || name == "caranimationevents.xml")
+                {
+                    animations++;   // FM3 has no moving parts: no FM3 car has .gr2 / animation events (0 of 311; user 2026-11-29)
                     continue;
                 }
                 if (name.StartsWith("digitalgauge/") || name.StartsWith("digitalgauge\\"))
@@ -1134,6 +1140,10 @@ namespace ForzaStudio
                     data = Fm3Textures.FromMotorsport4(data, name);
                     textures++;
                 }
+                else if (name == "carattribs.xml")
+                {
+                    data = WithoutAnimations(data);
+                }
                 if (name.StartsWith(oldPrefix))
                 {
                     name = newPrefix + name.Substring(oldPrefix.Length);
@@ -1142,9 +1152,37 @@ namespace ForzaStudio
             }
             string target = Path.Combine(Path.Combine(Path.Combine(this.TargetRoot, "Media"), "Cars"), this.carName + ".zip");
             this.Line("car zip: {0} models, {1} textures converted, {2} entries (headers of {3})", models, textures, car.Entries.Count, this.DonorMediaName);
+            if (animations > 0)
+            {
+                this.Line("car zip: {0} animation file(s) (.gr2, caranimationevents.xml) and CarAttribs <Animations> left out: FM3 has no moving parts, the parts stay still", animations);
+            }
             this.ReviewMaterials();
             this.SaveNew(car, target, null);
             this.PortDash(from);
+        }
+
+        // CarAttribs.xml without its <Animations> element (FM3 reads no Granny animations); the rest byte for byte, BOM kept.
+        private static byte[] WithoutAnimations(byte[] data)
+        {
+            bool bom = data.Length >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF;
+            string text = Encoding.UTF8.GetString(data, bom ? 3 : 0, data.Length - (bom ? 3 : 0));
+            string cut = System.Text.RegularExpressions.Regex.Replace(text, @"[ \t]*<Animations\s*/>\r?\n?|[ \t]*<Animations>.*?</Animations>\r?\n?", "",
+                System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (cut.Length == text.Length)
+            {
+                return data;
+            }
+            byte[] body = Encoding.UTF8.GetBytes(cut);
+            if (!bom)
+            {
+                return body;
+            }
+            byte[] withBom = new byte[body.Length + 3];
+            withBom[0] = 0xEF;
+            withBom[1] = 0xBB;
+            withBom[2] = 0xBF;
+            Buffer.BlockCopy(body, 0, withBom, 3, body.Length);
+            return withBom;
         }
 
         // The FM4 car's digital dash as FM3 keeps it: Data_Car.GaugeID -> List_DigitalGauges.MediaName "Dash_<car>" -> Media\DigitalGauges\Dash_<car>.zip

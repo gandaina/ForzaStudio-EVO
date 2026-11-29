@@ -25,6 +25,7 @@ namespace ForzaStudio
             public SourceCar Car;
             public Fm2PortRecord Choice;    // template, variants left out, materials, sound, swaps, make
             public long CarId;              // given by the last Trial Pack; 0: none yet
+            public int Review = -1;         // after a Trial Pack: the car's review lines to see (errors + warnings, the Review tab's count); -1: no trial yet
         }
 
         private const char PackLineSeparator = '|';
@@ -205,6 +206,7 @@ namespace ForzaStudio
             this.packList.Columns.Add("Media name", 120);
             this.packList.Columns.Add("Template", 110);
             this.packList.Columns.Add("Id", 44);
+            this.packList.Columns.Add("Review", 70);     // after Trial Pack: "ok" / "N to see", as the FM4 window (user 2026-11-29)
             this.packList.SelectedIndexChanged += delegate { this.UpdateButtons(); };
             this.packList.DoubleClick += delegate { this.SelectPackCar(); };
             CarPortFm3Form.StyleList(this.packList);
@@ -425,6 +427,7 @@ namespace ForzaStudio
                 row.SubItems.Add(item.Car.TargetMedia);
                 row.SubItems.Add(item.Choice.Template);
                 row.SubItems.Add((item.CarId > 0 && this.packTrialFolder != null) ? item.CarId.ToString(CultureInfo.InvariantCulture) : "");
+                row.SubItems.Add(CarPortFm3Form.ReviewText(item.Review));
                 row.Selected = item == selected;
                 this.packList.Items.Add(row);
             }
@@ -838,6 +841,9 @@ namespace ForzaStudio
                     {
                         long id;
                         item.CarId = ids.TryGetValue(item, out id) ? id : 0;
+                        List<ReviewRow> rows;
+                        item.Review = reviews.TryGetValue(item.Car.MediaName, out rows)
+                            ? rows.FindAll(delegate(ReviewRow r) { return r.Kind == ReviewKind.Error || r.Kind == ReviewKind.Warning; }).Count : -1;
                     }
                     this.report.Text = ((failed != null) ? "TRIAL PACK FAILED (" + failed + "): nothing can be built until it goes through.\r\n\r\n" : "TRIAL PACK: " + items.Count + " car(s) ported into the stage.\r\n\r\n") + text.ToString();
                     this.tabs.SelectedIndex = 0;
