@@ -62,9 +62,9 @@ namespace ForzaStudio
             string[] hints =
             {
                 "Select: click a point, or drag a box (Ctrl adds, Alt removes)  (Q)",
-                "Move the selected points: drag  (W)",
+                "Move the selected points: drag the red arrow for U only, the green one for V only, the square or anywhere else for both  (W)",
                 "Rotate the selected points around their centre: drag  (E)",
-                "Scale the selected points from their centre: drag  (R)"
+                "Scale the selected points from their centre: drag the red arm for U only, the green one for V only, the square for both (right / up grows); anywhere else: both, by the distance from the centre  (R)"
             };
             Bitmap[] icons = { ToolIcons.UvSelect(), ToolIcons.UvMove(), ToolIcons.UvRotate(), ToolIcons.UvScale() };
             for (int i = 0; i < 4; i++)
@@ -477,6 +477,16 @@ namespace ForzaStudio
             private System.Drawing.Point dragStart, dragLast;
             private Vector2 pivot;
 
+            // The gizmo on the selection (Move and Scale): a red U arm to the right, a green V arm upwards and a
+            // square in the middle. Dragging an arm keeps the other axis as it is; the square, or a drag anywhere
+            // else, works on both. Rotate shows a ring only (one axis anyway).
+            private const float GizmoArm = 70f;          // pixels, whatever the zoom
+            private const float GizmoGrab = 8f;          // pixels around a handle that take the click
+            private const float GizmoBox = 7f;           // half size of the centre square
+            private const int AxisFree = -1, AxisU = 0, AxisV = 1, AxisBoth = 2;
+            private int gizmoHover = AxisFree;
+            private int dragAxis = AxisFree;
+
             public Canvas(UvSession session, Bitmap texture, UvMapperForm owner)
             {
                 this.session = session;
@@ -591,6 +601,93 @@ namespace ForzaStudio
                         }
                     }
                 }
+                this.DrawGizmo(g);
+            }
+
+            private bool HasGizmo
+            {
+                get { return this.Selection.Count > 0 && this.CurrentTool != Tool.Select; }
+            }
+
+            // The gizmo's centre on screen: the middle of the selection's bounds.
+            private PointF GizmoCentre()
+            {
+                Vector2 c = this.Centre();
+                return this.ToScreen(c.X, c.Y);
+            }
+
+            private void DrawGizmo(Graphics g)
+            {
+                if (!this.HasGizmo)
+                {
+                    return;
+                }
+                SmoothingMode old = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                PointF c = this.GizmoCentre();
+                int active = this.dragging ? this.dragAxis : this.gizmoHover;
+                if (this.CurrentTool == Tool.Rotate)
+                {
+                    using (Pen ring = new Pen(System.Drawing.Color.FromArgb(90, 160, 255), 2f))
+                    {
+                        g.DrawEllipse(ring, c.X - GizmoArm, c.Y - GizmoArm, GizmoArm * 2, GizmoArm * 2);
+                    }
+                    g.SmoothingMode = old;
+                    return;
+                }
+                bool scale = this.CurrentTool == Tool.Scale;
+                this.DrawArm(g, c, new PointF(c.X + GizmoArm, c.Y), active == AxisU ? System.Drawing.Color.Yellow : System.Drawing.Color.FromArgb(230, 60, 60), scale, "U");
+                this.DrawArm(g, c, new PointF(c.X, c.Y - GizmoArm), active == AxisV ? System.Drawing.Color.Yellow : System.Drawing.Color.FromArgb(80, 200, 90), scale, "V");
+                using (Pen box = new Pen(active == AxisBoth ? System.Drawing.Color.Yellow : System.Drawing.Color.WhiteSmoke, 1.5f))
+                {
+                    g.DrawRectangle(box, c.X - GizmoBox, c.Y - GizmoBox, GizmoBox * 2, GizmoBox * 2);
+                }
+                g.SmoothingMode = old;
+            }
+
+            private void DrawArm(Graphics g, PointF from, PointF to, System.Drawing.Color color, bool scale, string label)
+            {
+                using (Pen pen = new Pen(color, 2f))
+                using (SolidBrush brush = new SolidBrush(color))
+                {
+                    float dx = to.X - from.X, dy = to.Y - from.Y, length = (float) Math.Sqrt((dx * dx) + (dy * dy));
+                    float ux = dx / length, uy = dy / length;
+                    g.DrawLine(pen, from.X + (ux * GizmoBox), from.Y + (uy * GizmoBox), to.X, to.Y);
+                    if (scale)
+                    {
+                        g.FillRectangle(brush, to.X - 5, to.Y - 5, 10, 10);
+                    }
+                    else
+                    {
+                        // arrow head: 12 px long, 6 px each side
+                        PointF tip = new PointF(to.X + (ux * 12), to.Y + (uy * 12));
+                        g.FillPolygon(brush, new PointF[] { tip, new PointF(to.X - (uy * 6), to.Y + (ux * 6)), new PointF(to.X + (uy * 6), to.Y - (ux * 6)) });
+                    }
+                    g.DrawString(label, this.Font, brush, to.X + (ux * 16) - 4 + (uy == 0 ? 0 : 6), to.Y + (uy * 16) - 7);
+                }
+            }
+
+            // The handle under a screen point: AxisU, AxisV, AxisBoth (centre square) or AxisFree.
+            private int GizmoHit(System.Drawing.Point p)
+            {
+                if (!this.HasGizmo || this.CurrentTool == Tool.Rotate)
+                {
+                    return AxisFree;
+                }
+                PointF c = this.GizmoCentre();
+                if (Math.Abs(p.X - c.X) <= GizmoBox + 2 && Math.Abs(p.Y - c.Y) <= GizmoBox + 2)
+                {
+                    return AxisBoth;
+                }
+                if (SegmentDistance(p, new PointF(c.X + GizmoBox, c.Y), new PointF(c.X + GizmoArm + 12, c.Y)) <= GizmoGrab)
+                {
+                    return AxisU;
+                }
+                if (SegmentDistance(p, new PointF(c.X, c.Y - GizmoBox), new PointF(c.X, c.Y - GizmoArm - 12)) <= GizmoGrab)
+                {
+                    return AxisV;
+                }
+                return AxisFree;
             }
 
             // The faces whose three points are all selected get a translucent fill.
@@ -743,6 +840,7 @@ namespace ForzaStudio
                 }
                 else if (this.Selection.Count > 0)
                 {
+                    this.dragAxis = this.GizmoHit(e.Location);
                     this.undo.Add(this.session.Snapshot());
                     this.dragging = true;
                     Vector2 min, max;
@@ -769,14 +867,39 @@ namespace ForzaStudio
                 }
                 if (!this.dragging)
                 {
+                    int hover = this.GizmoHit(e.Location);
+                    if (hover != this.gizmoHover)
+                    {
+                        this.gizmoHover = hover;
+                        this.Invalidate();
+                    }
                     return;
                 }
                 Vector2 pivotScreen = new Vector2(this.ToScreen(this.pivot.X, this.pivot.Y).X, this.ToScreen(this.pivot.X, this.pivot.Y).Y);
                 if (this.CurrentTool == Tool.Move)
                 {
-                    Vector2 delta = new Vector2((e.X - this.dragLast.X) / this.zoom, (e.Y - this.dragLast.Y) / this.zoom);
+                    Vector2 delta = new Vector2(this.dragAxis == AxisV ? 0f : (e.X - this.dragLast.X) / this.zoom, this.dragAxis == AxisU ? 0f : (e.Y - this.dragLast.Y) / this.zoom);
                     this.session.Transform(this.Selection, this.pivot, 1f, 0f, 0f, 1f, delta);
                     this.pivot += delta;
+                }
+                else if (this.CurrentTool == Tool.Scale && (this.dragAxis == AxisU || this.dragAxis == AxisV))
+                {
+                    // One axis: the distance from the pivot along it, before and after (crossing the pivot flips).
+                    bool u = this.dragAxis == AxisU;
+                    float before = u ? this.dragLast.X - pivotScreen.X : pivotScreen.Y - this.dragLast.Y;
+                    float after = u ? e.X - pivotScreen.X : pivotScreen.Y - e.Y;
+                    if (Math.Abs(before) > 4f && Math.Abs(after) > 4f)
+                    {
+                        float k = after / before;
+                        this.session.Transform(this.Selection, this.pivot, u ? k : 1f, 0f, 0f, u ? 1f : k, Vector2.Zero);
+                    }
+                }
+                else if (this.CurrentTool == Tool.Scale && this.dragAxis == AxisBoth)
+                {
+                    // The centre square: both axes the same, right / up grows, left / down shrinks.
+                    float step = (e.X - this.dragLast.X) - (e.Y - this.dragLast.Y);
+                    float k = (float) Math.Exp(step / 150.0);
+                    this.session.Transform(this.Selection, this.pivot, k, 0f, 0f, k, Vector2.Zero);
                 }
                 else if (this.CurrentTool == Tool.Rotate)
                 {
@@ -803,7 +926,12 @@ namespace ForzaStudio
             protected override void OnMouseUp(MouseEventArgs e)
             {
                 this.panning = false;
-                this.dragging = false;
+                if (this.dragging)
+                {
+                    this.dragging = false;
+                    this.dragAxis = AxisFree;
+                    this.Invalidate();
+                }
                 if (this.boxing && e.Button == MouseButtons.Left)
                 {
                     if (!this.region.Release(e.Location))

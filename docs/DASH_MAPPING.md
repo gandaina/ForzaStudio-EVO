@@ -20,3 +20,14 @@ UV layout (LOD 0, UV set 1) of the chosen materials of all the car's model files
 
 ## Next (proposed, not done)
 Export the dash itself (Dash view, at its real extent, scale chosen) as a TGA to use as the reference texture in ZModeler, with the mesh's UV rectangle drawn over it. Check in game on the original Brera whether the Background (300x512) fills the screen quad exactly (then the rule is "UV window = dash extent").
+
+## 2026-11-29: the virtual canvas is 1280 x 720, centred on the dash origin
+Harness `E:\DEV\fm4dev\anark\uvdash\uvdash.exe <cars dir> [car]` (UV1 islands of `digital_gauge` in `_cockpit.carbin` LOD0 vs the dash rectangles).
+- Rule: **u = 0.5 + x / 1280, v = 0.5 - y / 720** (x, y = dash units as in the Dash view, y up; v as in the texture file, top-down). Equivalently a 1280x720 page with the dash origin in its centre, 1 dash unit = 1 pixel.
+- Exact (within a few units) on 32 of 205 FM4 cars, e.g. Mantide (Background_1 and Background_2 = the two big islands), Audi Q7/RS6/S4/S5, Corvette ZR1, C5R tach, C6R, Lola, C4 VTS.
+- On the others the island is still centred on u = 0.5 / v = 0.5 but covers only part of the dash (e.g. Brera: island = x -109..109, y -157..158 of a 300x512 dash): the UV is a window on the same 1280x720 page and only that part shows. In-game confirmation on one such car still open.
+- The old "no fixed units-per-UV" finding above is superseded.
+- Atlas: `E:\DEV\fm4dev\anark\uvdash\atlas.exe <car zip> <out dir> [dash zip]` renders the dash on that 1280x720 page (TGA + PNG, and a PNG with the UV1 triangles over it). Used as the ZModeler texture, the UV 0..1 of `digital_gauge` lands directly on what the game shows.
+- In the app: Dash view toolbar > **Export Atlas...** (`AnarkDashCanvas.RenderPage`, `ArchiveEditorForm.ExportDashAtlas`), TGA or PNG, 1280x720, black background, no axes or selection.
+- Dash images under `GAME:\MEDIA\CARS\SHARED\DASHBOARDS\...` (MFD lights, labels, masks: 80 FM4 dashes use them) are read from the game's `Media\cars\Shared.zip` also when the car is opened outside `Media\cars`.
+- Original FM4 Mantide: its 5 shift-light islands are off the dash (they never light). LED centres on the page: u 0.351 / 0.409 / 0.468 / 0.527 / 0.585, v 0.140.

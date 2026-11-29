@@ -181,9 +181,49 @@ namespace ForzaStudio
             this.Render(e.Graphics, this.ClientSize);
         }
 
+        // The page the cockpit mesh `digital_gauge` shows with its UV1: 1280 x 720 dash units, the dash origin in the
+        // centre, so u = 0.5 + x / 1280 and v = 0.5 - y / 720 (measured on the FM4 cars, docs/DASH_MAPPING.md).
+        public const int PageWidth = 1280, PageHeight = 720;
+
+        private bool renderingPage;
+
+        // The dash drawn on that page, 1 dash unit = 1 pixel, black background, without axes, selection or handles:
+        // the texture to UV-map digital_gauge on.
+        public Bitmap RenderPage()
+        {
+            float oldZoom = this.zoom;
+            PointF oldCenter = this.center;
+            bool oldOutlines = this.ShowOutlines, oldBanding = this.banding;
+            List<AnarkDash.Node> oldSelection = new List<AnarkDash.Node>(this.Selection);
+            Bitmap page = new Bitmap(PageWidth, PageHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                this.zoom = 1;
+                this.center = PointF.Empty;
+                this.ShowOutlines = false;
+                this.banding = false;
+                this.Selection.Clear();
+                this.renderingPage = true;
+                using (Graphics g = Graphics.FromImage(page))
+                {
+                    this.Render(g, page.Size);
+                }
+            }
+            finally
+            {
+                this.renderingPage = false;
+                this.zoom = oldZoom;
+                this.center = oldCenter;
+                this.ShowOutlines = oldOutlines;
+                this.banding = oldBanding;
+                this.Selection.AddRange(oldSelection);
+            }
+            return page;
+        }
+
         public void Render(Graphics g, Size client)
         {
-            g.Clear(this.BackColor);
+            g.Clear(this.renderingPage ? Color.Black : this.BackColor);
             if (this.dash == null)
             {
                 return;
@@ -192,11 +232,14 @@ namespace ForzaStudio
             g.InterpolationMode = InterpolationMode.HighQualityBilinear;
             g.PixelOffsetMode = PixelOffsetMode.Half;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
-            using (Pen axis = new Pen(Color.FromArgb(40, 40, 44)))
+            if (!this.renderingPage)
             {
-                PointF o = this.ToScreen(PointF.Empty, client);
-                g.DrawLine(axis, 0, o.Y, client.Width, o.Y);
-                g.DrawLine(axis, o.X, 0, o.X, client.Height);
+                using (Pen axis = new Pen(Color.FromArgb(40, 40, 44)))
+                {
+                    PointF o = this.ToScreen(PointF.Empty, client);
+                    g.DrawLine(axis, 0, o.Y, client.Width, o.Y);
+                    g.DrawLine(axis, o.X, 0, o.X, client.Height);
+                }
             }
             foreach (AnarkDash.Item item in this.dash.Items)
             {

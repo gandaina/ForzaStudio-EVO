@@ -245,9 +245,15 @@ namespace ForzaStudio
                         // A colour picked from the viewport menu wins over the car's shadersettings PaintColor.
                         bool picked = styled && look.Kind == ShaderKind.Paint && this.BodyColorOverride.HasValue;
                         this.Ambiance.DiffuseColor = (texture != null) ? Vector3.One : picked ? this.bodyColor : (styled && look.HasPaintColor) ?new Vector3(look.PaintColor.X, look.PaintColor.Y, look.PaintColor.Z) : ((styled && look.Kind == ShaderKind.Paint) ? this.bodyColor : new Vector3(140f / 255f, 140f / 255f, 140f / 255f));
-                        if (styled && !(glassTexture && !look.GlassTinted))
+                        if (styled && !(glassTexture && !look.GlassTinted) && !(mesh.ForceTexture && texture != null))
                         {
                             this.Ambiance.DiffuseColor *= new Vector3(look.Diffuse.X, look.Diffuse.Y, look.Diffuse.Z);
+                        }
+                        if (mesh.ForceTexture && texture != null)
+                        {
+                            // A texture picked by hand is shown as it is: no glow on top (gauges, LEDs and lights are
+                            // emissive and would wash it out to white), no tint from the material.
+                            this.Ambiance.EmissiveColor = Vector3.Zero;
                         }
                         if (mesh.Frozen)
                         {

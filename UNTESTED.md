@@ -94,6 +94,10 @@ notes in `docs/MANUAL.md` and `TODO.md` (12.3, 12.5, 12.6, 12.7). Not written by
 - [ ] E2. Multi-selection (Ctrl+click, rubber band, Ctrl+A, align / spread) [12.5].
 - [ ] E3. Duplicate node (Ctrl+D): **the first version crashed the game** (gear text copy, 2026-10-26); reworked (copy goes at the end under the backdrop group, listed in the scene's slides, bsg material table updated): 1529 copies checked offline on FM4 / FH2 / FH1; in game: does the copy load now? [12.6].
 - [ ] E4. Delete (Del) and Add > Text / Rectangle / Image: offline checks only (remove gives the original files back); in game: Add a text, a flat rectangle and an image on the Alfa Brera dash, then Delete the added ones [12.7].
+- [x] E5. OK in app (user, 2026-11-29). **Export Atlas...** (Dash view toolbar, 2026-11-29, built): saves the dash on the 1280x720 page that `digital_gauge` shows with UV1 (TGA or PNG). Check: Mantide atlas as the digital_gauge texture in ZModeler, the two panels land on their UV rectangles. Rule in `docs/DASH_MAPPING.md`.
+- [ ] E6. Dash images from `Media\cars\Shared.zip` (`SHARED\DASHBOARDS\...`, MFD lights) also when the car is opened outside `Media\cars` (DLC package, other folder), via the game folder; other cars' images via `GamePaths.FindCar` too (2026-11-29).
+- [x] E7. OK in app (user, 2026-11-29). TEXTURE tab "..." (preview texture from file, 2026-11-29): one filter for xds/tga/png/bmp/jpg, a status message when no part is selected, the combo shows `file: <path>`, a texture picked by hand is drawn without the material's glow/tint (gauges and LEDs washed it out to white). Check: the dash atlas on `digital_gauge`.
+- [x] E8. OK in app (user, 2026-11-29). UV Mapper gizmo (2026-11-29): Move / Scale show a red U arm, a green V arm and a centre square on the selection; an arm = that axis only, the square = both (Scale: right / up grows), a drag elsewhere works as before; Rotate shows a ring. One Ctrl+Z per drag.
 
 ---
 

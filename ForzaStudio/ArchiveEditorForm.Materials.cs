@@ -19,6 +19,7 @@ namespace ForzaStudio
         private const string ArchivePrefix = "zip:";
         private const string SharedPrefix = "shared:";        // an entry of the game's Media\cars\Shared.zip
         private const string AutoItem = "(auto)";
+        private const string FileItemPrefix = "file: ";      // combo item of a picture loaded from disk with "..."
         private Dictionary<ForzaMesh, string> autoTextureSampler = new Dictionary<ForzaMesh, string>();
 
         // The toolbar's Textures button.
@@ -95,7 +96,8 @@ namespace ForzaStudio
                 if (!this.updatingMeshPanel && this.cmbMeshTexture.SelectedIndex >= 0)
                 {
                     string item = (string) this.cmbMeshTexture.SelectedItem;
-                    this.AssignTexture(item == AutoItem ? null : item.StartsWith(SharedPrefix) ? item : ArchivePrefix + item);
+                    this.AssignTexture(item == AutoItem ? null : item.StartsWith(FileItemPrefix) ? item.Substring(FileItemPrefix.Length)
+                        : item.StartsWith(SharedPrefix) ? item : ArchivePrefix + item);
                 }
             };
 
@@ -621,10 +623,10 @@ namespace ForzaStudio
                 string texture;
                 this.meshTextures.TryGetValue(first, out texture);
                 TreeNode node = this.tvModel.SelectedNode;
-                if (node.Tag is ForzaMesh)
+                if (node == null || node.Tag is ForzaMesh)
                 {
-                    string part = (node.Parent != null) ? node.Parent.Text : "";
-                    string lod = (node.Parent != null && node.Parent.Parent != null) ? node.Parent.Parent.Text : "";
+                    string part = (node != null && node.Parent != null) ? node.Parent.Text : "";
+                    string lod = (node != null && node.Parent != null && node.Parent.Parent != null) ? node.Parent.Parent.Text : "";
                     string sampler;
                     string shown = DisplaySource(texture) + (this.autoTextureSampler.TryGetValue(first, out sampler) ? " (auto, " + sampler + ")" : "");
                     this.lblMeshInfo.Text = string.Format("Part: {0}\nLOD: {1}\nMaterial: {2}\nDamage: {7}\n\nVertices: {3:N0}\nFaces: {4:N0}\nParts with this material: {5}\n\nTexture: {6}{8}",
@@ -647,6 +649,15 @@ namespace ForzaStudio
                 }
                 string entry = (texture != null && texture.StartsWith(ArchivePrefix)) ? texture.Substring(ArchivePrefix.Length)
                     : (texture != null && texture.StartsWith(SharedPrefix)) ? texture : null;
+                if (texture != null && entry == null && texture.Length > 0)
+                {
+                    // A picture loaded with "...": listed as "file: <path>" so the combo shows it (and it can be picked again).
+                    entry = FileItemPrefix + texture;
+                    if (this.cmbMeshTexture.Items.IndexOf(entry) < 0)
+                    {
+                        this.cmbMeshTexture.Items.Insert(1, entry);
+                    }
+                }
                 int index = (this.autoTextureSampler.ContainsKey(first) || texture == null) ? 0
                     : ((entry != null) ? this.cmbMeshTexture.Items.IndexOf(entry) : -1);
                 this.cmbMeshTexture.SelectedIndex = index;
@@ -882,11 +893,12 @@ namespace ForzaStudio
         {
             if (this.SelectedMeshes.Count == 0)
             {
+                this.SetStatus("Preview texture: select a part (or a group) in the model tree first.");
                 return;
             }
             using (OpenFileDialog dialog = new OpenFileDialog())
             {
-                dialog.Filter = "Textures (*.xds;*.tga)|*.xds;*.tga|Images (*.png;*.tga;*.bmp;*.jpg)|*.png;*.tga;*.bmp;*.jpg";
+                dialog.Filter = "Textures and images (*.xds;*.tga;*.png;*.bmp;*.jpg)|*.xds;*.tga;*.png;*.bmp;*.jpg;*.jpeg|All files (*.*)|*.*";
                 if (dialog.ShowDialog(this) == DialogResult.OK)
                 {
                     this.AssignTexture(dialog.FileName);

@@ -131,6 +131,7 @@ namespace ForzaStudio
             bar.Items.Add(add);
             bar.Items.Add(new ToolStripButton("Delete (Del)", null, delegate { this.DeleteDashSelection(); }));
             bar.Items.Add(new ToolStripButton("Structure...", null, delegate { this.ShowDashReport(); }));
+            bar.Items.Add(new ToolStripButton("Export Atlas...", null, delegate { this.ExportDashAtlas(); }));
             this.lblDashInfo = new ToolStripLabel();
             this.lblDashInfo.Alignment = ToolStripItemAlignment.Right;
             bar.Items.Add(this.lblDashInfo);
@@ -378,6 +379,64 @@ namespace ForzaStudio
                 ForzaTheme.Apply(dialog);
                 dialog.ShowDialog(this);
             }
+        }
+
+        // Export Atlas...: the dash on the 1280 x 720 page that the cockpit mesh digital_gauge shows with its UV1, as a
+        // 32-bit TGA (or PNG). Used as the texture of digital_gauge in a modeller, UV 0..1 lands where the game puts it.
+        private void ExportDashAtlas()
+        {
+            AnarkDash dash = this.dashCanvas.Dash;
+            if (dash == null)
+            {
+                return;
+            }
+            string car = (this.dashFbfEntry != null) ? Path.GetFileNameWithoutExtension(this.dashFbfEntry.Name) : "dash";
+            if (car.StartsWith("dash_", StringComparison.OrdinalIgnoreCase))
+            {
+                car = car.Substring(5);
+            }
+            string target;
+            using (SaveFileDialog save = new SaveFileDialog())
+            {
+                save.Filter = "TGA image (*.tga)|*.tga|PNG image (*.png)|*.png";
+                save.FileName = car + "_dash_atlas.tga";
+                if (save.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
+                target = save.FileName;
+            }
+            try
+            {
+                using (Bitmap page = this.dashCanvas.RenderPage())
+                {
+                    if (string.Equals(Path.GetExtension(target), ".png", StringComparison.OrdinalIgnoreCase))
+                    {
+                        page.Save(target, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    else
+                    {
+                        System.Drawing.Imaging.BitmapData data = page.LockBits(new Rectangle(0, 0, page.Width, page.Height), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                        byte[] bgra = new byte[page.Width * page.Height * 4];
+                        for (int row = 0; row < page.Height; row++)
+                        {
+                            System.Runtime.InteropServices.Marshal.Copy(new IntPtr(data.Scan0.ToInt64() + ((long) row * data.Stride)), bgra, row * page.Width * 4, page.Width * 4);
+                        }
+                        page.UnlockBits(data);
+                        for (int i = 3; i < bgra.Length; i += 4)
+                        {
+                            bgra[i] = 255;
+                        }
+                        File.WriteAllBytes(target, TgaImage.Encode32(page.Width, page.Height, bgra));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Export Atlas", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            this.SetStatus("Dash atlas " + AnarkDashCanvas.PageWidth + "x" + AnarkDashCanvas.PageHeight + " saved: " + target);
         }
 
         // Del / Delete: an element added to the dash (or any of its last elements the game does not use) is removed from
@@ -937,8 +996,10 @@ namespace ForzaStudio
             return null;
         }
 
-        // Texture of a dash image: digitalgauge\<name>.xds of this zip, or of the car the path names
-        // (a dash taken from another car loads that car's textures, see anark notes).
+        // Texture of a dash image: digitalgauge\<name>.xds of this zip, or of the car the path names (a dash taken
+        // from another car loads that car's textures, see anark notes). GAME:\MEDIA\CARS\SHARED\DASHBOARDS\... (the
+        // MFD lights, labels and masks many dashes use) comes from the game's Media\cars\Shared.zip, found from the
+        // game folder even when the car is opened from a DLC package or another folder.
         private Bitmap LoadDashTexture(string gamePath)
         {
             string car;
@@ -949,10 +1010,23 @@ namespace ForzaStudio
             }
             ForzaZip source = this.zip;
             ForzaZip.Entry texture = this.zip.Find(name);
-            if (texture == null && car != null && !this.zip.IsFolder)
+            if (texture == null && string.Equals(car, "Shared", StringComparison.OrdinalIgnoreCase))
             {
-                string other = Path.Combine(Path.GetDirectoryName(this.zip.FilePath), car + ".zip");
-                if (File.Exists(other))
+                ForzaZip shared = this.SharedZip;
+                if (shared != null)
+                {
+                    source = shared;
+                    texture = shared.Find(name);
+                }
+            }
+            if (texture == null && car != null)
+            {
+                string other = this.zip.IsFolder ? null : Path.Combine(Path.GetDirectoryName(this.zip.FilePath), car + ".zip");
+                if (other == null || !File.Exists(other))
+                {
+                    other = GamePaths.FindCar(this.GameRoot, car);
+                }
+                if (other != null && File.Exists(other))
                 {
                     source = new ForzaZip(other);
                     texture = source.Find(name);
