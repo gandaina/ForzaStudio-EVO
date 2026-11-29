@@ -67,9 +67,7 @@ namespace ForzaStudio
             { "lindtailside", ShaderKind.Light }, { "linred", ShaderKind.Light }, { "liveryBadge", ShaderKind.Generic }, { "misc", ShaderKind.Generic },
             { "mottled", ShaderKind.Generic }, { "oldhead", ShaderKind.Light }, { "race_kit_red", ShaderKind.Generic }, { "rindtailside", ShaderKind.Light },
             { "rinred", ShaderKind.Light }, { "slinlorange", ShaderKind.Light }, { "slinrorange", ShaderKind.Light }, { "slorange", ShaderKind.Light },
-            { "stripe_badge", ShaderKind.Generic }, { "wheel_black", ShaderKind.Rubber }, { "xenonhead", ShaderKind.Light },
-            // not see-through despite the name (user 2026-11-29, FM2 DLC cars): black with glass reflections
-            { "black_glass", ShaderKind.GlossBlack }
+            { "stripe_badge", ShaderKind.Generic }, { "wheel_black", ShaderKind.Rubber }, { "xenonhead", ShaderKind.Light }
         };
 
         private static Dictionary<string, bool> MakeSet(string[] names)
@@ -101,6 +99,9 @@ namespace ForzaStudio
             // lights_* are the light-aware variants of the usual materials (lights_metal = metal ...); only amber / red are lamps themselves
             if (n.StartsWith("lights_") && n != "lights_amber" && n != "lights_red" && !n.StartsWith("lights_gls_") && n != "lights_glass") return Classify(n.Substring(7), features);
             if (n.Contains("plate")) return ShaderKind.Generic;
+            // black_glass is not see-through despite the name (user 2026-11-29): black with glass reflections, in every
+            // game and variant (FM2 black_glass, FM4 black_glass_breakable, cockpit_black_glass in cockpit files)
+            if (n.Contains("black_glass")) return ShaderKind.GlossBlack;
             if (n.Contains("glass") || n.Contains("window") || n.Contains("windshield") || Has(features, "GlassColor") || Has(features, "S:DamageGlassSampler")) return ShaderKind.Glass;
             if (n.Contains("gauge") || n.Contains("emissive") || n.Contains("_led") || n.Contains("glow") || Has(features, "S:CockpitGaugeEmissiveSampler")) return ShaderKind.Emissive;
             if (n.Contains("light") || n.Contains("lamp") || n.Contains("fullbeam") || n.Contains("drl") || n.Contains("indicator") || n.Contains("fog") || n.Contains("reflector") || n.Contains("lens")
