@@ -362,6 +362,23 @@ namespace ForzaStudio
                             referenceKeys.Add(Convert.ToString(row[0], CultureInfo.InvariantCulture));
                         }
                     }
+                    // FM3 Combo_Colors has no key: a merge row with the (Ordinal, Sequence) of a game colour is a second colour
+                    // whose swatch shows but whose paint is the game's row (checked in game 2026-11-29, car 420). A changed colour
+                    // is therefore added as a new colour (the car's first free Sequence); the game's colour stays. (ST-04 A)
+                    bool colours = game == ForzaGame.Motorsport3 && !keyed && known && string.Equals(table.Key, "Combo_Colors", StringComparison.OrdinalIgnoreCase);
+                    int ordinalIndex = colours ? table.Value.FindIndex(delegate(string c) { return string.Equals(c, "Ordinal", StringComparison.OrdinalIgnoreCase); }) : -1;
+                    int sequenceIndex = colours ? table.Value.FindIndex(delegate(string c) { return string.Equals(c, "Sequence", StringComparison.OrdinalIgnoreCase); }) : -1;
+                    colours = ordinalIndex >= 0 && sequenceIndex >= 0;
+                    HashSet<string> referenceColours = new HashSet<string>(StringComparer.Ordinal);
+                    if (colours)
+                    {
+                        foreach (object[] row in before.Query("SELECT Ordinal, Sequence FROM " + quoted).Rows)
+                        {
+                            referenceColours.Add(ColourKey(row[0], row[1]));
+                        }
+                    }
+                    Dictionary<string, long> nextSequence = new Dictionary<string, long>(StringComparer.Ordinal);
+                    HashSet<string> movedColours = new HashSet<string>(StringComparer.Ordinal);
                     int unchangeable = 0;
                     List<object[]> rows = new List<object[]>();
                     int added = 0;
@@ -380,6 +397,21 @@ namespace ForzaStudio
                         {
                             unchangeable++;
                             continue;
+                        }
+                        if (!inReference && colours && referenceColours.Contains(ColourKey(row[ordinalIndex], row[sequenceIndex])))
+                        {
+                            string ordinal = Convert.ToString(row[ordinalIndex], CultureInfo.InvariantCulture);
+                            long next;
+                            if (!nextSequence.TryGetValue(ordinal, out next))
+                            {
+                                next = Math.Max(MaxSequence(before, quoted, row[ordinalIndex]), MaxSequence(after, quoted, row[ordinalIndex])) + 1;
+                            }
+                            nextSequence[ordinal] = next + 1;
+                            movedColours.Add(ColourKey(row[ordinalIndex], row[sequenceIndex]));
+                            report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                                "  {0}: colour {1} of car {2} was changed. FM3 cannot replace a colour through a mod pack: the new colour is ADDED as colour {3}, the original colour {1} stays",
+                                table.Key, row[sequenceIndex], ordinal, next));
+                            row[sequenceIndex] = next;
                         }
                         if (!inReference)
                         {
@@ -413,7 +445,12 @@ namespace ForzaStudio
                         {
                             continue;   // (FM2: the changed rows are reported above; a row the copy lost stays in game)
                         }
-                        string first = left.Key.Split('\u0001')[(keyIndex >= 0) ? keyIndex : 0];
+                        string[] parts = left.Key.Split('\u0001');
+                        if (colours && movedColours.Contains(ColourKey(parts[ordinalIndex], parts[sequenceIndex])))
+                        {
+                            continue;   // the changed colour went in as a new one (reported above); this game row stays as it is
+                        }
+                        string first = parts[(keyIndex >= 0) ? keyIndex : 0];
                         if (keyIndex >= 0 && keyValues.Contains(first))
                         {
                             changedRows++;
@@ -421,7 +458,7 @@ namespace ForzaStudio
                         }
                         report.AppendLine(string.Format(CultureInfo.InvariantCulture, keyed
                             ? "  WARNING {0}: a row the game has was removed; a mod pack cannot remove it, it stays in game: {1}"
-                            : "  WARNING {0} (table without key): a game row was changed or removed; the game keeps it beside the mod's row: {1}",
+                            : "  WARNING {0}: this change will NOT show in game. The table has no key, so a mod pack can only add rows to it: the game keeps its own row and uses it. Row: {1}",
                             table.Key, left.Key.Replace('\u0001', '|')));
                     }
                     if (rows.Count == 0)
@@ -473,6 +510,17 @@ namespace ForzaStudio
                 definitions.Add(SqliteDatabase.Quote((string) column[1]) + (string.IsNullOrEmpty(type) ? string.Empty : " " + type));
             }
             merge.Execute("CREATE TABLE " + SqliteDatabase.Quote(table) + " (" + string.Join(",", definitions.ToArray()) + ")");
+        }
+
+        private static string ColourKey(object ordinal, object sequence)
+        {
+            return Convert.ToString(ordinal, CultureInfo.InvariantCulture) + "|" + Convert.ToString(sequence, CultureInfo.InvariantCulture);
+        }
+
+        private static long MaxSequence(SqliteDatabase db, string quotedTable, object ordinal)
+        {
+            object max = db.Scalar("SELECT MAX(Sequence) FROM " + quotedTable + " WHERE Ordinal = ?", ordinal);
+            return (max is long) ? (long) max : 0;
         }
 
         private static string RowText(object[] row)

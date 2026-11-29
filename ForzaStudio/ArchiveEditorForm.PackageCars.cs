@@ -395,7 +395,13 @@ namespace ForzaStudio
             string path = Path.GetFullPath(this.zip.FilePath);
             bool changed = this.zip.IsModified || this.xmlDirty;
             ModCar mod = ModCarOf(path);
-            if (saveTargets.ContainsKey(path) || (!changed && (mod == null || !mod.Pending)))
+            bool carriesDb = mod != null && this.zip.Find(ModCarDb.EntryName) != null;
+            SaveTarget known;
+            if (saveTargets.TryGetValue(path, out known) && !(known == SaveTarget.Overwrite && carriesDb))
+            {
+                return true;
+            }
+            if (!saveTargets.ContainsKey(path) && !changed && (mod == null || !mod.Pending))
             {
                 return true;
             }
@@ -403,10 +409,19 @@ namespace ForzaStudio
             {
                 if (mod != null)
                 {
-                    // a copy of a game car: Save wrote a mod pack without asking
+                    // a copy of a game car: Save writes a mod pack without asking when the game's zip cannot be the target;
+                    // the user is told why, once per car (user 2026-11-29: a silent mod pack looked like a missing question)
                     string gameZip = (mod.PackageFile == null) ? GamePaths.FindCar(mod.Root, mod.Media) : null;
-                    if (gameZip == null || !File.Exists(gameZip) || this.zip.Find(ModCarDb.EntryName) != null)
+                    string why = (mod.PackageFile != null)
+                        ? "this car comes from an installed package (disc 2 or DLC), and the original package is never written."
+                        : carriesDb ? "this car's database was opened (File > Database of This Car), and database rows can only go into a mod pack: the game's gamedb.slt is never written."
+                        : (gameZip == null || !File.Exists(gameZip)) ? "the car's zip was not found in the game folder."
+                        : null;
+                    if (why != null)
                     {
+                        MessageBox.Show(this, "This Save writes a mod pack (the game's files stay as they are), without asking: " + why + "\n\nThe mod pack is listed under Mod packs (list, uninstall) of " + GameInfo.Tag(GameInfo.Detect(mod.Root)) + "; uninstalling it gives the original car back.",
+                            "Save", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        saveTargets[path] = SaveTarget.ModPack;
                         return true;
                     }
                     SaveTarget? answer = this.AskSaveTarget(mod.Media, gameZip, ModPack.Find(mod.Content, mod.Media) != null);

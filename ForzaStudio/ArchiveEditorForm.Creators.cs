@@ -220,6 +220,11 @@ namespace ForzaStudio
                     item.Selected = true;
                     item.Focused = true;
                     item.EnsureVisible();
+                    if (!this.lvDb.IsHandleCreated)
+                    {
+                        // a list never shown (Database of This Car hides it) raises no SelectedIndexChanged: show the item here
+                        this.ShowDbItem(item);
+                    }
                     break;
                 }
             }

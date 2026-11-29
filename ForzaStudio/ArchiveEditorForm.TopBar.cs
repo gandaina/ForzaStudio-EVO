@@ -204,8 +204,8 @@ namespace ForzaStudio
             wide("Copy Dash From Another Car...", delegate { this.CopyDashFromCar(); });
             // Mod packs per game (user 2026-11-17): the game is picked here, not taken from the open folder.
             gameRow("Mod packs (list, uninstall) of:",
-                // FM2/FM3 greyed until their carbin editing exists (user 2026-11-17): then use != ForzaGame.Unknown
-                delegate(string t) { return ModPack.GameOfTag(t) == ForzaGame.Motorsport4; },
+                // FM2, FM3 and FM4 (FM2/FM3 enabled 2026-11-28: their carbin editing exists since ST-03, 0.0.8)
+                delegate(string t) { return ModPack.GameOfTag(t) != ForzaGame.Unknown; },
                 delegate(string t) { this.ShowModPacks(ModPack.GameOfTag(t)); });
             heading("Database");
             wide("Database SQL...", delegate { this.ShowSqlConsole(); });
