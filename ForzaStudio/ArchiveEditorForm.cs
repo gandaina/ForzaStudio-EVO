@@ -81,12 +81,23 @@
             {
                 if (e.Node == this.tvArchive.SelectedNode)
                 {
+                    if (e.Node.Tag is Fm3DashLink)
+                    {
+                        this.OpenFm3Dash((Fm3DashLink) e.Node.Tag);
+                        return;
+                    }
                     this.OpenSelectedArchive();
                 }
             };
             this.tvArchive.KeyDown += delegate(object sender, KeyEventArgs e)
             {
-                if (e.KeyCode == Keys.Enter && this.CanOpenSelectedArchive)
+                if (e.KeyCode == Keys.Enter && this.tvArchive.SelectedNode != null && this.tvArchive.SelectedNode.Tag is Fm3DashLink)
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    this.OpenFm3Dash((Fm3DashLink) this.tvArchive.SelectedNode.Tag);
+                }
+                else if (e.KeyCode == Keys.Enter && this.CanOpenSelectedArchive)
                 {
                     e.Handled = true;
                     e.SuppressKeyPress = true;
@@ -634,6 +645,7 @@
                     }
                 }
             }
+            this.AddFm3DashLink(root);
             this.tvArchive.Nodes.Add(root);
             root.Expand();
             this.tvArchive.EndUpdate();

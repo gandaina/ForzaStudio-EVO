@@ -382,7 +382,8 @@ namespace ForzaStudio
         }
 
         // Export Atlas...: the dash on the 1280 x 720 page that the cockpit mesh digital_gauge shows with its UV1, as a
-        // 32-bit TGA (or PNG). Used as the texture of digital_gauge in a modeller, UV 0..1 lands where the game puts it.
+        // 32-bit TGA (or PNG), with every element's border on top (user, 2026-11-29). Used as the texture of digital_gauge in a
+        // modeller, UV 0..1 lands where the game puts it.
         private void ExportDashAtlas()
         {
             AnarkDash dash = this.dashCanvas.Dash;
@@ -408,7 +409,7 @@ namespace ForzaStudio
             }
             try
             {
-                using (Bitmap page = this.dashCanvas.RenderPage())
+                using (Bitmap page = this.dashCanvas.RenderPage(true))
                 {
                     if (string.Equals(Path.GetExtension(target), ".png", StringComparison.OrdinalIgnoreCase))
                     {
@@ -1002,6 +1003,11 @@ namespace ForzaStudio
         // game folder even when the car is opened from a DLC package or another folder.
         private Bitmap LoadDashTexture(string gamePath)
         {
+            Bitmap ui = this.LoadDashUiTexture(gamePath);
+            if (ui != null)
+            {
+                return ui;
+            }
             string car;
             string name = AnarkDash.TextureEntry(gamePath, out car);
             if (name == null)
@@ -1033,6 +1039,105 @@ namespace ForzaStudio
                 }
             }
             return (texture != null) ? new XdsTexture(source.Read(texture)).GetLevelBitmap(0) : null;
+        }
+
+        // FM3 dashes (Media\DigitalGauges\Dash_<car>.zip) name their images GAME:\MEDIA\UI\TEXTURES\UI4\DASHBOARDS\...\X.TGA:
+        // the entry UI4/Dashboards/.../X.xds of the open zip when it holds it (a DLC package layer has Media/UI/Textures/...),
+        // else of the game's Media\UI\Textures.zip. Null for any other path.
+        private Bitmap LoadDashUiTexture(string gamePath)
+        {
+            const string prefix = @"GAME:\MEDIA\UI\TEXTURES\";
+            string path = gamePath.Replace('/', (char) 92);
+            if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+            string rest = path.Substring(prefix.Length);
+            int dot = rest.LastIndexOf('.');
+            rest = ((dot > 0) ? rest.Substring(0, dot) : rest).Replace((char) 92, '/') + ".xds";
+            ForzaZip source = this.zip;
+            ForzaZip.Entry texture = this.zip.Find("Media/UI/Textures/" + rest) ?? this.zip.Find(rest);
+            if (texture == null)
+            {
+                string root = this.GameRoot;
+                string textures = (root == null) ? null : Path.Combine(Path.Combine(Path.Combine(root, "Media"), "UI"), "Textures.zip");
+                if (textures == null || !File.Exists(textures))
+                {
+                    return null;
+                }
+                if (this.dashUiTextures == null || !string.Equals(this.dashUiTextures.FilePath, textures, StringComparison.OrdinalIgnoreCase))
+                {
+                    this.dashUiTextures = new ForzaZip(textures);
+                }
+                source = this.dashUiTextures;
+                texture = source.Find(rest);
+            }
+            return (texture != null) ? new XdsTexture(source.Read(texture)).GetLevelBitmap(0) : null;
+        }
+
+        private ForzaZip dashUiTextures;     // the game's Media\UI\Textures.zip, opened once for FM3 dash images
+
+        // FM3 keeps a car's dash outside the car zip, in Media\DigitalGauges\Dash_<car>.zip (Data_Car.GaugeID ->
+        // List_DigitalGauges.MediaName; 150 of the 151 FM3 dashes are named after their car). A car zip opened from such a
+        // game's Media\Cars gets a "Dash (...)" node at the end of the tree; double-click or Enter opens that zip on the .fbf.
+        private sealed class Fm3DashLink
+        {
+            public string ZipPath;
+        }
+
+        private void AddFm3DashLink(TreeNode root)
+        {
+            if (this.zip == null || this.zip.IsFolder || string.IsNullOrEmpty(this.zip.FilePath))
+            {
+                return;
+            }
+            try
+            {
+                // The zip in the game's Media\Cars, or a working copy of a game car (opened from the database as a mod
+                // pack, in the PackageCars folder): then the game it belongs to (GameRoot) has the DigitalGauges folder.
+                string name = "Dash_" + Path.GetFileNameWithoutExtension(this.zip.FilePath) + ".zip";
+                string cars = Path.GetDirectoryName(Path.GetFullPath(this.zip.FilePath));
+                string dash = string.Equals(Path.GetFileName(cars), "Cars", StringComparison.OrdinalIgnoreCase)
+                    ? Path.Combine(Path.Combine(Path.GetDirectoryName(cars), "DigitalGauges"), name) : null;
+                if (dash == null || !File.Exists(dash))
+                {
+                    string game = this.GameRoot;
+                    dash = (game == null) ? null : Path.Combine(Path.Combine(Path.Combine(game, "Media"), "DigitalGauges"), name);
+                }
+                if (dash == null || !File.Exists(dash))
+                {
+                    return;
+                }
+                TreeNode node = new TreeNode("Dash (Media\\DigitalGauges\\" + Path.GetFileName(dash) + ")");
+                node.Tag = new Fm3DashLink { ZipPath = dash };
+                node.ForeColor = ForzaTheme.Red;
+                node.ToolTipText = "FM3 keeps the car's digital dash in its own zip. Double-click (or Enter) to open it.";
+                root.Nodes.Add(node);
+            }
+            catch (Exception)
+            {
+                // a path the file system does not like: no link, nothing else changes
+            }
+        }
+
+        private void OpenFm3Dash(Fm3DashLink link)
+        {
+            this.NavigateFrom(delegate
+            {
+                this.OpenArchive(link.ZipPath);
+                if (this.zip == null || !string.Equals(this.zip.FilePath, link.ZipPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+                foreach (ForzaZip.Entry entry in this.zip.Entries)
+                {
+                    if (entry.Name.EndsWith(".fbf", StringComparison.OrdinalIgnoreCase))
+                    {
+                        this.SelectEntry(entry.Name);
+                        break;
+                    }
+                }
+            });
         }
 
         // Fills the inspector for a node: only the values the element has; a value that cannot be changed without

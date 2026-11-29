@@ -188,8 +188,13 @@ namespace ForzaStudio
         private bool renderingPage;
 
         // The dash drawn on that page, 1 dash unit = 1 pixel, black background, without axes, selection or handles:
-        // the texture to UV-map digital_gauge on.
+        // the texture to UV-map digital_gauge on. outlines: every element's border drawn on top (cyan, 1 px), as a guide.
         public Bitmap RenderPage()
+        {
+            return this.RenderPage(false);
+        }
+
+        public Bitmap RenderPage(bool outlines)
         {
             float oldZoom = this.zoom;
             PointF oldCenter = this.center;
@@ -200,7 +205,7 @@ namespace ForzaStudio
             {
                 this.zoom = 1;
                 this.center = PointF.Empty;
-                this.ShowOutlines = false;
+                this.ShowOutlines = outlines;
                 this.banding = false;
                 this.Selection.Clear();
                 this.renderingPage = true;
@@ -265,7 +270,7 @@ namespace ForzaStudio
                 {
                     screen[k] = this.ToScreen(outline[k], client);
                 }
-                using (Pen pen = new Pen(selected ? Color.FromArgb(226, 38, 30) : Color.FromArgb(90, 120, 160, 220), selected ? 2 : 1))
+                using (Pen pen = new Pen(selected ? Color.FromArgb(226, 38, 30) : this.renderingPage ? Color.Cyan : Color.FromArgb(90, 120, 160, 220), selected ? 2 : 1))
                 {
                     g.DrawPolygon(pen, screen);
                 }
