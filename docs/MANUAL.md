@@ -888,6 +888,33 @@ Every file is backed up to `bak\` first. Use this only if you want the car in th
   main window and rename the red materials (see [section 5](#5-3d-models-carbin)).
 - Report bugs at https://github.com/FMdangaina/ForzaStudio-EVO/issues, with the car, the donor and `port_log.txt`.
 
+### Cockpit mirrors on FM2 cars and Forza Horizon traffic cars (by hand)
+
+FM2 cars have no close-up models, and Horizon traffic cars have only placeholders. The port builds the
+car's `_cockpit.carbin` from the main model, so the mirror glass stays `chrome` and does not reflect
+from the cockpit view. FM4 and FM3 cars draw the reflection on three materials of the cockpit model,
+each with a UV that covers the whole 0-1 square:
+
+| Mirror | Part in `_cockpit.carbin` | Glass material |
+|---|---|---|
+| Left | `mirrorL` | `mirrorLeft` |
+| Right | `mirrorR` | `mirrorRight` |
+| Rear-view (inside) | `interior` | `mirrorMiddle` |
+
+1. Open the ported car's `_cockpit.carbin` (in the DLC package or the car zip).
+2. In `mirrorL` and `mirrorR`, find the glass: a small flat mesh, `chrome` on these cars. Rename its
+   material to `mirrorLeft` / `mirrorRight`.
+3. The source has no inside rear-view mirror. Add a flat mesh above the windscreen to the `interior`
+   part, for example from an OBJ, with the material `mirrorMiddle`.
+4. Select each glass and open the **UV Mapper**. Press **A** to select all the points, then
+   **Stretch to 0-1** (**Ctrl+Shift+F**) so the UV fills the square on both axes. **Fit** (Shift+F) is not
+   the same: it keeps the proportions and leaves part of the square empty.
+5. Check the direction: as on FM4's own cars, U grows from left to right (model X) and V from bottom to
+   top (model Y). If the image in game is upside down, press **V**; if it is mirrored left to right,
+   press **H**.
+6. Leave the main model and `_lod0.carbin` as they are: seen from outside, the mirrors stay `chrome`.
+7. Save, then check in game from the cockpit view.
+
 Technical details of the package format are in [DLC_PACKAGES.md](DLC_PACKAGES.md).
 
 ### What the three port windows share

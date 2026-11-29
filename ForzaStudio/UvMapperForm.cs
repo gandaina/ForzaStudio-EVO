@@ -94,6 +94,7 @@ namespace ForzaStudio
             bar.Items.Add(Button(ToolIcons.UvFlip(false), "Flip the selection top-bottom  (V)", delegate { this.canvas.Flip(false); }));
             bar.Items.Add(Button(ToolIcons.UvRotate90(), "Turn the selection by 90 degrees  (T)", delegate { this.canvas.Rotate90(); }));
             bar.Items.Add(Button(ToolIcons.UvFit(), "Fit the selection into the 0-1 square, same scale on both axes  (Shift+F)", delegate { this.canvas.FitSelection(); }));
+            bar.Items.Add(Button(ToolIcons.UvStretch(), "Stretch the selection to fill the 0-1 square, U and V each on its own (mirror glass)  (Ctrl+Shift+F)", delegate { this.canvas.StretchSelection(); }));
             bar.Items.Add(new ToolStripSeparator());
             bar.Items.Add(Button(ToolIcons.UvUndo(), "Undo the last change  (Ctrl+Z)", delegate { this.canvas.Undo(); }));
             bar.Items.Add(Button(ToolIcons.UvReset(), "Reset every point to how it was when the mapper opened  (Ctrl+Shift+R)", delegate { this.canvas.ResetAll(); }));
@@ -1172,6 +1173,7 @@ namespace ForzaStudio
                     case Keys.V: this.Flip(false); return true;
                     case Keys.T: this.Rotate90(); return true;
                     case Keys.Shift | Keys.F: this.FitSelection(); return true;
+                    case Keys.Control | Keys.Shift | Keys.F: this.StretchSelection(); return true;
                     case Keys.Control | Keys.D: this.SelectNone(); return true;
                     case Keys.Control | Keys.Shift | Keys.R: this.ResetAll(); return true;
                     case Keys.Control | Keys.Z: this.Undo(); return true;
@@ -1265,6 +1267,24 @@ namespace ForzaStudio
                 float k = 1f / extent;
                 Vector2 centre = (min + max) / 2f;
                 this.session.Transform(this.Selection, centre, k, 0f, 0f, k, new Vector2(0.5f, 0.5f) - centre);
+                this.owner.Changed();
+                this.Invalidate();
+            }
+
+            // The selection stretched to fill the 0..1 square, U and V each scaled on its own (user 2026-11-30): FM4 / FM3
+            // mirror glass (mirrorLeft / mirrorRight / mirrorMiddle) spans the whole square on both axes. Orientation kept;
+            // an axis with no extent (a line) keeps its scale and is only centred.
+            public void StretchSelection()
+            {
+                Vector2 min, max;
+                if (!this.session.Bounds(this.Selection, out min, out max) || !this.Begin())
+                {
+                    return;
+                }
+                float ku = (max.X - min.X > 1e-6f) ? 1f / (max.X - min.X) : 1f;
+                float kv = (max.Y - min.Y > 1e-6f) ? 1f / (max.Y - min.Y) : 1f;
+                Vector2 centre = (min + max) / 2f;
+                this.session.Transform(this.Selection, centre, ku, 0f, 0f, kv, new Vector2(0.5f, 0.5f) - centre);
                 this.owner.Changed();
                 this.Invalidate();
             }

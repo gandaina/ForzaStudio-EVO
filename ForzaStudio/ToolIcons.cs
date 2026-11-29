@@ -277,6 +277,16 @@ namespace ForzaStudio
             });
         }
 
+        // Stretch into the 0..1 square: the orange fills the whole red square.
+        public static Bitmap UvStretch()
+        {
+            return Draw(delegate(Graphics g, Pen pen, Pen red)
+            {
+                g.FillRectangle(Brushes.Orange, 3, 3, 16, 16);
+                g.DrawRectangle(red, 2, 2, 17, 17);
+            });
+        }
+
         public static Bitmap UvUndo()
         {
             return Draw(delegate(Graphics g, Pen pen, Pen red)
