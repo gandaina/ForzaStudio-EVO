@@ -21,7 +21,8 @@ namespace ForzaStudio
         Soft,       // cockpit leather, cloth, suede, wood, plastic: matte
         Ghost,      // fading placeholder (hidden car parts)
         Pass,       // engine passes (shadow, depth, debug): nothing to see
-        Missing     // no such technique in FM4: magenta
+        Missing,    // no such technique in FM4: magenta
+        GlossBlack  // opaque black glass (black_glass): black with the glass highlight, not see-through
     }
 
     public struct ShaderLookValues
@@ -66,7 +67,9 @@ namespace ForzaStudio
             { "lindtailside", ShaderKind.Light }, { "linred", ShaderKind.Light }, { "liveryBadge", ShaderKind.Generic }, { "misc", ShaderKind.Generic },
             { "mottled", ShaderKind.Generic }, { "oldhead", ShaderKind.Light }, { "race_kit_red", ShaderKind.Generic }, { "rindtailside", ShaderKind.Light },
             { "rinred", ShaderKind.Light }, { "slinlorange", ShaderKind.Light }, { "slinrorange", ShaderKind.Light }, { "slorange", ShaderKind.Light },
-            { "stripe_badge", ShaderKind.Generic }, { "wheel_black", ShaderKind.Rubber }, { "xenonhead", ShaderKind.Light }
+            { "stripe_badge", ShaderKind.Generic }, { "wheel_black", ShaderKind.Rubber }, { "xenonhead", ShaderKind.Light },
+            // not see-through despite the name (user 2026-11-29, FM2 DLC cars): black with glass reflections
+            { "black_glass", ShaderKind.GlossBlack }
         };
 
         private static Dictionary<string, bool> MakeSet(string[] names)
@@ -133,6 +136,7 @@ namespace ForzaStudio
                 case ShaderKind.Chrome: return 0.9f;
                 case ShaderKind.Metal: return 0.6f;
                 case ShaderKind.Glass: return 0.5f;
+                case ShaderKind.GlossBlack: return 0.5f;
                 case ShaderKind.Light: return 0.3f;
                 case ShaderKind.Carbon: return 0.3f;
                 case ShaderKind.Generic: return 0.1f;
@@ -262,6 +266,7 @@ namespace ForzaStudio
                 case ShaderKind.Soft:     v.Specular = new Vector3Lite(0.1f); v.SpecularPower = 8f; break;
                 case ShaderKind.Ghost:    v.Alpha = 0.12f; v.Specular = new Vector3Lite(0f); v.UseTexture = false; break;
                 case ShaderKind.Pass:     v.Alpha = 0f; break;
+                case ShaderKind.GlossBlack: v.Diffuse = new Vector3Lite(0.04f); v.Specular = new Vector3Lite(1f); v.SpecularPower = 120f; v.UseTexture = false; break;
                 case ShaderKind.Missing:  v.Diffuse = new Vector3Lite(0f); v.Emissive = new Vector3Lite(1f, 0f, 1f); v.Specular = new Vector3Lite(0f); v.UseTexture = false; break;
             }
             return v;

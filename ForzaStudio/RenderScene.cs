@@ -226,7 +226,9 @@ namespace ForzaStudio
                     {
                         continue;
                     }
-                    Texture2D texture = (fill == FillMode.Solid && (!styled || look.UseTexture || mesh.ForceTexture || look.Kind == ShaderKind.Glass)) ? this.GetMeshTexture(mesh) : null;
+                    // Paint (body) shows its nodamage texture too (nodamage_LOD0 on LOD 0), tinted by the paint colour below.
+                    Texture2D texture = (fill == FillMode.Solid && (!styled || look.UseTexture || mesh.ForceTexture || look.Kind == ShaderKind.Glass || look.Kind == ShaderKind.Paint)) ? this.GetMeshTexture(mesh) : null;
+                    bool paintTexture = styled && look.Kind == ShaderKind.Paint && texture != null && !mesh.ForceTexture;
                     if (mesh.Frozen && fill == FillMode.Solid)
                     {
                         texture = null;
@@ -244,7 +246,7 @@ namespace ForzaStudio
                         this.Ambiance.VertexColorEnabled = false;
                         // A colour picked from the viewport menu wins over the car's shadersettings PaintColor.
                         bool picked = styled && look.Kind == ShaderKind.Paint && this.BodyColorOverride.HasValue;
-                        this.Ambiance.DiffuseColor = (texture != null) ? Vector3.One : picked ? this.bodyColor : (styled && look.HasPaintColor) ?new Vector3(look.PaintColor.X, look.PaintColor.Y, look.PaintColor.Z) : ((styled && look.Kind == ShaderKind.Paint) ? this.bodyColor : new Vector3(140f / 255f, 140f / 255f, 140f / 255f));
+                        this.Ambiance.DiffuseColor = (texture != null && !paintTexture) ? Vector3.One : picked ? this.bodyColor : (styled && look.HasPaintColor) ?new Vector3(look.PaintColor.X, look.PaintColor.Y, look.PaintColor.Z) : ((styled && look.Kind == ShaderKind.Paint) ? this.bodyColor : new Vector3(140f / 255f, 140f / 255f, 140f / 255f));
                         if (styled && !(glassTexture && !look.GlassTinted) && !(mesh.ForceTexture && texture != null))
                         {
                             this.Ambiance.DiffuseColor *= new Vector3(look.Diffuse.X, look.Diffuse.Y, look.Diffuse.Z);

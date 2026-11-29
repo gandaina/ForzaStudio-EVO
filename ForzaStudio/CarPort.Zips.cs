@@ -195,6 +195,7 @@ namespace ForzaStudio
             this.CockpitRig(car, donor, prefix, donorPrefix);
             this.DistantDriverPoints(car, prefix);
             this.DriverHandsFromSteeringWheel(car, prefix);
+            this.AddProgramDigitalGauge(car, prefix);
             if (this.fm2Stage)
             {
                 this.NeutralDriverOffsets(car);
@@ -1364,7 +1365,22 @@ namespace ForzaStudio
             // decal) or missing (lights). The rebuilt models are LOD 1 geometry, mapped on the LOD 1 textures.
             if (lod0Rebuilt)
             {
-                foreach (string texture in new string[] { "nodamage", "damage", "lights", "damagelights" })
+                // Paint variants (Combo_Colors BaseTexture / DamageTexture, e.g. FM2's nodamagered.xds) too: FM4 has a _lod0 for
+                // each (FOR_MustangKingCobra_78: nodamage_black.xds + nodamage_black_lod0.xds).
+                List<string> textures = new List<string> { "nodamage", "damage", "lights", "damagelights" };
+                foreach (ForzaZip.Entry entry in car.Entries)
+                {
+                    string name = entry.Name.ToLowerInvariant();
+                    if (!entry.IsDirectory && name.IndexOf('/') < 0 && name.EndsWith(".xds") && !name.EndsWith("_lod0.xds") && (name.StartsWith("nodamage") || name.StartsWith("damage")))
+                    {
+                        string texture = name.Substring(0, name.Length - ".xds".Length);
+                        if (!textures.Contains(texture))
+                        {
+                            textures.Add(texture);
+                        }
+                    }
+                }
+                foreach (string texture in textures)
                 {
                     ForzaZip.Entry plain = car.Find(texture + ".xds");
                     if (plain == null)

@@ -100,6 +100,7 @@ namespace ForzaStudio
         private bool showingFixes;
         private readonly Dictionary<string, Dictionary<string, object>> fixes = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);       // car -> issue key -> chosen value
         private readonly Dictionary<string, List<CarPort.Issue>> issuesOf = new Dictionary<string, List<CarPort.Issue>>(StringComparer.OrdinalIgnoreCase);   // car -> what its last run found
+        private readonly Dictionary<string, string> trialFolderOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // car -> the folder of its last run (alone or pack): the model the Review double-click shows
         private readonly Dictionary<string, DlcSource> donorPacks = new Dictionary<string, DlcSource>(StringComparer.OrdinalIgnoreCase);   // template car -> its FM3 package (cars not in the folder)
         private ForzaGame sourceGame = ForzaGame.Motorsport4;   // of the cars listed: FM4 straight, FH1 / FH2 through their FM4 form (CarPortViaFm4)
 
@@ -319,7 +320,8 @@ namespace ForzaStudio
                 body.SplitterDistance = Math.Max(200, body.Height - 230);
                 if (mode == PortMode.Dlc)
                 {
-                    top.SplitterDistance = Math.Max(400, top.Width - 380 - 112);
+                    // The pack panel wide by default (user 2026-11-29): 45% of the room, at least 380.
+                    top.SplitterDistance = Math.Max(400, top.Width - Math.Max(380, (top.Width - 112) * 45 / 100) - 112);
                 }
             };
 
@@ -1077,6 +1079,20 @@ namespace ForzaStudio
                 }
             };
             this.fixGrid.DataError += delegate(object sender, DataGridViewDataErrorEventArgs e) { e.ThrowException = false; };
+            // Double-click on Where / Problem (user 2026-11-29): the part in a viewport next to the fix choices (MaterialFixForm).
+            this.fixGrid.CellDoubleClick += delegate(object sender, DataGridViewCellEventArgs e)
+            {
+                if (e.RowIndex < 0 || e.ColumnIndex == 2 || this.fixCar == null)
+                {
+                    return;
+                }
+                string folder;
+                this.trialFolderOf.TryGetValue(this.fixCar, out folder);
+                using (MaterialFixForm form = new MaterialFixForm(this.fixGrid, e.RowIndex, MaterialFixForm.TrialCarZip(folder, this.fixCar), this.targetBox.Text.Trim(), RecommendedFix))
+                {
+                    form.ShowDialog(this);
+                }
+            };
             // Recommended fixes in green, in the cell and in its list.
             this.fixGrid.CellFormatting += delegate(object sender, DataGridViewCellFormattingEventArgs e)
             {
@@ -1943,6 +1959,7 @@ namespace ForzaStudio
                     foreach (KeyValuePair<string, List<CarPort.Issue>> pair in foundInPack)
                     {
                         this.issuesOf[pair.Key] = pair.Value;
+                        this.trialFolderOf[pair.Key] = folder;
                     }
                     foreach (PackItem item in this.pack)
                     {
@@ -2189,6 +2206,7 @@ namespace ForzaStudio
                     this.report.Text = result.Replace("\r\n", "\n").Replace("\n", "\r\n");
                     this.FillReview(review);
                     this.issuesOf[car.MediaName] = found;
+                    this.trialFolderOf[car.MediaName] = folder;
                     this.ShowFixes(car.MediaName, found);
                     bool failed = result.IndexOf("FAILED:", StringComparison.Ordinal) >= 0;
                     if (installing && !failed)

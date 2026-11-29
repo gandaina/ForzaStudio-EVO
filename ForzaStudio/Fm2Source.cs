@@ -223,6 +223,37 @@ namespace ForzaStudio
                     }
                     File.WriteAllBytes(Path.Combine(carFolder, texture + ".xds"), CarPort.ConvertMotorsport3Texture(source.Read(entry), texture + ".xds"));
                 }
+                // The paint variants the car's colours name (Combo_Colors BaseTexture / DamageTexture, e.g. nodamagewhite.tga ->
+                // NodamageWhite.xds in the FM2 zip): the port keeps FM2's colours (Fm2CarData.ApplyColors), so their textures too.
+                using (SqliteDatabase fm2Db = SqliteDatabase.FromBytes(File.ReadAllBytes(fm2DbPath)))
+                {
+                    List<string> variants = new List<string>();
+                    if (fm2Db.Scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'Combo_Colors'") != null)
+                    {
+                        foreach (object[] row in fm2Db.Query("SELECT c.BaseTexture, c.DamageTexture FROM Combo_Colors c JOIN Data_Car d ON d.Id = c.Ordinal WHERE d.MediaName = ? COLLATE NOCASE", car).Rows)
+                        {
+                            foreach (object value in row)
+                            {
+                                string texture = Path.GetFileNameWithoutExtension(Convert.ToString(value, CultureInfo.InvariantCulture).Trim()).ToLowerInvariant();
+                                if (texture.Length > 0 && texture != "nodamage" && texture != "damage" && !variants.Contains(texture))
+                                {
+                                    variants.Add(texture);
+                                }
+                            }
+                        }
+                    }
+                    foreach (string texture in variants)
+                    {
+                        ForzaZip.Entry entry = source.Find(texture + ".xds");
+                        if (entry == null)
+                        {
+                            log.Add("  colour texture " + texture + ".xds named by the car's colours is not in the FM2 car");
+                            continue;
+                        }
+                        File.WriteAllBytes(Path.Combine(carFolder, texture + ".xds"), CarPort.ConvertMotorsport3Texture(source.Read(entry), texture + ".xds"));
+                        log.Add("  colour texture " + texture + ".xds");
+                    }
+                }
 
                 // --- the donor's files
                 foreach (ForzaZip.Entry entry in donorZip.Entries)

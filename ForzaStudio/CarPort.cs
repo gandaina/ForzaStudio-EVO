@@ -46,6 +46,7 @@ namespace ForzaStudio
         public string DonorMediaName;   // an FM4 car close to it, e.g. MCL_MP412C_11 (brakes, templates)
         public string DonorRoot;        // the donor is a car of an installed DLC pack: that pack laid out as a game folder (found by ResolveDonor), else null
         public string Tires = "normal"; // "normal": the source's own tire models (BuildTireZips); "offroad" / "small" / "offroadbig": the program's Service\OffroadTires / SmallTires / OffroadBigTires models under the car's name
+        public bool DigitalGauge;       // FM2 / traffic cars: the program's digital gauge (Service\DigitalGauge, the Bertone Mantide's) behind the steering wheel (AddProgramDigitalGauge)
         public string RenameTo;         // a car FM4 already has, ported beside it under this MediaName (for tests); null = the source's name
         public string DisplaySuffix;    // text added to the car's DisplayName / ModelShort when renamed, e.g. " FH"
         public bool DeferIntegrity;     // a pack trial: the database rules are checked once for the whole pack, not after every car

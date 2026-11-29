@@ -162,7 +162,20 @@ namespace ForzaStudio
             {
                 uint.TryParse(lodNode.Text.Substring(3), out lod);
             }
+            if (this.IsWheelPartInCar(mesh) && ShaderProfiles.IsUsed(this.shaderProfile, Fm4MaterialUse.ListName(true, this.materialFile, lod), mesh.Text))
+            {
+                return true;
+            }
             return ShaderProfiles.IsUsed(this.shaderProfile, Fm4MaterialUse.ListName(this.materialWheels, this.materialFile, lod), mesh.Text);
+        }
+
+        // A "wheel" part inside a car model of another game: FM2's DLC cars (FER_F50GT1_DLC and the others) keep the
+        // wheel in the car carbin, while the lists were measured on the base cars, whose wheels are in Media\wheels. Its
+        // materials (rim, tire, inner_rim, blur_rim, blur_lip) are the game's wheel materials, not car ones.
+        private bool IsWheelPartInCar(TreeNode mesh)
+        {
+            return this.shaderProfile != ShaderProfile.Fm4 && !this.materialWheels && mesh.Parent != null
+                && string.Equals(mesh.Parent.Text, "wheel", StringComparison.OrdinalIgnoreCase);
         }
 
         // Selecting a node lights up its meshes in the viewport (a part, a LOD or one material); the file node lights none.
@@ -315,7 +328,7 @@ namespace ForzaStudio
                 {
                     uint.TryParse(lodNode.Text.Substring(3), out lod);
                 }
-                string list = Fm4MaterialUse.ListName(this.materialWheels, this.currentEntry.Name, lod);
+                string list = Fm4MaterialUse.ListName(this.materialWheels || this.IsWheelPartInCar(this.tvModel.SelectedNode), this.currentEntry.Name, lod);
                 choices = MaterialSuggestions.ForGame(this.shaderProfile, material, this.currentEntry.Name, list, new List<string>(new string[] { section }));
             }
             else

@@ -172,7 +172,86 @@ namespace ForzaStudio
                 target.Execute("UPDATE CarTrackOffsets SET FrontOffset = ?, RearOffset = ? WHERE Id = ?", off.Rows[0][0], off.Rows[0][1], carId);
                 log.Add("CarTrackOffsets " + carId + ": " + Text(off.Rows[0][0]) + " / " + Text(off.Rows[0][1]));
             }
+
+            ApplyColors(target, fm2, Convert.ToInt64(Value(src, from, "Id"), CultureInfo.InvariantCulture), carId, log);
             return log;
+        }
+
+        // Factory colours (user 2026-11-29: the FM2 port showed the donor's): the FM2 car's Combo_Colors rows replace the
+        // donor's, Sequence / Metallic / RGB / BaseTexture / DamageTexture as FM2 has them (the variant textures they name
+        // come with the car, Fm2Source.Stage). FM2 has no ColorClassId (the colour group of the menus): it is the class of
+        // the nearest FM4 colour by RGB, an FM4-wide rule (measured 2026-11-29 on the 2975 FM4 colours, each against the
+        // other cars': 69.9% the same class; the nearest List_ColorClass.UIColor only 46.2%). FM2 has no second colour or
+        // stripe: the donor's Combo_Colors_Exceptions / StripeColors rows of the car are removed.
+        private static void ApplyColors(SqliteDatabase target, SqliteDatabase fm2, long fm2Id, long carId, List<string> log)
+        {
+            if (!HasTable(fm2, "Combo_Colors") || !HasTable(target, "Combo_Colors"))
+            {
+                return;
+            }
+            SqliteDatabase.Result rows = fm2.Query("SELECT Sequence, Metallic, RGB, BaseTexture, DamageTexture FROM Combo_Colors WHERE Ordinal = ? ORDER BY Sequence", fm2Id);
+            if (rows.Rows.Count == 0)
+            {
+                log.Add("Combo_Colors: the FM2 car has no colours, the donor's stay");
+                return;
+            }
+            bool hasClass = target.Query("PRAGMA table_info(Combo_Colors)").Rows.Exists(delegate(object[] c) { return string.Equals(Convert.ToString(c[1], CultureInfo.InvariantCulture), "ColorClassId", StringComparison.OrdinalIgnoreCase); });
+            List<long[]> fm4 = new List<long[]>();   // rgb, class of the other cars' colours
+            if (hasClass)
+            {
+                foreach (object[] r in target.Query("SELECT RGB, ColorClassId FROM Combo_Colors WHERE Ordinal <> ? AND RGB IS NOT NULL AND ColorClassId IS NOT NULL", carId).Rows)
+                {
+                    fm4.Add(new long[] { Convert.ToInt64(r[0], CultureInfo.InvariantCulture) & 0xFFFFFF, Convert.ToInt64(r[1], CultureInfo.InvariantCulture) });
+                }
+            }
+            target.Execute("DELETE FROM Combo_Colors WHERE Ordinal = ?", carId);
+            List<string> added = new List<string>();
+            foreach (object[] r in rows.Rows)
+            {
+                long sequence = Convert.ToInt64(r[0], CultureInfo.InvariantCulture);
+                long rgb = Convert.ToInt64(r[2], CultureInfo.InvariantCulture);
+                object colorClass = null;
+                if (hasClass && fm4.Count > 0)
+                {
+                    long best = long.MaxValue;
+                    foreach (long[] other in fm4)
+                    {
+                        long distance = 0;
+                        for (int shift = 0; shift < 24; shift += 8)
+                        {
+                            long d = ((rgb >> shift) & 255) - ((other[0] >> shift) & 255);
+                            distance += d * d;
+                        }
+                        if (distance < best)
+                        {
+                            best = distance;
+                            colorClass = other[1];
+                        }
+                    }
+                }
+                if (hasClass)
+                {
+                    target.Execute("INSERT INTO Combo_Colors (ID, Ordinal, Sequence, Metallic, RGB, BaseTexture, DamageTexture, ColorClassId) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (carId * 1000) + sequence, carId, sequence, r[1], rgb, r[3], r[4], colorClass);
+                }
+                else
+                {
+                    target.Execute("INSERT INTO Combo_Colors (Ordinal, Sequence, Metallic, RGB, BaseTexture, DamageTexture) VALUES (?, ?, ?, ?, ?, ?)",
+                        carId, sequence, r[1], rgb, r[3], r[4]);
+                }
+                added.Add(string.Format(CultureInfo.InvariantCulture, "{0}:{1:X6}{2}{3}", sequence, rgb & 0xFFFFFF, (Convert.ToInt64(r[1], CultureInfo.InvariantCulture) != 0) ? " metallic" : "",
+                    (colorClass != null) ? " class " + Text(colorClass) : ""));
+            }
+            int removed = 0;
+            foreach (string table in new string[] { "Combo_Colors_Exceptions", "StripeColors" })
+            {
+                if (HasTable(target, table))
+                {
+                    removed += target.Execute("DELETE FROM " + table + " WHERE Ordinal = ?", carId);
+                }
+            }
+            log.Add("Combo_Colors: the FM2 car's " + rows.Rows.Count + " colours (" + string.Join(", ", added.ToArray()) + "; class = nearest FM4 colour)"
+                + ((removed > 0) ? "; the donor's " + removed + " second colour / stripe rows removed" : ""));
         }
 
         // Data_CarBody (Id = car * 1000): wheelbase, track, ride height, bottom centre from FM2 Data_Car, the

@@ -57,6 +57,9 @@ namespace ForzaStudio
             public string Template;
             public List<Fm2CarbinModel.PlanPart> Plan;
             public List<Fm2CarbinModel.PlanPart> Wheel;     // the stock wheel's parts; null: the wheel is not ported
+            public string CarZip;       // the source car's zip and its wheel's (the plans' models), shown by the Materials double-click
+            public string WheelZip;
+            public string SourceRoot;   // the source game folder (its texture table for those models)
             public HashSet<string> Skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // the user's choices in the Materials grid: source material -> FM2 material (no entry: left as it is)
             public Dictionary<string, string> CarMaterials = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -578,6 +581,13 @@ namespace ForzaStudio
             };
             this.materials.CellValueChanged += delegate { this.MaterialsChanged(); };
             this.materials.DataError += delegate(object sender, DataGridViewDataErrorEventArgs e) { e.ThrowException = false; };
+            this.materials.CellDoubleClick += delegate(object sender, DataGridViewCellEventArgs e)
+            {
+                if (e.RowIndex >= 0 && e.ColumnIndex != 3)
+                {
+                    this.OpenMaterialFix(e.RowIndex);
+                }
+            };
             this.materialsPage.Controls.Add(this.materials);
             this.materialsPage.Controls.Add(this.materialsTitle);
             // a grid first shown after its rows were set lays its Fill columns out late (as the FM3 window's fix grid)
@@ -604,7 +614,8 @@ namespace ForzaStudio
                 top.Panel2.Controls.Add(this.BuildPackPanel());
                 top.Panel2.Controls.Add(transfer);
                 body.Panel1.Controls.Add(top);
-                this.Load += delegate { top.SplitterDistance = Math.Max(400, top.Width - 380 - 112); };
+                // The pack panel wide by default (user 2026-11-29): 45% of the room, at least 380.
+                this.Load += delegate { top.SplitterDistance = Math.Max(400, top.Width - Math.Max(380, (top.Width - 112) * 45 / 100) - 112); };
             }
             else
             {
@@ -1303,13 +1314,59 @@ namespace ForzaStudio
                 }
                 else if (row != null && row.Material != null && e.ColumnIndex != 3)
                 {
+                    // the Materials tab, then its row in the Fix material window (user 2026-11-29)
                     this.tabs.SelectedTab = this.materialsPage;
+                    foreach (DataGridViewRow gridRow in this.materials.Rows)
+                    {
+                        MaterialRow material = gridRow.Tag as MaterialRow;
+                        if (material != null && material.Wheel == row.Material.Wheel && material.Material == row.Material.Material)
+                        {
+                            this.OpenMaterialFix(gridRow.Index);
+                            break;
+                        }
+                    }
                 }
             };
             page.Controls.Add(view);
             page.Controls.Add(title);
             page.VisibleChanged += delegate { view.PerformLayout(); view.Invalidate(true); };
             return page;
+        }
+
+        // Materials tab, double-click (user 2026-11-29): the row's parts on the source car (or its wheel), which the trial
+        // plans from, next to the FM2 material choices (MaterialFixForm); a choice goes into the row's combo.
+        private void OpenMaterialFix(int index)
+        {
+            Trial current = this.CurrentTrial;
+            if (current == null || index < 0 || index >= this.materials.Rows.Count)
+            {
+                return;
+            }
+            Dictionary<MaterialRow, List<string>> green = new Dictionary<MaterialRow, List<string>>();
+            MaterialFixForm.Recommended recommended = delegate(DataGridViewRow gridRow, object label)
+            {
+                MaterialRow row = gridRow.Tag as MaterialRow;
+                if (row == null || !(label is string))
+                {
+                    return false;
+                }
+                List<string> names;
+                if (!green.TryGetValue(row, out names))
+                {
+                    names = RecommendedMaterials(row);
+                    green[row] = names;
+                }
+                return names.Contains((string) label);
+            };
+            MaterialFixForm.ZipOf zipOf = delegate(DataGridViewRow gridRow)
+            {
+                MaterialRow row = gridRow.Tag as MaterialRow;
+                return (row != null && row.Wheel) ? current.WheelZip : current.CarZip;
+            };
+            using (MaterialFixForm form = new MaterialFixForm(this.materials, index, zipOf, current.SourceRoot, recommended, 2, 1, 3))
+            {
+                form.ShowDialog(this);
+            }
         }
 
         // The materials FM2's own cars give the parts a material sits on (MaterialSuggestions.ForGame, green).
@@ -1957,6 +2014,9 @@ namespace ForzaStudio
                 made.Template = template;
                 made.Plan = plan;
                 made.Wheel = wheelPlan;
+                made.CarZip = GamePaths.FindCar(port.SourceRoot, car.MediaName);
+                made.WheelZip = port.PlannedWheelZip;
+                made.SourceRoot = port.SourceRoot;
                 made.CarMaterials = carMaterials;
                 made.WheelMaterials = wheelMaterials;
                 if (record != null)

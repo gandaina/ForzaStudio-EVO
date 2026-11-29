@@ -99,6 +99,8 @@ namespace ForzaStudio
 
         // The same for the wheel Run() would port: the source car's stock wheel against the template car's. Null when the
         // databases or the folders do not give both wheels (Run() then leaves the FM2 wheel as it is).
+        public string PlannedWheelZip;     // set by PlanWheel: the source wheel's zip (the Materials double-click shows it)
+
         public List<Fm2CarbinModel.PlanPart> PlanWheel()
         {
             string templateName = this.TemplateMediaName ?? this.TargetMediaName;
@@ -120,6 +122,7 @@ namespace ForzaStudio
             {
                 return null;
             }
+            this.PlannedWheelZip = sourcePath;
             return this.PlanOf(sourcePath, sourceWheel, templatePath, templateWheel, false);
         }
 

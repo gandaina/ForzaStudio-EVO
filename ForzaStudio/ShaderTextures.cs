@@ -51,6 +51,8 @@ namespace ForzaStudio
         // (undercarriage, bumper_frame, grilles... most in Shared.zip) comes before the car's atlas
         // (baseSampler = nodamage), which those techniques also read (user 2026-10-20: undercarriage and
         // bumper_frame showed nodamage). NumplateSampler comes after it: FH1 `body` reads both.
+        // DamageGlassSampler (glass_texture.xds) is the broken glass: never shown on windows and lamp glass
+        // (user 2026-11-29), they stay plain tinted glass.
         private static readonly string[] ColourSamplers =
         {
             "UndercarriageSampler", "BumperFrameSampler",
@@ -59,7 +61,7 @@ namespace ForzaStudio
             "BrakeDiffuseSampler", "WheelDiffuseSampler", "Badge2Sampler", "ExteriorMetalSampler", "GaugesPlasticSuperSampler",
             "ClothSuperSampler", "Cloth2SuperSampler", "Cloth3SuperSampler", "HeadlinerSuperSampler", "Headliner2SuperSampler",
             "MottledSampler", "Mottled2Sampler", "Mottled3Sampler",
-            "CockpitInteriorHiSampler", "LightsSampler", "baseSampler", "NumplateSampler", "DamageGlassSampler",
+            "CockpitInteriorHiSampler", "LightsSampler", "baseSampler", "NumplateSampler",
         };
 
         private static readonly Dictionary<string, ShaderTextures> cache = new Dictionary<string, ShaderTextures>(StringComparer.OrdinalIgnoreCase);

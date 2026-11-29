@@ -80,6 +80,13 @@ Code: `MaterialSlots.cs` (new), `Fm2CarbinModel.cs` (see-through rule, `RepackBu
 - In game: an opaque mesh renamed to a see-through material (e.g. Mustang `mirrorR body -> glass`): draw pass, part flag
   and, in FM2, the shared buffer move. Checked by the automatic tests only.
 - The lists of "materials of the game" come from the stock cars only (no DLC cars).
+  - Consequence fixed 2026-11-29 (wheels OK in app): on FM2 DLC cars (e.g. `FER_F50GT1_DLC`, March Car
+    Pack) a `wheel` part shows under the car model, which stock cars never do (not verified whether the car carbin
+    really holds it: the F50GT1 pack also has `media/wheels/FER_F50GT1_DLC/fer_f50gt1_dlc.carbin`).
+    Its materials `rim tire inner_rim blur_rim blur_lip` were checked against `car_LOD1-5`, so they showed red in
+    the tree and magenta in the viewport. A `wheel` part in a car model of another game now also passes when the
+    game's `wheels_LODn` list has the material, and Rename Material suggests the wheel list for it
+    (`ArchiveEditorForm.MaterialCheck.cs`, `IsWheelPartInCar`).
 - FM4 (not ST-01, as before): 2 of 256 `shadersettings.xml` lose text inside an entry when written: `EAG_Talon_98` (a stray
   `&gt;`), `GMC_Syclone_92` (a `<reverse_light_lod0>` block nested inside `<tail_light>`: its `PaintScale` lands in
   `tail_light`).

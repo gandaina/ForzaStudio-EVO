@@ -249,6 +249,7 @@
     <Compile Include="ForzaStudio\StrFile.cs" />
     <Compile Include="ForzaStudio\CarPort.cs" />
     <Compile Include="ForzaStudio\CarPort.Database.cs" />
+    <Compile Include="ForzaStudio\CarPort.DigitalGauge.cs" />
     <Compile Include="ForzaStudio\CarPort.Strings.cs" />
     <Compile Include="ForzaStudio\CarPort.Zips.cs" />
     <Compile Include="ForzaStudio\CarPort.Sound.cs" />
@@ -394,6 +395,9 @@
     <Compile Include="ForzaStudio\ArchiveEditorForm.ArchiveBar.cs" />
     <Compile Include="ForzaStudio\ViewportHelp.cs" />
     <Compile Include="ForzaStudio\PartPreviewControl.cs" />
+    <Compile Include="ForzaStudio\MaterialFixForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="ForzaStudio\CarbinModel.MoveVertices.cs" />
     <Compile Include="ForzaStudio\ArchiveEditorForm.CarSources.cs" />
     <Compile Include="ForzaStudio\ArchiveEditorForm.AddFile.cs" />
@@ -623,6 +627,10 @@
     </Content>
     <Content Include="Service\OffroadBigTires\*.zip">
       <Link>Service\OffroadBigTires\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Service\DigitalGauge\*.zip">
+      <Link>Service\DigitalGauge\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

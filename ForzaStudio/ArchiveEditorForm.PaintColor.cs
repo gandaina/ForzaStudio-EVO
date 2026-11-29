@@ -5,6 +5,7 @@ namespace ForzaStudio
     using System.Collections.Generic;
     using System.Drawing;
     using System.Globalization;
+    using System.IO;
     using System.Windows.Forms;
 
     // Viewport menu > Car Colour: the paint the car's body materials (body, misc, engine...) are drawn with, picked
@@ -55,60 +56,110 @@ namespace ForzaStudio
             return bitmap;
         }
 
-        // The open car's rows of Combo_Colors (name from its colour class), none when the database or the car is missing.
+        // The open car's rows of Combo_Colors (name from its colour class), none when no database has the car. Looked up
+        // in: the open package's merge database (or gamedb.slt), then gamedb.slt, then the merge database of the
+        // installed package that holds the car (a DLC car opened with Open Car Model from the game folder).
         private List<KeyValuePair<string, Color>> CarFactoryColors()
         {
             List<KeyValuePair<string, Color>> list = new List<KeyValuePair<string, Color>>();
+            string name = (this.currentEntry != null) ? this.currentEntry.Name : "";
+            if (!name.ToLowerInvariant().EndsWith(".carbin"))
+            {
+                return list;
+            }
+            string media = CarMediaName(name);
             try
             {
-                string name = (this.currentEntry != null) ? this.currentEntry.Name : "";
-                if (!name.ToLowerInvariant().EndsWith(".carbin"))
-                {
-                    return list;
-                }
                 string path;
-                byte[] data = this.ReadGameDbFile(out path);
-                if (data == null)
+                if (FactoryColors(this.ReadGameDbFile(out path), media, list))
                 {
                     return list;
                 }
-                using (SqliteDatabase db = SqliteDatabase.FromBytes(data))
+                if (this.MergeEntry() != null && this.GameRoot != null)
                 {
-                    if (db.Scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'Combo_Colors'") == null)
+                    // a pack whose merge lacks the car (FM4 disc 2, FM3 second disc: rows in the disc 1 database)
+                    string gamedb = Path.Combine(Path.Combine(Path.Combine(this.GameRoot, "Media"), "db"), "gamedb.slt");
+                    if (File.Exists(gamedb) && FactoryColors(File.ReadAllBytes(gamedb), media, list))
                     {
                         return list;
-                    }
-                    object id = db.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", CarMediaName(name));
-                    if (id == null)
-                    {
-                        return list;
-                    }
-                    foreach (object[] row in db.Query("SELECT Sequence, RGB, ColorClassId FROM Combo_Colors WHERE Ordinal = ? ORDER BY Sequence", Convert.ToInt64(id, CultureInfo.InvariantCulture)).Rows)
-                    {
-                        if (row[1] == null)
-                        {
-                            continue;
-                        }
-                        string label = "#" + Convert.ToString(row[0], CultureInfo.InvariantCulture);
-                        try
-                        {
-                            object cls = (row[2] == null) ? null : db.Scalar("SELECT ColorClass FROM List_ColorClass WHERE ColorClassId = ?", Convert.ToInt64(row[2], CultureInfo.InvariantCulture));
-                            if (cls != null)
-                            {
-                                label += " " + Convert.ToString(cls, CultureInfo.InvariantCulture);
-                            }
-                        }
-                        catch (Exception)
-                        {
-                        }
-                        list.Add(new KeyValuePair<string, Color>(label, GameColor.ToColor(Convert.ToInt64(row[1], CultureInfo.InvariantCulture))));
                     }
                 }
             }
             catch (Exception)
             {
             }
+            try
+            {
+                bool scanning;
+                PackageCar package = (this.GameRoot != null) ? this.PackageOfCar(this.GameRoot, media, out scanning) : null;
+                DlcSource source = (package != null) ? DlcSource.OpenPackage(package.File, true) : null;
+                if (source != null)
+                {
+                    FactoryColors(source.Merge(), media, list);
+                }
+            }
+            catch (Exception)
+            {
+            }
             return list;
+        }
+
+        // Adds the car's Combo_Colors rows of one database to list; false when the database lacks the car or the table.
+        // FM2 has no ColorClassId (its rows have Metallic instead); FM3, FM4 and FH name the colour class.
+        private static bool FactoryColors(byte[] data, string media, List<KeyValuePair<string, Color>> list)
+        {
+            if (data == null)
+            {
+                return false;
+            }
+            using (SqliteDatabase db = SqliteDatabase.FromBytes(data))
+            {
+                if (db.Scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'Combo_Colors'") == null)
+                {
+                    return false;
+                }
+                object id = db.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", media);
+                if (id == null)
+                {
+                    return false;
+                }
+                bool hasClass = false;
+                bool hasMetallic = false;
+                foreach (object[] column in db.Query("PRAGMA table_info(Combo_Colors)").Rows)
+                {
+                    string col = Convert.ToString(column[1], CultureInfo.InvariantCulture);
+                    hasClass |= string.Equals(col, "ColorClassId", StringComparison.OrdinalIgnoreCase);
+                    hasMetallic |= string.Equals(col, "Metallic", StringComparison.OrdinalIgnoreCase);
+                }
+                string sql = "SELECT Sequence, RGB, " + (hasClass ? "ColorClassId" : "NULL") + ", " + (hasMetallic ? "Metallic" : "NULL")
+                    + " FROM Combo_Colors WHERE Ordinal = ? ORDER BY Sequence";
+                int before = list.Count;
+                foreach (object[] row in db.Query(sql, Convert.ToInt64(id, CultureInfo.InvariantCulture)).Rows)
+                {
+                    if (row[1] == null)
+                    {
+                        continue;
+                    }
+                    string label = "#" + Convert.ToString(row[0], CultureInfo.InvariantCulture);
+                    try
+                    {
+                        object cls = (row[2] == null) ? null : db.Scalar("SELECT ColorClass FROM List_ColorClass WHERE ColorClassId = ?", Convert.ToInt64(row[2], CultureInfo.InvariantCulture));
+                        if (cls != null)
+                        {
+                            label += " " + Convert.ToString(cls, CultureInfo.InvariantCulture);
+                        }
+                        else if (!hasClass && row[3] != null && Convert.ToInt64(row[3], CultureInfo.InvariantCulture) != 0)
+                        {
+                            label += " Metallic";
+                        }
+                    }
+                    catch (Exception)
+                    {
+                    }
+                    list.Add(new KeyValuePair<string, Color>(label, GameColor.ToColor(Convert.ToInt64(row[1], CultureInfo.InvariantCulture))));
+                }
+                return list.Count > before;
+            }
         }
 
         private void PickCarColor()

@@ -30,6 +30,101 @@ namespace ForzaStudio
         private Vector3 carCenter;
         private float carRadius = 1f;
 
+        // Fix material window (user 2026-11-29): textures on the parts, no orange selection, the part alone, and a mesh's
+        // material swapped for a look at a fix. The bitmaps belong to the caller (its cache), not to this control.
+        public delegate System.Drawing.Bitmap TextureFor(string material, bool lod0);
+
+        public bool Highlight = true;           // the chosen parts in orange (Copy Part); false: drawn as they are
+        private TextureFor textureFor;
+        private Func<string, Dictionary<string, float[]>> settingsFor;
+        private string modelName;
+        private readonly Dictionary<ForzaMesh, System.Drawing.Bitmap> meshImages = new Dictionary<ForzaMesh, System.Drawing.Bitmap>();
+        private readonly Dictionary<ForzaMesh, string> ownTechnique = new Dictionary<ForzaMesh, string>();
+
+        // Fix material window (user 2026-11-29, "mi fa vedere tutto il cockpit"): with Part only, only the meshes of this
+        // material in the chosen parts are drawn and framed (null: every mesh of the parts).
+        public string OnlyMaterial;
+        private readonly Dictionary<ForzaMesh, Microsoft.Xna.Framework.BoundingBox> meshBounds = new Dictionary<ForzaMesh, Microsoft.Xna.Framework.BoundingBox>();
+
+        private bool Shown(string part, ForzaMesh mesh)
+        {
+            return this.wanted.Contains(part) && (this.OnlyMaterial == null || string.Equals(mesh.MaterialName, this.OnlyMaterial, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // WS_CLIPCHILDREN: the 3D frame is presented around the help bar and the buttons, not over them (the help bar
+        // showed old pixels of other controls mixed with its text, user screenshot 2026-11-29).
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style |= 0x02000000;
+                return cp;
+            }
+        }
+
+        public bool PartOnly
+        {
+            get { return this.partOnlyBox.Checked; }
+            set { this.partOnlyBox.Checked = value; }
+        }
+
+        // The car's main model with a texture on each mesh (textureFor: the material's colour texture, or null).
+        public void LoadModel(string name, byte[] data, Func<string, Dictionary<string, float[]>> settingsFor, TextureFor textureFor)
+        {
+            this.textureFor = textureFor;
+            this.LoadModel(name, data, settingsFor);
+        }
+
+        // The meshes of these parts drawn with material 'material' (its shader look, settings and texture) in place of
+        // their own 'own' one; material null: their own again.
+        public void PreviewMaterial(IEnumerable<string> parts, string own, string material)
+        {
+            bool lod0 = this.modelName != null && this.modelName.EndsWith("_lod0.carbin", StringComparison.OrdinalIgnoreCase);
+            foreach (string part in parts)
+            {
+                List<ForzaMesh> list;
+                if (!this.partMeshes.TryGetValue(part, out list))
+                {
+                    continue;
+                }
+                foreach (ForzaMesh mesh in list)
+                {
+                    if (!string.Equals(mesh.MaterialName, own, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    string technique;
+                    this.ownTechnique.TryGetValue(mesh, out technique);
+                    mesh.Technique = (material != null) ? material : technique;
+                    mesh.Settings = (this.settingsFor != null) ? this.settingsFor(mesh.Technique ?? mesh.MaterialName) : null;
+                    System.Drawing.Bitmap image = (material != null && this.textureFor != null) ? this.textureFor(material, lod0) : null;
+                    if (image == null && this.textureFor != null)
+                    {
+                        image = this.textureFor(mesh.MaterialName, lod0);   // a fix with no texture of its own keeps the part's
+                    }
+                    this.SetImage(mesh, image);
+                }
+            }
+            this.Redraw();
+        }
+
+        private void SetImage(ForzaMesh mesh, System.Drawing.Bitmap image)
+        {
+            if (image == null)
+            {
+                this.meshImages.Remove(mesh);
+            }
+            else
+            {
+                this.meshImages[mesh] = image;
+            }
+            if (this.scene != null)
+            {
+                this.scene.SetMeshTexture(mesh, image);
+            }
+        }
+
         public PartPreviewControl()
         {
             this.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.Opaque | ControlStyles.UserPaint | ControlStyles.Selectable, true);
@@ -71,6 +166,9 @@ namespace ForzaStudio
         public void LoadModel(string name, byte[] data, Func<string, Dictionary<string, float[]>> settingsFor)
         {
             this.DisposeMeshes();
+            this.settingsFor = settingsFor;
+            this.modelName = name;
+            bool lod0 = name.EndsWith("_lod0.carbin", StringComparison.OrdinalIgnoreCase);
             TreeNode root = new TreeNode("car");
             Vector3 min = new Vector3(float.MaxValue), max = new Vector3(float.MinValue);
             using (ForzaCarBin bin = new ForzaCarBin(name, data))
@@ -95,6 +193,11 @@ namespace ForzaStudio
                         mesh.SubIndex = k;
                         mesh.Technique = ShaderSettings.TechniqueName(sub.Name, name);
                         mesh.Settings = (settingsFor != null) ? settingsFor(mesh.Technique ?? mesh.MaterialName) : null;
+                        this.ownTechnique[mesh] = mesh.Technique;
+                        if (this.textureFor != null)
+                        {
+                            this.SetImage(mesh, this.textureFor(mesh.MaterialName, lod0));
+                        }
                         TreeNode node = new TreeNode(sub.Name);
                         node.Tag = mesh;
                         node.Checked = true;
@@ -117,6 +220,13 @@ namespace ForzaStudio
                             box.Max = Vector3.Max(box.Max, v.position);
                         }
                         this.partBounds[section.Name] = box;
+                        Microsoft.Xna.Framework.BoundingBox own = new Microsoft.Xna.Framework.BoundingBox(new Vector3(float.MaxValue), new Vector3(float.MinValue));
+                        foreach (ForzaVertex v in sub.Vertices)
+                        {
+                            own.Min = Vector3.Min(own.Min, v.position);
+                            own.Max = Vector3.Max(own.Max, v.position);
+                        }
+                        this.meshBounds[mesh] = own;
                         foreach (ForzaVertex v in sub.Vertices)
                         {
                             min = Vector3.Min(min, v.position);
@@ -156,7 +266,7 @@ namespace ForzaStudio
             {
                 foreach (ForzaMesh mesh in pair.Value)
                 {
-                    mesh.Selected = wanted.Contains(pair.Key);
+                    mesh.Selected = this.Highlight && wanted.Contains(pair.Key);
                 }
             }
             this.note.Text = (missing.Count > 0) ? "  Not in the main model (lod0 / cockpit only?): " + string.Join(", ", missing.ToArray()) : Help;
@@ -170,10 +280,9 @@ namespace ForzaStudio
             bool only = this.partOnlyBox.Checked && this.HasChosenMesh();
             foreach (KeyValuePair<string, List<ForzaMesh>> pair in this.partMeshes)
             {
-                bool hide = only && !this.wanted.Contains(pair.Key);
                 foreach (ForzaMesh mesh in pair.Value)
                 {
-                    mesh.Hidden = hide;
+                    mesh.Hidden = only && !this.Shown(pair.Key, mesh);
                 }
             }
             if (frame)
@@ -185,11 +294,14 @@ namespace ForzaStudio
 
         private bool HasChosenMesh()
         {
-            foreach (string name in this.wanted)
+            foreach (KeyValuePair<string, List<ForzaMesh>> pair in this.partMeshes)
             {
-                if (this.partMeshes.ContainsKey(name))
+                foreach (ForzaMesh mesh in pair.Value)
                 {
-                    return true;
+                    if (this.Shown(pair.Key, mesh))
+                    {
+                        return true;
+                    }
                 }
             }
             return false;
@@ -204,14 +316,17 @@ namespace ForzaStudio
             {
                 Vector3 min = new Vector3(float.MaxValue), max = new Vector3(float.MinValue);
                 bool any = false;
-                foreach (string name in this.wanted)
+                foreach (KeyValuePair<string, List<ForzaMesh>> pair in this.partMeshes)
                 {
-                    Microsoft.Xna.Framework.BoundingBox box;
-                    if (this.partBounds.TryGetValue(name, out box) && box.Min.X <= box.Max.X)
+                    foreach (ForzaMesh mesh in pair.Value)
                     {
-                        min = Vector3.Min(min, box.Min);
-                        max = Vector3.Max(max, box.Max);
-                        any = true;
+                        Microsoft.Xna.Framework.BoundingBox box;
+                        if (this.Shown(pair.Key, mesh) && this.meshBounds.TryGetValue(mesh, out box) && box.Min.X <= box.Max.X)
+                        {
+                            min = Vector3.Min(min, box.Min);
+                            max = Vector3.Max(max, box.Max);
+                            any = true;
+                        }
                     }
                 }
                 if (any)
@@ -256,6 +371,10 @@ namespace ForzaStudio
             Panel panel = this;
             this.scene = new RenderScene(ref tree, ref panel);
             this.scene.ShowWireframe = false;
+            foreach (KeyValuePair<ForzaMesh, System.Drawing.Bitmap> pair in this.meshImages)
+            {
+                this.scene.SetMeshTexture(pair.Key, pair.Value);
+            }
             this.FocusCamera();
         }
 
@@ -279,6 +398,7 @@ namespace ForzaStudio
             try
             {
                 this.scene.Update(true);
+                this.note.Invalidate();
             }
             catch (DeviceLostException)
             {
@@ -350,6 +470,13 @@ namespace ForzaStudio
         private void DisposeMeshes()
         {
             this.partBounds.Clear();
+            this.meshImages.Clear();
+            this.ownTechnique.Clear();
+            this.meshBounds.Clear();
+            if (this.scene != null)
+            {
+                this.scene.ClearTextures();
+            }
             foreach (List<ForzaMesh> list in this.partMeshes.Values)
             {
                 foreach (ForzaMesh mesh in list)

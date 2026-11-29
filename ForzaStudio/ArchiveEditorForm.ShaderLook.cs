@@ -207,7 +207,7 @@ namespace ForzaStudio
         }
 
         // parameter -> its numbers (r g b a, or the one value) for a technique; null when it has no entry.
-        private static Dictionary<string, float[]> ShaderValues(ShaderSettings settings, string technique)
+        internal static Dictionary<string, float[]> ShaderValues(ShaderSettings settings, string technique)
         {
             ShaderSettings.Entry entry = (settings == null || technique == null) ? null : settings.Find(technique);
             if (entry == null)

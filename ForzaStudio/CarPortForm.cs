@@ -86,6 +86,7 @@ namespace ForzaStudio
             public string Brakes;       // CarPort.BrakeChoice text: what goes on a car with no brakes
             public string Sound;        // CarPort.SoundFrom: the FM4 car whose engine sound setup the car gets, null = the source's
             public string Tires = "normal";   // CarPort.Tires: "normal" / "offroad" / "small" / "offroadbig"
+            public bool DigitalGauge;   // CarPort.DigitalGauge (FM2 / traffic cars)
             public long? MakeId;        // CarPort.MakeId: the make chosen for the car, null = the source's
             public List<CarPort.Issue> Issues;
             public int Applied;
@@ -108,6 +109,7 @@ namespace ForzaStudio
         private readonly ComboBox donors;
         private bool fillingDonors;      // the list is being refilled: a change of selection is not the user's pick
         private readonly CheckBox arcade;
+        private readonly CheckBox digitalGauge;   // CarPort.DigitalGauge: enabled for FM2 and traffic cars only
         private readonly ComboBox makes;    // "the source's" + FM4's makes
         private readonly ComboBox sounds;   // "the source's" + FM4's cars
         private readonly ComboBox tires;    // Normal (the source's tire models, if it has any) / Offroad (program tires)
@@ -132,6 +134,7 @@ namespace ForzaStudio
         private List<Car> fm4Cars = new List<Car>();
         private Dictionary<long, string> makeNames = new Dictionary<long, string>();   // FM4 make id -> name, for the donor list
         private string trialFolder;
+        private readonly Dictionary<string, string> trialFolderOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // car -> the folder of its last run (alone or pack): the model the Review double-click shows
         private string sourceTag = "FH";    // FH, FH2, FM2 or FM3, once the cars are loaded
         private bool busy;
 
@@ -391,6 +394,12 @@ namespace ForzaStudio
             this.arcade.Checked = true;
             this.arcade.Location = new Point(484, 30);
             this.arcade.AutoSize = true;
+            this.digitalGauge = new CheckBox();
+            this.digitalGauge.Text = "Digital gauge (Bertone)";
+            new ToolTip().SetToolTip(this.digitalGauge, "FM2 and traffic cars only (they have no real interior): the program's digital gauge (Service\\DigitalGauge, the Bertone Mantide's screen and dash)\nis put in the cockpit behind the steering wheel. Move the screen in the editor if needed.");
+            this.digitalGauge.Location = new Point(640, 30);
+            this.digitalGauge.AutoSize = true;
+            this.digitalGauge.Enabled = false;
             Label makeLabel = new Label();
             makeLabel.Text = "Make:";
             makeLabel.Location = new Point(8, 63);
@@ -484,6 +493,7 @@ namespace ForzaStudio
             options.Controls.Add(donorLabel);
             options.Controls.Add(this.donors);
             options.Controls.Add(this.arcade);
+            options.Controls.Add(this.digitalGauge);
 
             // The one-car options under their own header, apart from the pack's actions.
             options.Dock = DockStyle.Fill;
@@ -743,6 +753,20 @@ namespace ForzaStudio
                 }
             };
             this.review.DataError += delegate(object sender, DataGridViewDataErrorEventArgs e) { e.ThrowException = false; };
+            // Double-click on Where / Problem (user 2026-11-29): the part in a viewport next to the fix choices (MaterialFixForm).
+            this.review.CellDoubleClick += delegate(object sender, DataGridViewCellEventArgs e)
+            {
+                if (e.RowIndex < 0 || e.ColumnIndex == 2 || this.reviewCar == null)
+                {
+                    return;
+                }
+                string folder;
+                this.trialFolderOf.TryGetValue(this.reviewCar, out folder);
+                using (MaterialFixForm form = new MaterialFixForm(this.review, e.RowIndex, MaterialFixForm.TrialCarZip(folder, this.reviewCar), this.targetBox.Text.Trim(), RecommendedFix))
+                {
+                    form.ShowDialog(this);
+                }
+            };
             // Recommended fixes in green, in the cell and in its list.
             this.review.CellFormatting += delegate(object sender, DataGridViewCellFormattingEventArgs e)
             {
@@ -796,8 +820,9 @@ namespace ForzaStudio
                 body.SplitterDistance = Math.Max(200, body.Height - 230);
                 if (mode == PortMode.Dlc)
                 {
-                    // The pack panel wide enough for its three columns (Car, Donor, Review) without a side scroll bar.
-                    top.SplitterDistance = Math.Max(400, top.Width - 470 - 112);
+                    // The pack panel wide enough for its three columns (Car, Donor, Review) without a side scroll bar,
+                    // and wide by default (user 2026-11-29): 45% of the room, at least 470.
+                    top.SplitterDistance = Math.Max(400, top.Width - Math.Max(470, (top.Width - 112) * 45 / 100) - 112);
                 }
             };
 
@@ -1296,6 +1321,7 @@ namespace ForzaStudio
             bool ready = !this.busy && car != null && (car.State == Status.New || InTarget(car.State)) && this.donors.SelectedItem != null;
             this.trial.Enabled = ready;
             this.install.Enabled = ready;
+            this.digitalGauge.Enabled = !this.busy && car != null && (car.Game == ForzaGame.Motorsport2 || car.Traffic);
             this.load.Enabled = !this.busy;
             this.openTrial.Enabled = !this.busy && this.trialFolder != null && Directory.Exists(this.trialFolder);
             this.uninstall.Enabled = !this.busy && car != null && (car.State == Status.Ported || car.PortedAs != null);
@@ -1445,7 +1471,7 @@ namespace ForzaStudio
             List<string> saved = new List<string>();
             foreach (PackEntry entry in this.pack)
             {
-                saved.Add(entry.Car.MediaName + "|" + entry.Donor + "|" + (entry.Arcade ? "1" : "0") + "|" + entry.Brakes + "|" + entry.Sound + "|" + (entry.MakeId.HasValue ? entry.MakeId.Value.ToString(CultureInfo.InvariantCulture) : "") + "|" + (entry.Tires == "offroad" ? "1" : entry.Tires == "small" ? "2" : entry.Tires == "offroadbig" ? "3" : "0"));
+                saved.Add(entry.Car.MediaName + "|" + entry.Donor + "|" + (entry.Arcade ? "1" : "0") + "|" + entry.Brakes + "|" + entry.Sound + "|" + (entry.MakeId.HasValue ? entry.MakeId.Value.ToString(CultureInfo.InvariantCulture) : "") + "|" + (entry.Tires == "offroad" ? "1" : entry.Tires == "small" ? "2" : entry.Tires == "offroadbig" ? "3" : "0") + "|" + (entry.DigitalGauge ? "1" : "0"));
             }
             AppSettings.Set("CarPort.PackCars", string.Join(";", saved.ToArray()));
             AppSettings.Set("CarPort.PackSource", this.sourceBox.Text.Trim());
@@ -1579,6 +1605,7 @@ namespace ForzaStudio
                             entry.Brakes = (parts.Length > 3) ? parts[3] : new CarPort.BrakeChoice().ToString();
                             entry.Sound = (parts.Length > 4 && parts[4].Length > 0) ? parts[4] : null;
                             entry.Tires = (parts.Length > 6 && parts[6] == "1") ? "offroad" : (parts.Length > 6 && parts[6] == "2") ? "small" : (parts.Length > 6 && parts[6] == "3") ? "offroadbig" : "normal";
+                            entry.DigitalGauge = parts.Length > 7 && parts[7] == "1";
                             long savedMake;
                             if (parts.Length > 5 && long.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out savedMake))
                             {
@@ -1614,6 +1641,7 @@ namespace ForzaStudio
             entry.Arcade = this.arcade.Checked;
             entry.Brakes = this.CurrentBrakes().ToString();
             entry.Tires = this.TiresChoice();
+            entry.DigitalGauge = this.digitalGauge.Enabled && this.digitalGauge.Checked;
             CarPort.Choice soundChoice = this.sounds.SelectedItem as CarPort.Choice;
             entry.Sound = (soundChoice != null) ? soundChoice.Value as string : null;
             CarPort.Choice makeChoice = this.makes.SelectedItem as CarPort.Choice;
@@ -1794,6 +1822,7 @@ namespace ForzaStudio
                     port.Arcade = entries[i].Arcade;
                     port.Brakes = CarPort.BrakeChoice.Parse(entries[i].Brakes);
                     port.Tires = entries[i].Tires ?? "normal";
+                    port.DigitalGauge = entries[i].DigitalGauge;
                     port.SoundFrom = entries[i].Sound;
                     port.MakeId = entries[i].MakeId;
                     if (chosen[i] != null)
@@ -1843,6 +1872,7 @@ namespace ForzaStudio
                         entries[i].Issues = ports[i].Issues;
                         entries[i].Applied = ports[i].Fixes.Count;
                         issues += ports[i].Issues.Count;
+                        this.trialFolderOf[entries[i].Car.MediaName] = folder;
                     }
                     if (error != null)
                     {
@@ -3264,6 +3294,7 @@ namespace ForzaStudio
             port.Arcade = this.arcade.Checked;
             port.Brakes = this.CurrentBrakes();
             port.Tires = this.TiresChoice();
+            port.DigitalGauge = this.digitalGauge.Enabled && this.digitalGauge.Checked;
             CarPort.Choice make = this.makes.SelectedItem as CarPort.Choice;
             if (make != null && make.Value != null)
             {
@@ -3349,6 +3380,7 @@ namespace ForzaStudio
                                 ? port.Issues.Count + " things to review below: choose the fixes, run the trial again, then install."
                                 : "Read the report, then install.");
                         }
+                        this.trialFolderOf[car.MediaName] = folder;
                         this.ShowReview(car.MediaName, port.Issues, port.Fixes.Count);
                     }
                     this.report.SelectionStart = this.report.TextLength;
