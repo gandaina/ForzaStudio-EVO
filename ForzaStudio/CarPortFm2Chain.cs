@@ -26,6 +26,7 @@ namespace ForzaStudio
         public Dictionary<string, string> WheelMaterials = new Dictionary<string, string>(StringComparer.Ordinal);
         public string UseSoundOf;           // "Use sound": an FM2 car whose engine sound the car gets; null: "Port sound" (the source's)
         public long MakeId = -1;            // the Make chosen in the window (FM2 List_CarMake.ID); -1: the source's (added when FM2 lacks it)
+        public long Price = -1;             // purchase price chosen in the window (Data_Car.BaseCost); -1: the car's own
         public List<CarDataToFm2.Fm2Swap> Swaps;      // the Upgrades tab's engine swaps / drive conversion; null: the source's swaps
         public bool Again;                  // port again over the installed FM2 car NewMediaName (ported before): no new copy, its
                                             // car id, upgrade ids and engine id stay; TemplateMediaName = the template of the first port
@@ -305,6 +306,7 @@ namespace ForzaStudio
                 data.Model = model;
                 data.Swaps = this.Swaps;
                 data.MakeOverride = this.MakeId;
+                data.PriceOverride = this.Price;
                 try
                 {
                     data.Run();
@@ -416,6 +418,7 @@ namespace ForzaStudio
             record.UseSoundOf = this.UseSoundOf;
             record.Swaps = (this.Swaps != null) ? new List<CarDataToFm2.Fm2Swap>(this.Swaps) : null;
             record.MakeId = this.MakeId;
+            record.Price = this.Price;
             record.Log.AddRange(this.Log);
             try
             {

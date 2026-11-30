@@ -1516,8 +1516,33 @@ namespace ForzaStudio
         private void PortCarRow(List<string> sourceColumns, List<string> targetColumns)
         {
             this.CopyRows("Data_Car", sourceColumns, targetColumns, "Id = " + this.carId);
-            this.target.Execute("UPDATE Data_Car SET ContentId = 0, IsArcade = ?, IsPurchased = 1, IsInstalled = 1 WHERE Id = ?", this.Arcade ? 1L : 0L, this.carId);
-            this.Line("Data_Car {0}: IsArcade {1} (PI, class and ratings: FM4's own calculation, below)", this.carId, this.Arcade ? 1 : 0);
+            // IsUnicorn always 0 (USER RULE 2026-11-30, "non mettere mai isunicorn = 1"): a unicorn is not sold in the dealer; the
+            // S900 ported on the unicorn TopSecret Supra carried its 1 and could not be found.
+            this.target.Execute("UPDATE Data_Car SET ContentId = 0, IsArcade = ?, IsPurchased = 1, IsInstalled = 1, IsUnicorn = 0 WHERE Id = ?", this.Arcade ? 1L : 0L, this.carId);
+            this.Line("Data_Car {0}: IsArcade {1}, IsUnicorn 0 (PI, class and ratings: FM4's own calculation, below)", this.carId, this.Arcade ? 1 : 0);
+            // ArcadeCarList Level (0 = open, 99 = locked) follows the window's arcade choice, never a donor's: an FM2 car built on
+            // a unicorn donor (TOY_SupraABFlugS900_98 on TOY_TopSecretSupra_98, 2026-11-30) carried its 99.
+            if (this.Arcade && this.target.Scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ArcadeCarList'") != null)
+            {
+                object level = this.target.Scalar("SELECT Level FROM ArcadeCarList WHERE CarId = ?", this.carId);
+                if (level == null)
+                {
+                    // the donor has none (FER_F430Scuderia_07): added as Duplicate Car does (CarDuplicate)
+                    this.target.Execute("INSERT INTO ArcadeCarList (CarId, Level) VALUES (?, 0)", this.carId);
+                    this.Line("ArcadeCarList {0}: + Level 0 (open in arcade, the window's choice; the donor has no row)", this.carId);
+                }
+                else if (Convert.ToInt64(level, CultureInfo.InvariantCulture) != 0)
+                {
+                    this.target.Execute("UPDATE ArcadeCarList SET Level = 0 WHERE CarId = ?", this.carId);
+                    this.Line("ArcadeCarList {0}: Level {1} -> 0 (open in arcade, the window's choice)", this.carId, level);
+                }
+            }
+            if (this.Price.HasValue)
+            {
+                object before = this.target.Scalar("SELECT BaseCost FROM Data_Car WHERE Id = ?", this.carId);
+                this.target.Execute("UPDATE Data_Car SET BaseCost = ? WHERE Id = ?", this.Price.Value, this.carId);
+                this.Line("Data_Car {0}: price {1} Cr (port window; the car's was {2})", this.carId, this.Price.Value, before);
+            }
         }
 
         // PI, class, the five garage bars, Sim peaks, curb weight and weight distribution of the ported car: FM4's own

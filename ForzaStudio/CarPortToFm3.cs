@@ -29,6 +29,7 @@ namespace ForzaStudio
         // The window's choices, as the FM4 window's (user 2026-11-22: FM3's car tables are FM4's):
         public bool Arcade = true;      // Data_Car.IsArcade (before: the template's value)
         public long? MakeId;            // an FM3 make (List_CarMake.ID, also one just created in OutputRoot) instead of the car's own
+        public long? Price;             // Data_Car.BaseCost (credits) chosen in the window; null = the car's own
         public long? ChosenCarId;       // the DLC window's First car id (the next free one from it); null = the first free id
         // The Upgrades tab's choices (docs/PORT_PARITY.md D3) in Fixes, the FM4 window's keys: swapdel:<engine> (a source swap left
         // out) and drive (RWD / AWD / FWD) are applied here only for an FM4 car (UpgradeChoicesHere); an FH / FM2 car gets them in
@@ -722,6 +723,17 @@ namespace ForzaStudio
                 }
                 values[makeIndex] = this.MakeId.Value;
                 this.Line("make: FM3's make {0} (the window's choice)", this.MakeId.Value);
+            }
+            int unicornIndex = toColumns.FindIndex(delegate(string c) { return string.Equals(c, "IsUnicorn", StringComparison.OrdinalIgnoreCase); });
+            if (unicornIndex >= 0)
+            {
+                values[unicornIndex] = 0L;   // USER RULE 2026-11-30: a port never writes IsUnicorn = 1 (a unicorn is not sold in the dealer)
+            }
+            int priceIndex = toColumns.FindIndex(delegate(string c) { return string.Equals(c, "BaseCost", StringComparison.OrdinalIgnoreCase); });
+            if (priceIndex >= 0 && this.Price.HasValue)
+            {
+                this.Line("Data_Car price {0} Cr (the window's choice; the car's was {1})", this.Price.Value, values[priceIndex]);
+                values[priceIndex] = this.Price.Value;
             }
             if (makeIndex >= 0 && Convert.ToInt64(this.target.Scalar("SELECT count(*) FROM List_CarMake WHERE ID = ?", values[makeIndex])) == 0)
             {

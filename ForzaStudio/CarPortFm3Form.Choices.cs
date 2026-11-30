@@ -24,7 +24,10 @@ namespace ForzaStudio
             public long? MakeId;                // FM3 make; null = the car's own
             public string Sound;                // FM3 car whose sound files the car takes; null = its own
             public CarPort.BrakeChoice Brakes;  // pistons for a car without brakes, angles; null = the car's own
+            public long? Price;                 // purchase price (Data_Car.BaseCost); null = the car's own
         }
+
+        private TextBox price;
 
         private CheckBox arcade;
         private ComboBox makes;
@@ -100,6 +103,12 @@ namespace ForzaStudio
             rearAngleLabel.Location = new Point(344, 127);
             rearAngleLabel.AutoSize = true;
             this.rearAngle = CarPortForm.BrakeAngle(options, 480, 124, "");
+            Label priceLabel = new Label();
+            priceLabel.Text = "Price, credits:";
+            priceLabel.Location = new Point(544, 127);
+            priceLabel.AutoSize = true;
+            this.price = CarPortForm.PriceBox(options, 646, 124);
+            options.Controls.Add(priceLabel);
             options.Controls.Add(brakeLabel);
             options.Controls.Add(frontAngleLabel);
             options.Controls.Add(rearLabel);
@@ -166,6 +175,7 @@ namespace ForzaStudio
             brakes.FrontAngle = (this.frontAngle.Enabled && double.TryParse(this.frontAngle.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out angle)) ? (double?) angle : null;
             brakes.RearAngle = (this.rearAngle.Enabled && double.TryParse(this.rearAngle.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out angle)) ? (double?) angle : null;
             choices.Brakes = brakes;
+            choices.Price = CarPortForm.PriceChoice(this.price);
             return choices;
         }
 

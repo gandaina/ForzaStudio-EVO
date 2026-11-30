@@ -365,6 +365,12 @@ namespace ForzaStudio
                 ForzaZip shared = this.SharedZip;
                 return new XdsTexture(shared.Read(shared.Find(source.Substring(SharedPrefix.Length)))).GetLevelBitmap(0);
             }
+            if (source.StartsWith(WheelPrefix))
+            {
+                ForzaZip archive;
+                ForzaZip.Entry wheel = this.FindWheelSource(source, out archive);
+                return new XdsTexture(archive.Read(wheel)).GetLevelBitmap(0);
+            }
             if (source.EndsWith(".xds", StringComparison.OrdinalIgnoreCase))
             {
                 return XdsTexture.FromFile(source).GetLevelBitmap(0);

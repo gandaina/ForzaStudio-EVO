@@ -1760,6 +1760,17 @@ namespace ForzaStudio
                 this.Target.Execute("UPDATE Data_Car SET MakeID = ? WHERE Id = ?", this.MakeOverride, this.Car);
                 this.Log.Add("make: " + this.MakeOverride + ", your choice in the port window (not the source's)");
             }
+            // USER RULE 2026-11-30: a port never writes IsUnicorn = 1 (the template's value stayed before: a unicorn template hid the car)
+            if (Array.IndexOf(this.Target.Query("SELECT * FROM Data_Car WHERE Id = ?", this.Car).Columns, "IsUnicorn") >= 0)
+            {
+                this.Target.Execute("UPDATE Data_Car SET IsUnicorn = 0 WHERE Id = ?", this.Car);
+            }
+            if (this.PriceOverride >= 0)
+            {
+                object before = this.Target.Scalar("SELECT BaseCost FROM Data_Car WHERE Id = ?", this.Car);
+                this.Target.Execute("UPDATE Data_Car SET BaseCost = ? WHERE Id = ?", this.PriceOverride, this.Car);
+                this.Log.Add("price: " + this.PriceOverride + " Cr, your choice in the port window (the car's was " + before + ")");
+            }
             this.EngineMaker();
             this.EngineMedia();
             this.HoodCamera();
@@ -1985,6 +1996,7 @@ namespace ForzaStudio
 
         public List<Fm2Swap> Swaps;     // the user's swaps (Upgrades tab); null: the source's swaps, each at its level
         public long MakeOverride = -1;  // the Make chosen in the port window (List_CarMake.ID of FM2); -1: the source's make (lookups)
+        public long PriceOverride = -1; // the purchase price chosen in the port window (Data_Car.BaseCost); -1: the car's own
 
         public static List<Fm2Swap> SourceSwaps(SqliteDatabase source, long sourceCar)
         {

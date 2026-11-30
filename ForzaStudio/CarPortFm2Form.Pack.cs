@@ -478,6 +478,7 @@ namespace ForzaStudio
             choice.UseSoundOf = useSoundOf;
             choice.Swaps = ChosenSwaps(current);
             choice.MakeId = car.MakeId;
+            choice.Price = car.Price;
             PackItem item = this.pack.Find(delegate(PackItem p) { return string.Equals(p.Car.TargetMedia, car.TargetMedia, StringComparison.OrdinalIgnoreCase); });
             bool again = item != null;
             if (item == null)
@@ -542,6 +543,7 @@ namespace ForzaStudio
                 car.MakeId = spec.Id;
             }
             this.ShowMake();
+            this.ShowPrice();
             this.status.Text = "Make " + spec.Name + " (" + spec.Id + ") kept for the pack" + ((car != null) ? " and chosen for " + car.Name : "")
                 + ": Trial Pack writes it into the pack, never into the FM2 folder. Trial Run again to see the database with it.";
         }
@@ -625,6 +627,7 @@ namespace ForzaStudio
                     choice.MakeId = -1;
                 }
                 car.MakeId = choice.MakeId;
+                car.Price = choice.Price;
                 PackItem item = new PackItem();
                 item.Car = car;
                 item.Choice = choice;
@@ -807,6 +810,7 @@ namespace ForzaStudio
                         chain.UseSoundOf = item.Choice.UseSoundOf;
                         chain.Swaps = item.Choice.Swaps;
                         chain.MakeId = item.Choice.MakeId;
+                        chain.Price = item.Choice.Price;
                         chain.Progress = delegate(string step)
                         {
                             this.BeginInvoke((MethodInvoker) delegate { this.status.Text = "Trial Pack, " + car.Name + ": " + step; });

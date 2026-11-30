@@ -54,6 +54,35 @@ namespace ForzaStudio
             options.Controls.Add(label);
             options.Controls.Add(this.makes);
             options.Controls.Add(this.newMake);
+            // The purchase price (Data_Car.BaseCost), per car as the make: empty = the car's own.
+            Label priceLabel = new Label();
+            priceLabel.Text = "Price, credits:";
+            priceLabel.Location = new Point(604, 63);
+            priceLabel.AutoSize = true;
+            options.Controls.Add(priceLabel);
+            this.price = CarPortForm.PriceBox(options, 700, 60);
+            this.price.TextChanged += delegate
+            {
+                SourceCar car = this.SelectedCar;
+                if (!this.priceFilling && car != null)
+                {
+                    long? typed = CarPortForm.PriceChoice(this.price);
+                    car.Price = typed.HasValue ? typed.Value : -1;
+                }
+            };
+        }
+
+        private TextBox price;
+        private bool priceFilling;
+
+        // The selected car's price in the box.
+        private void ShowPrice()
+        {
+            SourceCar car = this.SelectedCar;
+            this.priceFilling = true;
+            this.price.Text = (car != null && car.Price >= 0) ? car.Price.ToString(CultureInfo.InvariantCulture) : "";
+            this.price.Enabled = car != null && !this.busy;
+            this.priceFilling = false;
         }
 
         private string Fm2MakeName(long id)

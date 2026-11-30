@@ -326,6 +326,7 @@ namespace ForzaStudio
                     {
                         texture = new ExportTexture();
                         string file = source.StartsWith(SharedPrefix) ? "shared_" + Path.GetFileName(source.Substring(SharedPrefix.Length))
+                            : source.StartsWith(WheelPrefix) ? "wheels_" + Path.GetFileName(source.Substring(WheelPrefix.Length))
                             : Path.GetFileName(source.StartsWith(ArchivePrefix) ? source.Substring(ArchivePrefix.Length) : source);
                         texture.Name = Path.GetFileNameWithoutExtension(file) + ".png";
                         texture.Png = OpaquePng(image);
@@ -348,12 +349,18 @@ namespace ForzaStudio
             {
                 return chosen;
             }
+            ShaderTextures.Kind where = (kind == CarModelFolder.Cockpit) ? ShaderTextures.Kind.Cockpit
+                : (kind == CarModelFolder.Lod0 || lod == 0) ? ShaderTextures.Kind.Lod0 : ShaderTextures.Kind.Main;
+            List<string> wheel = this.WheelSources(material, where == ShaderTextures.Kind.Lod0);
+            if (wheel != null)
+            {
+                // as SetWheelTexture: the wheel's own texture or none, never the car's nodamage
+                return wheel.Find(delegate(string source) { return this.SourceExists(source); });
+            }
             if (table.Problem != null)
             {
                 return null;
             }
-            ShaderTextures.Kind where = (kind == CarModelFolder.Cockpit) ? ShaderTextures.Kind.Cockpit
-                : (kind == CarModelFolder.Lod0 || lod == 0) ? ShaderTextures.Kind.Lod0 : ShaderTextures.Kind.Main;
             foreach (ShaderTextures.Texture texture in table.ColourTextures(material, where))
             {
                 // As SetAutoTexture: a shared texture this game lacks may be carried in the car's own zip.

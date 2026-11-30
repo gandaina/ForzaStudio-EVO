@@ -35,6 +35,7 @@ namespace ForzaStudio
             public bool RecordApplied;  // the record's template / sound were put into the window once
             public long SourceMake = -1;    // the source's Data_Car.MakeID
             public long MakeId = -1;        // the Make chosen (FM2 List_CarMake.ID); -1: the source's (added to FM2 when it lacks it)
+            public long Price = -1;         // the purchase price typed in the window (Data_Car.BaseCost); -1: the car's own
             public double Pi = -1;          // the source game's Data_Car.PerformanceIndex; -1: none
             public string Class = "";       // the source game's class and shown PI ("B 441"); FM2's are computed by the port, never here
 
@@ -353,7 +354,7 @@ namespace ForzaStudio
             this.cars.Columns.Add("Class", 76);     // the source game's class badge, as in the FM3 / FM4 windows
             this.cars.Columns.Add("DLC", 170);
             this.cars.Columns.Add("In FM2", 220);
-            this.cars.SelectedIndexChanged += delegate { this.ShowSourcePi(); this.ApplyRecord(); this.ShowMake(); this.ShowTrial(); this.UpdateButtons(); };
+            this.cars.SelectedIndexChanged += delegate { this.ShowSourcePi(); this.ApplyRecord(); this.ShowMake(); this.ShowPrice(); this.ShowTrial(); this.UpdateButtons(); };
             CarPortFm3Form.StyleList(this.cars);
 
             Panel options = new Panel();
@@ -1215,6 +1216,11 @@ namespace ForzaStudio
                 car.MakeId = car.Record.MakeId;      // the Make chosen in the first port
                 this.ShowMake();
             }
+            if (car.Record.Price >= 0)
+            {
+                car.Price = car.Record.Price;        // the price typed in the first port
+                this.ShowPrice();
+            }
             int template = this.templateList.FindIndex(delegate(string[] one) { return string.Equals(one[0], car.Record.Template, StringComparison.OrdinalIgnoreCase); });
             if (template >= 0)
             {
@@ -1551,7 +1557,7 @@ namespace ForzaStudio
         // The database step on a copy of FM2's database in memory (nothing written): the rows FM2 cannot take, the makes,
         // part makers and cylinders it would get, before Install (user 2026-11-26). A new car is converted over its
         // template's rows, a port again over its own.
-        private static List<string> DryRunData(string sourceRoot, string sourceBase, string sourceMedia, string target, string onCar, List<Fm2CarbinModel.PlanPart> plan, ICollection<string> skip, List<CarDataToFm2.Fm2Swap> swaps, List<string[]> upgrades, long makeOverride, CarMakeSpec pendingMake)
+        private static List<string> DryRunData(string sourceRoot, string sourceBase, string sourceMedia, string target, string onCar, List<Fm2CarbinModel.PlanPart> plan, ICollection<string> skip, List<CarDataToFm2.Fm2Swap> swaps, List<string[]> upgrades, long makeOverride, CarMakeSpec pendingMake, long priceOverride)
         {
             List<string> lines = new List<string>();
             using (SqliteDatabase db = SqliteDatabase.FromBytes(File.ReadAllBytes(CarPortFm2Chain.FindDatabase(target))))
@@ -1609,6 +1615,7 @@ namespace ForzaStudio
                     data.Model = model;
                     data.Swaps = swaps;
                     data.MakeOverride = makeOverride;
+                    data.PriceOverride = priceOverride;
                     data.Run();
                 }
                 catch (Exception e)
@@ -2054,7 +2061,7 @@ namespace ForzaStudio
                 List<string> dryRun;
                 try
                 {
-                    dryRun = DryRunData(port.SourceRoot, (car.Pack != null) ? source : null, car.MediaName, target, (car.Fm2Id > 0) ? car.TargetMedia : template, plan, made.Skip, ChosenSwaps(made), made.Upgrades, car.MakeId, this.PendingMake(car.MakeId));
+                    dryRun = DryRunData(port.SourceRoot, (car.Pack != null) ? source : null, car.MediaName, target, (car.Fm2Id > 0) ? car.TargetMedia : template, plan, made.Skip, ChosenSwaps(made), made.Upgrades, car.MakeId, this.PendingMake(car.MakeId), car.Price);
                 }
                 catch (Exception e)
                 {
@@ -2198,6 +2205,7 @@ namespace ForzaStudio
             Dictionary<string, string> wheelMaterials = new Dictionary<string, string>(current.WheelMaterials, StringComparer.Ordinal);
             List<CarDataToFm2.Fm2Swap> swaps = ChosenSwaps(current);
             long makeId = car.MakeId;
+            long price = car.Price;
             this.status.Text = "Installing " + car.Name + "...";
             this.Background(delegate
             {
@@ -2223,6 +2231,7 @@ namespace ForzaStudio
                     chain.UseSoundOf = useSoundOf;
                     chain.Swaps = swaps;
                     chain.MakeId = makeId;
+                    chain.Price = price;
                     chain.Progress = delegate(string step)
                     {
                         this.BeginInvoke((MethodInvoker) delegate { this.status.Text = car.Name + ": " + step; });

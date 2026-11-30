@@ -53,6 +53,7 @@ namespace ForzaStudio
         public bool Arcade = true;      // Data_Car.IsArcade
         public long? FirstCarId;        // the first Id to try for the car (a DLC pack's, chosen by the user); null = Port.ini InstallFirstCar (3000)
         public long? MakeId;          // an FM4 make (List_CarMake.ID) to put the car under instead of the source's
+        public long? Price;           // Data_Car.BaseCost (credits) chosen in the port window; null = the car's own
         public string SoundFrom;        // an FM4 car whose engine sound setup to use instead of the source's
         public string OutputRoot;       // trial run: files written here (same layout) instead of TargetRoot;
                                         // a file already there (an earlier car of the same DLC pack) is

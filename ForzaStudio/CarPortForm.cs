@@ -88,6 +88,7 @@ namespace ForzaStudio
             public string Tires = "normal";   // CarPort.Tires: "normal" / "offroad" / "small" / "offroadbig"
             public bool DigitalGauge;   // CarPort.DigitalGauge (FM2 / traffic cars)
             public long? MakeId;        // CarPort.MakeId: the make chosen for the car, null = the source's
+            public long? Price;         // CarPort.Price: purchase price, null = the car's own
             public List<CarPort.Issue> Issues;
             public int Applied;
         }
@@ -115,6 +116,8 @@ namespace ForzaStudio
         private readonly ComboBox tires;    // Normal (the source's tire models, if it has any) / Offroad (program tires)
         private readonly ComboBox frontCaliper, rearCaliper;   // brakes of a car that has none
         private readonly TextBox frontAngle, rearAngle;
+        private readonly ComboBox rotor;      // the generic brakes' disc (CarPort.BrakeChoice.Rotor)
+        private readonly TextBox price;       // purchase price override (CarPort.Price), per car
         private readonly ToolStripStatusLabel details;
         private readonly TextBox report;
         private readonly Panel reviewPanel;
@@ -462,6 +465,18 @@ namespace ForzaStudio
             rearAngleLabel.Location = new Point(344, 127);
             rearAngleLabel.AutoSize = true;
             this.rearAngle = BrakeAngle(options, 480, 124, "");
+            Label rotorLabel = new Label();
+            rotorLabel.Text = "disc:";
+            rotorLabel.Location = new Point(544, 99);
+            rotorLabel.AutoSize = true;
+            this.rotor = RotorCombo(options, 646, 96);
+            Label priceLabel = new Label();
+            priceLabel.Text = "Price, credits:";
+            priceLabel.Location = new Point(544, 127);
+            priceLabel.AutoSize = true;
+            this.price = PriceBox(options, 646, 124);
+            options.Controls.Add(rotorLabel);
+            options.Controls.Add(priceLabel);
             options.Controls.Add(brakeLabel);
             options.Controls.Add(frontAngleLabel);
             options.Controls.Add(rearLabel);
@@ -1438,6 +1453,40 @@ namespace ForzaStudio
             return combo;
         }
 
+        // The disc of Shared rotor0.xds the generic brakes show (CarPort.BrakeChoice.Rotor, CarPort.BrakeAtlas); Standard first.
+        internal static readonly string[] RotorValues = { "standard", "drilled", "slotted", "carbon" };
+
+        internal static ComboBox RotorCombo(Control parent, int x, int y)
+        {
+            ComboBox combo = BrakeCombo(parent, x, y, new string[] { "Standard", "Drilled", "Slotted", "Carbon" });
+            combo.Width = 90;
+            new ToolTip().SetToolTip(combo, "The brake disc of the game's generic brakes (Shared.zip rotor0.xds), for all four wheels.\nOnly for a car that gets the generic brakes (FM2, traffic cars): its pieces go next to the car's _lod0 textures.");
+            return combo;
+        }
+
+        internal static string RotorChoice(ComboBox combo)
+        {
+            return (combo.SelectedIndex >= 0 && combo.SelectedIndex < RotorValues.Length) ? RotorValues[combo.SelectedIndex] : RotorValues[0];
+        }
+
+        // Purchase price override (Data_Car.BaseCost, credits): empty = the car's own.
+        internal static TextBox PriceBox(Control parent, int x, int y)
+        {
+            TextBox box = new TextBox();
+            box.Location = new Point(x, y);
+            box.Width = 90;
+            new ToolTip().SetToolTip(box, "The car's purchase price in credits (Data_Car.BaseCost). Empty (default) = the car's own price, from the source or the template car.");
+            parent.Controls.Add(box);
+            return box;
+        }
+
+        internal static long? PriceChoice(TextBox box)
+        {
+            long price;
+            string text = box.Text.Trim().Replace(".", "").Replace(",", "").Replace(" ", "");
+            return (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out price) && price >= 0) ? (long?) price : null;
+        }
+
         internal static TextBox BrakeAngle(Control parent, int x, int y, string proposed)
         {
             TextBox box = new TextBox();
@@ -1463,6 +1512,7 @@ namespace ForzaStudio
             double angle;
             choice.FrontAngle = double.TryParse(this.frontAngle.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out angle) ? (double?) angle : null;
             choice.RearAngle = double.TryParse(this.rearAngle.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out angle) ? (double?) angle : null;
+            choice.Rotor = RotorChoice(this.rotor);
             return choice;
         }
 
@@ -1473,7 +1523,7 @@ namespace ForzaStudio
             List<string> saved = new List<string>();
             foreach (PackEntry entry in this.pack)
             {
-                saved.Add(entry.Car.MediaName + "|" + entry.Donor + "|" + (entry.Arcade ? "1" : "0") + "|" + entry.Brakes + "|" + entry.Sound + "|" + (entry.MakeId.HasValue ? entry.MakeId.Value.ToString(CultureInfo.InvariantCulture) : "") + "|" + (entry.Tires == "offroad" ? "1" : entry.Tires == "small" ? "2" : entry.Tires == "offroadbig" ? "3" : "0") + "|" + (entry.DigitalGauge ? "1" : "0"));
+                saved.Add(entry.Car.MediaName + "|" + entry.Donor + "|" + (entry.Arcade ? "1" : "0") + "|" + entry.Brakes + "|" + entry.Sound + "|" + (entry.MakeId.HasValue ? entry.MakeId.Value.ToString(CultureInfo.InvariantCulture) : "") + "|" + (entry.Tires == "offroad" ? "1" : entry.Tires == "small" ? "2" : entry.Tires == "offroadbig" ? "3" : "0") + "|" + (entry.DigitalGauge ? "1" : "0") + "|" + (entry.Price.HasValue ? entry.Price.Value.ToString(CultureInfo.InvariantCulture) : ""));
             }
             AppSettings.Set("CarPort.PackCars", string.Join(";", saved.ToArray()));
             AppSettings.Set("CarPort.PackSource", this.sourceBox.Text.Trim());
@@ -1608,6 +1658,11 @@ namespace ForzaStudio
                             entry.Sound = (parts.Length > 4 && parts[4].Length > 0) ? parts[4] : null;
                             entry.Tires = (parts.Length > 6 && parts[6] == "1") ? "offroad" : (parts.Length > 6 && parts[6] == "2") ? "small" : (parts.Length > 6 && parts[6] == "3") ? "offroadbig" : "normal";
                             entry.DigitalGauge = parts.Length > 7 && parts[7] == "1";
+                            long savedPrice;
+                            if (parts.Length > 8 && long.TryParse(parts[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out savedPrice))
+                            {
+                                entry.Price = savedPrice;
+                            }
                             long savedMake;
                             if (parts.Length > 5 && long.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out savedMake))
                             {
@@ -1642,6 +1697,7 @@ namespace ForzaStudio
             entry.Donor = donor.Car.MediaName;
             entry.Arcade = this.arcade.Checked;
             entry.Brakes = this.CurrentBrakes().ToString();
+            entry.Price = PriceChoice(this.price);
             entry.Tires = this.TiresChoice();
             entry.DigitalGauge = this.digitalGauge.Enabled && this.digitalGauge.Checked;
             CarPort.Choice soundChoice = this.sounds.SelectedItem as CarPort.Choice;
@@ -1823,6 +1879,7 @@ namespace ForzaStudio
                     port.DonorMediaName = entries[i].Donor;
                     port.Arcade = entries[i].Arcade;
                     port.Brakes = CarPort.BrakeChoice.Parse(entries[i].Brakes);
+                    port.Price = entries[i].Price;
                     port.Tires = entries[i].Tires ?? "normal";
                     port.DigitalGauge = entries[i].DigitalGauge;
                     port.SoundFrom = entries[i].Sound;
@@ -3166,6 +3223,7 @@ namespace ForzaStudio
             {
                 this.sounds.SelectedIndex = 0;
             }
+            this.price.Text = "";   // the price too: the car's own unless typed for this car
             if (car == null || !string.Equals(car.MediaName, this.reviewCar, StringComparison.OrdinalIgnoreCase))
             {
                 this.reviewPanel.Visible = false;   // the fixes stay kept for that car
@@ -3295,6 +3353,7 @@ namespace ForzaStudio
             port.DonorMediaName = donor.Car.MediaName;
             port.Arcade = this.arcade.Checked;
             port.Brakes = this.CurrentBrakes();
+            port.Price = PriceChoice(this.price);
             port.Tires = this.TiresChoice();
             port.DigitalGauge = this.digitalGauge.Enabled && this.digitalGauge.Checked;
             CarPort.Choice make = this.makes.SelectedItem as CarPort.Choice;

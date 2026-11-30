@@ -18,6 +18,7 @@ namespace ForzaStudio
     {
         private const string ArchivePrefix = "zip:";
         private const string SharedPrefix = "shared:";        // an entry of the game's Media\cars\Shared.zip
+        private const string WheelPrefix = "wheel:";          // a texture of the car's wheels (WheelArchive: Media\wheels\<car>)
         private const string AutoItem = "(auto)";
         private const string FileItemPrefix = "file: ";      // combo item of a picture loaded from disk with "..."
         private Dictionary<ForzaMesh, string> autoTextureSampler = new Dictionary<ForzaMesh, string>();
@@ -97,7 +98,7 @@ namespace ForzaStudio
                 {
                     string item = (string) this.cmbMeshTexture.SelectedItem;
                     this.AssignTexture(item == AutoItem ? null : item.StartsWith(FileItemPrefix) ? item.Substring(FileItemPrefix.Length)
-                        : item.StartsWith(SharedPrefix) ? item : ArchivePrefix + item);
+                        : (item.StartsWith(SharedPrefix) || item.StartsWith(WheelPrefix)) ? item : ArchivePrefix + item);
                 }
             };
 
@@ -529,9 +530,132 @@ namespace ForzaStudio
             return (name.EndsWith("_lod0.carbin") || (lods.TryGetValue(mesh, out lod) && lod == 0)) ? ShaderTextures.Kind.Lod0 : ShaderTextures.Kind.Main;
         }
 
+        // Wheel materials draw with the wheel's own textures, never the car's nodamage (user 2026-11-30, every Forza, DLC or
+        // not): rim / inner_rim / outer_rim / blur_lip read baseSampler = wheel_lod0.xds on LOD 0, wheel.xds on LODs 1-5 of
+        // Media\wheels\<car>; blur_rim reads blurRimSampler1..4 = wheel0..3 (blur levels, wheel0 = still); tire reads
+        // blurTireSampler1..4 = Shared.zip tireA0..4 (A street, B slick, C...; 0 = still, the preview takes A0).
+        // Null: not a wheel material.
+        private List<string> WheelSources(string material, bool lod0)
+        {
+            List<string> sources = new List<string>();
+            switch ((material ?? "").ToLowerInvariant())
+            {
+                case "rim":
+                case "inner_rim":
+                case "outer_rim":
+                case "blur_lip":
+                    if (lod0)
+                    {
+                        sources.Add(WheelPrefix + "wheel_lod0.xds");
+                    }
+                    sources.Add(WheelPrefix + "wheel.xds");
+                    return sources;
+                case "blur_rim":
+                    sources.Add(WheelPrefix + "wheel0.xds");
+                    sources.Add(WheelPrefix + "wheel.xds");
+                    return sources;
+                case "tire":
+                    sources.Add(SharedPrefix + "tireA0.xds");
+                    return sources;
+            }
+            return null;
+        }
+
+        // The car's wheel textures: the archive and the folder in it. A DLC pack zip holds them under Media/wheels/<car>/,
+        // a wheels zip (or folder) is the one open, a game's car zip (or folder) has its wheels one beside it in
+        // Media\wheels. Null when there is none.
+        private ForzaZip wheelArchive;
+
+        private ForzaZip WheelArchive(out string folder)
+        {
+            folder = "";
+            if (this.zip == null)
+            {
+                return null;
+            }
+            string model = this.ModelFolder;
+            string lower = model.ToLowerInvariant();
+            string path = this.zip.FilePath.TrimEnd('\\', '/');
+            string parent = Path.GetDirectoryName(path);
+            if (lower.Contains("wheels/") || string.Equals(Path.GetFileName(parent), "wheels", StringComparison.OrdinalIgnoreCase))
+            {
+                folder = model;
+                return this.zip;
+            }
+            int cars = lower.LastIndexOf("cars/", StringComparison.Ordinal);
+            if (cars >= 0)
+            {
+                folder = model.Substring(0, cars) + "wheels/" + model.Substring(cars + "cars/".Length);
+                return this.zip;
+            }
+            if (parent == null || !string.Equals(Path.GetFileName(parent), "cars", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+            string candidate = Path.Combine(Path.Combine(Path.GetDirectoryName(parent), "wheels"), Path.GetFileName(path));
+            if (this.wheelArchive != null && string.Equals(this.wheelArchive.FilePath.TrimEnd('\\', '/'), Path.GetFullPath(candidate).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+            {
+                return this.wheelArchive;
+            }
+            try
+            {
+                this.wheelArchive = File.Exists(candidate) ? GamePaths.OpenZip(candidate) : Directory.Exists(candidate) ? ForzaZip.OpenFolder(candidate) : null;
+            }
+            catch (Exception)
+            {
+                this.wheelArchive = null;
+            }
+            return this.wheelArchive;
+        }
+
+        // The preview cache key part of the wheel archive (its path and folder).
+        private string WheelKey()
+        {
+            string folder;
+            ForzaZip archive = this.WheelArchive(out folder);
+            return (archive == null) ? "" : archive.FilePath + "|" + folder;
+        }
+
+        private ForzaZip.Entry FindWheelSource(string source, out ForzaZip archive)
+        {
+            string folder;
+            archive = this.WheelArchive(out folder);
+            return (archive == null) ? null : archive.Find(folder + source.Substring(WheelPrefix.Length));
+        }
+
+        // A wheel material: its wheel texture (true), or none found (handled = true: no car texture either).
+        private bool SetWheelTexture(ForzaMesh mesh, Dictionary<ForzaMesh, int> lods, out bool handled)
+        {
+            List<string> sources = this.WheelSources(mesh.MaterialName, this.TextureKind(mesh, lods) == ShaderTextures.Kind.Lod0);
+            handled = sources != null;
+            if (sources == null)
+            {
+                return false;
+            }
+            foreach (string source in sources)
+            {
+                if (this.SourceExists(source) && this.LoadPreview(source, true) != null)
+                {
+                    this.meshTextures[mesh] = source;
+                    this.autoTextureSampler[mesh] = source.StartsWith(SharedPrefix) ? "blurTireSampler (Shared)" : "the car's wheels";
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // The texture the game draws the mesh's material with, when the car or Shared.zip has it.
         private bool SetAutoTexture(ForzaMesh mesh, Dictionary<ForzaMesh, int> lods)
         {
+            bool wheel;
+            if (this.SetWheelTexture(mesh, lods, out wheel))
+            {
+                return true;
+            }
+            if (wheel)
+            {
+                return false;   // a wheel material without its wheel texture: never the car's nodamage
+            }
             ShaderTextures table = ShaderTextures.For(this.GameRoot);
             if (table.Problem != null)
             {
@@ -648,7 +772,7 @@ namespace ForzaStudio
                         this.tvModel.SelectedNode.Text, meshes.Count, vertices, faces, total, string.Join(", ", names.ToArray()), this.DescribeDamage(node));
                 }
                 string entry = (texture != null && texture.StartsWith(ArchivePrefix)) ? texture.Substring(ArchivePrefix.Length)
-                    : (texture != null && texture.StartsWith(SharedPrefix)) ? texture : null;
+                    : (texture != null && (texture.StartsWith(SharedPrefix) || texture.StartsWith(WheelPrefix))) ? texture : null;
                 if (texture != null && entry == null && texture.Length > 0)
                 {
                     // A picture loaded with "...": listed as "file: <path>" so the combo shows it (and it can be picked again).
@@ -794,6 +918,7 @@ namespace ForzaStudio
             }
             return source.StartsWith(ArchivePrefix) ? source.Substring(ArchivePrefix.Length)
                 : source.StartsWith(SharedPrefix) ? source.Substring(SharedPrefix.Length) + " (cars\\Shared)"
+                : source.StartsWith(WheelPrefix) ? source.Substring(WheelPrefix.Length) + " (the car's wheels)"
                 : Path.GetFileName(source) + " (folder)";
         }
 
@@ -950,6 +1075,11 @@ namespace ForzaStudio
                 ForzaZip shared = this.SharedZip;
                 return shared != null && shared.Find(source.Substring(SharedPrefix.Length)) != null;
             }
+            if (source.StartsWith(WheelPrefix))
+            {
+                ForzaZip archive;
+                return this.FindWheelSource(source, out archive) != null;
+            }
             return File.Exists(source);
         }
 
@@ -1029,6 +1159,7 @@ namespace ForzaStudio
             Bitmap preview;
             string key = source.StartsWith(ArchivePrefix) ? (ArchivePrefix + this.ModelFolder + source.Substring(ArchivePrefix.Length))
                 : source.StartsWith(SharedPrefix) ? (SharedPrefix + ShaderTextures.For(this.GameRoot).SharedZipPath + "|" + source.Substring(SharedPrefix.Length))
+                : source.StartsWith(WheelPrefix) ? (WheelPrefix + this.WheelKey() + "|" + source.Substring(WheelPrefix.Length))
                 : source;
             if (this.previewCache.TryGetValue(key, out preview))
             {
@@ -1047,6 +1178,12 @@ namespace ForzaStudio
                 {
                     ForzaZip shared = this.SharedZip;
                     image = new XdsTexture(shared.Read(shared.Find(source.Substring(SharedPrefix.Length)))).GetLevelBitmap(0);
+                }
+                else if (source.StartsWith(WheelPrefix))
+                {
+                    ForzaZip archive;
+                    ForzaZip.Entry entry = this.FindWheelSource(source, out archive);
+                    image = new XdsTexture(archive.Read(entry)).GetLevelBitmap(0);
                 }
                 else if (source.EndsWith(".xds", StringComparison.OrdinalIgnoreCase))
                 {

@@ -676,7 +676,8 @@ namespace ForzaStudio
                 {
                     item.Car.MediaName, item.Car.Dlc ?? "", item.Donor ?? "", c.Arcade ? "1" : "0",
                     c.MakeId.HasValue ? c.MakeId.Value.ToString(CultureInfo.InvariantCulture) : "", c.Sound ?? "",
-                    (c.Brakes != null) ? c.Brakes.ToString() : "", FixesText(chosen)
+                    (c.Brakes != null) ? c.Brakes.ToString() : "", FixesText(chosen),
+                    c.Price.HasValue ? c.Price.Value.ToString(CultureInfo.InvariantCulture) : "",
                 };
                 AppSettings.Set(key, string.Join(PackField.ToString(), fields));
             }
@@ -720,6 +721,11 @@ namespace ForzaStudio
                 }
                 item.Choices.Sound = (f[5].Length > 0) ? f[5] : null;
                 item.Choices.Brakes = (f[6].Length > 0) ? CarPort.BrakeChoice.Parse(f[6]) : null;
+                long savedPrice;
+                if (f.Length > 8 && long.TryParse(f[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out savedPrice))
+                {
+                    item.Choices.Price = savedPrice;
+                }
                 Dictionary<string, object> chosen = ParseFixes(f[7]);
                 if (chosen.Count > 0)
                 {

@@ -46,8 +46,17 @@ namespace ForzaStudio
         public string OnlyMaterial;
         private readonly Dictionary<ForzaMesh, Microsoft.Xna.Framework.BoundingBox> meshBounds = new Dictionary<ForzaMesh, Microsoft.Xna.Framework.BoundingBox>();
 
+        // Meshes of a part's other LODs (FH traffic main models have exhaustLa_LOD1 / _LOD2 / _LOD3...): never drawn with the car,
+        // only when the row's material (OnlyMaterial) is theirs (user 2026-11-30: the Fix material window showed the LOD 0
+        // placeholder triangles for every _LODn row).
+        private readonly HashSet<ForzaMesh> otherLod = new HashSet<ForzaMesh>();
+
         private bool Shown(string part, ForzaMesh mesh)
         {
+            if (this.otherLod.Contains(mesh))
+            {
+                return this.wanted.Contains(part) && this.OnlyMaterial != null && string.Equals(mesh.MaterialName, this.OnlyMaterial, StringComparison.OrdinalIgnoreCase);
+            }
             return this.wanted.Contains(part) && (this.OnlyMaterial == null || string.Equals(mesh.MaterialName, this.OnlyMaterial, StringComparison.OrdinalIgnoreCase));
         }
 
@@ -161,14 +170,18 @@ namespace ForzaStudio
             this.Controls.Add(this.frameButton);
         }
 
-        // The car's main model, every part at the lowest (most detailed) LOD it has in that file. settingsFor gives a
+        // The car's model, every part at the lowest (most detailed) LOD it has in that file; in a main model (LODs 1-5 in the
+        // game) LOD 1 and up first, LOD 0 only for a part with nothing else (FH traffic main models carry LOD 0 placeholder
+        // triangles). The other LODs are loaded too, drawn only for their own material (otherLod). settingsFor gives a
         // technique's shadersettings values (the viewport's material look); may be null.
         public void LoadModel(string name, byte[] data, Func<string, Dictionary<string, float[]>> settingsFor)
         {
             this.DisposeMeshes();
+            this.otherLod.Clear();
             this.settingsFor = settingsFor;
             this.modelName = name;
             bool lod0 = name.EndsWith("_lod0.carbin", StringComparison.OrdinalIgnoreCase);
+            bool main = !lod0 && name.IndexOf("_cockpit", StringComparison.OrdinalIgnoreCase) < 0;
             TreeNode root = new TreeNode("car");
             Vector3 min = new Vector3(float.MaxValue), max = new Vector3(float.MinValue);
             using (ForzaCarBin bin = new ForzaCarBin(name, data))
@@ -177,17 +190,27 @@ namespace ForzaStudio
                 {
                     ForzaCarSection section = bin.Sections[s];
                     int best = int.MaxValue;
+                    int bestAboveZero = int.MaxValue;
                     foreach (ForzaCarSubSection sub in section.SubSections)
                     {
                         best = Math.Min(best, sub.Lod);
+                        if (sub.Lod > 0)
+                        {
+                            bestAboveZero = Math.Min(bestAboveZero, sub.Lod);
+                        }
+                    }
+                    if (main && bestAboveZero != int.MaxValue)
+                    {
+                        best = bestAboveZero;
                     }
                     for (int k = 0; k < section.SubSections.Length; k++)
                     {
                         ForzaCarSubSection sub = section.SubSections[k];
-                        if (sub.Lod != best || sub.Indices == null || sub.Vertices == null)
+                        if (sub.Indices == null || sub.Vertices == null)
                         {
                             continue;
                         }
+                        bool other = sub.Lod != best;
                         ForzaMesh mesh = new ForzaMesh(section.Name + "_" + sub.Name, sub.Name, sub.Indices, sub.Vertices);
                         mesh.SectionIndex = s;
                         mesh.SubIndex = k;
@@ -209,6 +232,19 @@ namespace ForzaStudio
                             this.partMeshes[section.Name] = list;
                         }
                         list.Add(mesh);
+                        Microsoft.Xna.Framework.BoundingBox own = new Microsoft.Xna.Framework.BoundingBox(new Vector3(float.MaxValue), new Vector3(float.MinValue));
+                        foreach (ForzaVertex v in sub.Vertices)
+                        {
+                            own.Min = Vector3.Min(own.Min, v.position);
+                            own.Max = Vector3.Max(own.Max, v.position);
+                        }
+                        this.meshBounds[mesh] = own;
+                        if (other)
+                        {
+                            this.otherLod.Add(mesh);
+                            mesh.Hidden = true;
+                            continue;   // not in the part's box nor the car's framing
+                        }
                         Microsoft.Xna.Framework.BoundingBox box;
                         if (!this.partBounds.TryGetValue(section.Name, out box))
                         {
@@ -220,13 +256,6 @@ namespace ForzaStudio
                             box.Max = Vector3.Max(box.Max, v.position);
                         }
                         this.partBounds[section.Name] = box;
-                        Microsoft.Xna.Framework.BoundingBox own = new Microsoft.Xna.Framework.BoundingBox(new Vector3(float.MaxValue), new Vector3(float.MinValue));
-                        foreach (ForzaVertex v in sub.Vertices)
-                        {
-                            own.Min = Vector3.Min(own.Min, v.position);
-                            own.Max = Vector3.Max(own.Max, v.position);
-                        }
-                        this.meshBounds[mesh] = own;
                         foreach (ForzaVertex v in sub.Vertices)
                         {
                             min = Vector3.Min(min, v.position);
@@ -282,7 +311,8 @@ namespace ForzaStudio
             {
                 foreach (ForzaMesh mesh in pair.Value)
                 {
-                    mesh.Hidden = only && !this.Shown(pair.Key, mesh);
+                    // another LOD's mesh: only when it is the row's material, never over the car's own LOD
+                    mesh.Hidden = this.otherLod.Contains(mesh) ? !(only && this.Shown(pair.Key, mesh)) : (only && !this.Shown(pair.Key, mesh));
                 }
             }
             if (frame)

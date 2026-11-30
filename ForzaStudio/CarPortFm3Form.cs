@@ -216,7 +216,7 @@ namespace ForzaStudio
             this.cars.Columns.Add("Class", 76);
             this.cars.Columns.Add("DLC", 170);
             this.cars.Columns.Add("In FM3", 220);
-            this.cars.SelectedIndexChanged += delegate { this.ShowSourcePi(); this.UpdateButtons(); this.ShowUpgrades(); this.ShowSelectedFixes(); };
+            this.cars.SelectedIndexChanged += delegate { this.price.Text = ""; this.ShowSourcePi(); this.UpdateButtons(); this.ShowUpgrades(); this.ShowSelectedFixes(); };
             StyleList(this.cars);
 
             Panel options = new Panel();
@@ -2269,6 +2269,7 @@ namespace ForzaStudio
                     chain.MakeId = choices.MakeId;
                     chain.SoundFrom = choices.Sound;
                     chain.Brakes = choices.Brakes;
+                    chain.Price = choices.Price;
                 }
                 try
                 {
@@ -2298,6 +2299,7 @@ namespace ForzaStudio
                 port.Arcade = choices.Arcade;
                 port.MakeId = choices.MakeId;
                 port.SoundDonorMediaName = choices.Sound;   // (an FM4 car keeps its own brakes and caliper angles)
+                port.Price = choices.Price;
             }
             try
             {

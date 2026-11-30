@@ -31,6 +31,7 @@ namespace ForzaStudio
         public CarPort.BrakeChoice Brakes;   // null = the car's own
         public bool Arcade = true;
         public long? MakeId;            // an FM3 make; null = the car's own
+        public long? Price;             // Data_Car.BaseCost (credits); null = the car's own (written by step 2)
         public long? ChosenCarId;       // the DLC window's First car id (CarPortToFm3.ChosenCarId); null = the first free id
         public string SoundFrom;        // an FM3 car whose sound files the car takes; null = its own, converted
         // A pack trial: the FM4-form folder shared by every car of the pack (kept, the caller deletes it). Each car's step 1 then
@@ -136,6 +137,7 @@ namespace ForzaStudio
                 second.Fixes = this.Fixes;      // the material fixes are FM3 names: step 2 writes them
                 second.Arcade = this.Arcade;
                 second.MakeId = this.MakeId;
+                second.Price = this.Price;
                 second.ChosenCarId = this.ChosenCarId;   // the DLC window's First car id
                 second.SoundDonorMediaName = this.SoundFrom;   // (the brakes and their angles were written by step 1, with the model)
                 // the Horizon name again when FM3 has no car of that name
@@ -204,6 +206,7 @@ namespace ForzaStudio
             first.DonorMediaName = donor;
             first.RenameTo = renameTo;
             first.DeferIntegrity = true;   // the rules of FM4's whole database (ids above FM4's largest...) do not apply to a form that never reaches FM4
+            first.BrakeAtlasOn = false;    // the brake atlas (wider _lod0 textures) is checked in FM4 only, not yet in FM3
             if (this.Brakes != null)
             {
                 first.Brakes = this.Brakes;   // a car without brakes of its own (FM2, traffic): the generic ones chosen in the window

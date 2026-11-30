@@ -191,6 +191,7 @@ namespace ForzaStudio
             }
             this.RebuildCloseUpModels(car, donor, prefix, donorPrefix, materials);
             this.ReplacePlaceholderBrakes(car, donor, prefix, donorPrefix);
+            this.BrakeAtlas(car, prefix);
             this.ReplacePlaceholderCollision(car, donor, prefix, from);
             this.CockpitRig(car, donor, prefix, donorPrefix);
             this.DistantDriverPoints(car, prefix);
@@ -998,15 +999,16 @@ namespace ForzaStudio
             public int RearPistons;
             public double? FrontAngle;
             public double? RearAngle;
+            public string Rotor = "standard";   // the disc of Shared rotor0.xds on the generic rotors: standard, drilled, slotted, carbon (BrakeAtlas)
 
-            // "2,2,-75,90": front pistons, rear pistons, front/rear angle (empty = the row's; pistons 0 = the car's)
+            // "2,2,-75,90,standard": front pistons, rear pistons, front/rear angle (empty = the row's; pistons 0 = the car's), disc
             public override string ToString()
             {
-                return string.Format(CultureInfo.InvariantCulture, "{0},{1},{2},{3}", this.FrontPistons, this.RearPistons,
-                    this.FrontAngle, this.RearAngle);
+                return string.Format(CultureInfo.InvariantCulture, "{0},{1},{2},{3},{4}", this.FrontPistons, this.RearPistons,
+                    this.FrontAngle, this.RearAngle, this.Rotor);
             }
 
-            // Also reads the older "2,2,0,0,-75,90" (with the rotor types, no longer chosen).
+            // Also reads the older "2,2,-75,90" (no disc) and "2,2,0,0,-75,90" (with the rotor types of 2026-10, no longer used).
             public static BrakeChoice Parse(string text)
             {
                 BrakeChoice choice = new BrakeChoice();
@@ -1020,6 +1022,10 @@ namespace ForzaStudio
                     choice.RearPistons = (int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out pistons) && pistons >= 2 && pistons <= 6) ? pistons : 0;
                     choice.FrontAngle = double.TryParse(p[angles], NumberStyles.Float, CultureInfo.InvariantCulture, out angle) ? (double?) angle : null;
                     choice.RearAngle = double.TryParse(p[angles + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out angle) ? (double?) angle : null;
+                    if (p.Length == 5 && Array.IndexOf(new[] { "standard", "drilled", "slotted", "carbon" }, p[4].Trim().ToLowerInvariant()) >= 0)
+                    {
+                        choice.Rotor = p[4].Trim().ToLowerInvariant();
+                    }
                 }
                 return choice;
             }
@@ -1117,7 +1123,8 @@ namespace ForzaStudio
                 part = part.Substring(prefix.Length + 1, part.IndexOf("_lod0") - prefix.Length - 1);   // caliperlf
                 section.Name = part.Substring(0, part.Length - 2) + part.Substring(part.Length - 2).ToUpperInvariant();
             }
-            description = string.Format(CultureInfo.InvariantCulture, "the game's generic brake {0} ({1}; angle {2:0.00} rad; material and shared texture of the game's file kept)", file, why, angle);
+            description = string.Format(CultureInfo.InvariantCulture, "the game's generic brake {0} ({1}; angle {2:0.00} rad; on the car's LOD 0 atlas, BrakeAtlas)", file, why, angle);
+            this.genericBrakeFiles.Add(name);
             return brake.ToBytes();
         }
 
@@ -2095,6 +2102,28 @@ namespace ForzaStudio
         }
 
         // damageReference: the same car's FM4 model, whose per-vertex damage words replace the source's (B1 test T4).
+        // FH traffic models mark "no geometry at this LOD" with a dummy: material <part>_LOD<n> (exhaustLa_LOD1, winga_LOD3,
+        // seatR_LOD4, wheel_LOD5...) on a 0.2 m cube at the origin, 13-17 vertices, 6 distinct (DOD_Durango_99 2026-11-30;
+        // BUS_TOUR_12 exhaustLa / Ra). FM4 has no such material: it rendered black and filled the review (user 2026-11-30).
+        private static bool IsHorizonLodDummy(CarbinModel.Section section, CarbinModel.SubSection sub)
+        {
+            string name = sub.Name ?? "";
+            string prefix = section.Name + "_LOD";
+            if (name.Length != prefix.Length + 1 || !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !char.IsDigit(name[name.Length - 1]))
+            {
+                return false;
+            }
+            HashSet<int> vertices = new HashSet<int>();
+            foreach (int index in sub.Indices)
+            {
+                if (index >= 0 && !CarbinModel.IsRestart(sub, index))
+                {
+                    vertices.Add(index);
+                }
+            }
+            return vertices.Count <= 24;
+        }
+
         public static byte[] ConvertModel(byte[] data, bool lod0, StringBuilder report, List<string> materials, Dictionary<string, string> renames, Dictionary<string, List<string>> unknownOut, CarbinModel damageReference)
         {
             CarbinModel model = new CarbinModel(data, true);
@@ -2109,10 +2138,17 @@ namespace ForzaStudio
             }
             Dictionary<string, int> renamed = new Dictionary<string, int>();
             List<string[]> remove = new List<string[]>();
+            int dummies = 0;
             foreach (CarbinModel.Section section in model.Sections)
             {
                 foreach (CarbinModel.SubSection sub in section.SubSections)
                 {
+                    if (IsHorizonLodDummy(section, sub))
+                    {
+                        remove.Add(new string[] { section.Name, sub.Name });   // the part simply lacks that LOD, as on FM4 cars
+                        dummies++;
+                        continue;
+                    }
                     string to;
                     if (renames != null && renames.TryGetValue(sub.Name, out to))
                     {
@@ -2169,7 +2205,11 @@ namespace ForzaStudio
                 {
                     text.Add(pair.Key + " (" + pair.Value + ")");
                 }
-                report.AppendLine("  materials: " + string.Join(", ", text.ToArray()) + ((remove.Count > 0) ? string.Format(", {0} 'deprecated' removed", remove.Count) : ""));
+                report.AppendLine("  materials: " + string.Join(", ", text.ToArray()) + ((remove.Count > dummies) ? string.Format(", {0} 'deprecated' removed", remove.Count - dummies) : ""));
+            }
+            if (report != null && dummies > 0)
+            {
+                report.AppendLine(string.Format("  {0} FH placeholder LOD meshes (<part>_LODn, a 0.2 m cube at the origin) left out: the part has no geometry at that LOD (the last one of a part stays, as black)", dummies));
             }
             if (report != null)
             {
