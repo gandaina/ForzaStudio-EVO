@@ -260,6 +260,7 @@ namespace ForzaStudio
 
         private sealed class Car
         {
+            public long Id;
             public string MediaName;
             public long Year;
             public long Make;
@@ -280,13 +281,14 @@ namespace ForzaStudio
                     drive |= string.Equals((string) column[1], "DriveTypeID", StringComparison.OrdinalIgnoreCase);
                 }
                 string driveColumn = drive ? "DriveTypeID" : "(SELECT DrivetrainId FROM Powertrains WHERE Powertrains.Id = Data_Car.PowertrainID)";
-                foreach (object[] row in db.Query("SELECT MediaName, Year, MakeID, EnginePlacementID, " + driveColumn + ", CarTypeID, CurbWeight FROM Data_Car ORDER BY Id").Rows)
+                foreach (object[] row in db.Query("SELECT MediaName, Year, MakeID, EnginePlacementID, " + driveColumn + ", CarTypeID, CurbWeight, Id FROM Data_Car ORDER BY Id").Rows)
                 {
                     if (!(row[0] is string))
                     {
                         continue;
                     }
                     Car car = new Car();
+                    car.Id = Long(row[7]);
                     car.MediaName = (string) row[0];
                     car.Year = Long(row[1]);
                     car.Make = Long(row[2]);
@@ -307,9 +309,12 @@ namespace ForzaStudio
 
         // The car of another game's folder (FM4 for step 1, FM3 for step 2) closest to the Horizon one, by the score of the FM4 port window (same make 4, engine placement 2,
         // drive 2, type 1, minus the years apart / 15 and 3 x the weight difference): the template of step 1 (brakes
-        // fallback, CarAttribs / versiondata templates). Only cars with a zip in the FM4 folder.
+        // fallback, CarAttribs / versiondata templates). Only cars with a zip in the FM4 folder, and only the game's own cars
+        // (user 2026-11-30): never a car this program made or ported (IsGameOwnCar), whose rows may be an older port's
+        // (the FM3 port of MAZ_RX7_ABFlug_95 took the FM4 DEV folder's earlier port of itself, with that port's donor colours).
         public static string ClosestFm4Car(string sourceRoot, string fm4Root, string mediaName)
         {
+            ForzaGame templateGame = GameInfo.Detect(fm4Root);
             Car car = null;
             foreach (Car candidate in Cars(sourceRoot))
             {
@@ -326,7 +331,7 @@ namespace ForzaStudio
             double bestScore = double.MinValue;
             foreach (Car donor in Cars(fm4Root))
             {
-                if (GamePaths.FindMedia(fm4Root, "cars", donor.MediaName) == null)
+                if (!IsGameOwnCar(templateGame, donor) || GamePaths.FindMedia(fm4Root, "cars", donor.MediaName) == null)
                 {
                     continue;
                 }
@@ -348,6 +353,19 @@ namespace ForzaStudio
                 throw new InvalidOperationException("The target game folder has no car to use as a template.");
             }
             return best;
+        }
+
+        // One of the game's own cars, not one this program made or ported: FM4 = in the embedded list of FM4's cars (Fm4CarList,
+        // game and DLC); another game = an id within the game's own range or a car of an official DLC pack, the rule the FM3 port
+        // window uses for the cars a port added (GameIdLimits.MaxCarBase, DlcCatalog).
+        private static bool IsGameOwnCar(ForzaGame game, Car car)
+        {
+            if (game == ForzaGame.Motorsport4)
+            {
+                return Fm4CarList.Cars.Exists(delegate(Fm4CarList.Entry e) { return string.Equals(e.MediaName, car.MediaName, StringComparison.OrdinalIgnoreCase); });
+            }
+            long ownMax = GameIdLimits.MaxCarBase(game);
+            return ownMax <= 0 || car.Id <= ownMax || DlcCatalog.PackOf(game, car.MediaName) != null;
         }
     }
 }
