@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace ForzaStudio
 {
@@ -144,6 +145,146 @@ namespace ForzaStudio
             Motorsport3Encode(section, section.Lod, lod);
             Motorsport3Encode(section, section.Lod0, lod0);
             return line;
+        }
+
+        // A LOD 0 rebuilt from an FM2 LOD 1 (user 2026-11-30: see-through line between tire and rim close up, FM2 -> FM4/FM3):
+        // its rim edge has 30 sides (sag 1.0 mm at the 15" reference), FM4's own 80-90 (0.15 mm, 8 wheels), and the game's
+        // round tire sits at the rim's largest radius, so a crescent opens between two edge vertices. Here the LOD 0 vertices
+        // within 1 mm of the rim's largest radius go out by 1 / cos(pi / sides): every side's middle is then at the old
+        // largest radius, under the tire. Header floats untouched. 'morph': the LOD 0 morph table's scale (MakeWheelMorph),
+        // the table is rebuilt; 0 = no table. FM4 form, or FM3 itself (a built FM3 wheel mended in place, no morph).
+        // Returns the report line, or null when nothing changed.
+        public string RoundRimEdgeLod0(double morph)
+        {
+            if (this.Sections.Count == 0)
+            {
+                return null;
+            }
+            Section section = this.Sections[0];
+            if (section.Lod0 == null || section.Lod0.Count == 0)
+            {
+                return null;
+            }
+            double[] lod = this.motorsport3 ? Motorsport3Positions(section, section.Lod) : Positions(section, section.Lod);
+            double[] lod0 = this.motorsport3 ? Motorsport3Positions(section, section.Lod0) : Positions(section, section.Lod0);
+            double rMax;
+            HashSet<int> all;
+            int sides = RimEdgeSides(section, lod0, out rMax, out all);
+            if (sides == 0)
+            {
+                return null;
+            }
+            double grow = 1 / Math.Cos(Math.PI / sides);
+            if ((grow - 1) * rMax < 0.0003)
+            {
+                return null;
+            }
+            int moved = 0;
+            foreach (int i in all)
+            {
+                if (Radius(lod0, i) >= rMax - 0.001)
+                {
+                    lod0[(i * 3) + 1] *= grow;
+                    lod0[(i * 3) + 2] *= grow;
+                    moved++;
+                }
+            }
+            if (this.motorsport3)
+            {
+                // as SizeMotorsport3WheelLod0: FM3 positions hang on the bounds' centre, which may grow
+                if (OutsideBounds(section.Bounds, lod0))
+                {
+                    GrowBounds(section, lod, lod0);
+                }
+                Motorsport3Encode(section, section.Lod, lod);
+                Motorsport3Encode(section, section.Lod0, lod0);
+                return string.Format(CultureInfo.InvariantCulture, "rim edge LOD 0 (FM3): {0} sides, {1} vertices at radius {2:0.0000} moved out x{3:0.0000} (sides' middles at the tire's radius)", sides, moved, rMax, grow);
+            }
+            if (morph > 0 && section.DamageLod0 != null && section.DamageLod0.Stride == 16 && section.DamageLod0.Count == section.Lod0.Count)
+            {
+                section.DamageLod0 = WheelMorphTable(lod0, morph);
+            }
+            Reencode(section, lod, lod0);
+            return string.Format(CultureInfo.InvariantCulture, "rim edge LOD 0: {0} sides, {1} vertices at radius {2:0.0000} moved out x{3:0.0000} (sides' middles at the tire's radius)", sides, moved, rMax, grow);
+        }
+
+        // How far a LOD 0 rim edge's sides' middles are inside its largest vertex radius: rMax x (1 - cos(pi / sides)) when that is
+        // 0.3 mm or more (a rim RoundRimEdgeLod0 moved out, or a coarse one), else 0 (FM4's own rims, 80-90 sides: 0.15 mm).
+        internal static double RimEdgeSag(Section section, double[] lod0)
+        {
+            double rMax;
+            HashSet<int> all;
+            int sides = RimEdgeSides(section, lod0, out rMax, out all);
+            if (sides == 0)
+            {
+                return 0;
+            }
+            double sag = rMax * (1 - Math.Cos(Math.PI / sides));
+            return (sag < 0.0003) ? 0 : sag;
+        }
+
+        // The fewest sides of the LOD 0 rim materials reaching the rim's largest radius (rMax); 'all' = every LOD 0 vertex of
+        // the rim materials and outer_rim. 0 when there is no rim edge.
+        private static int RimEdgeSides(Section section, double[] lod0, out double rMax, out HashSet<int> all)
+        {
+            int count = lod0.Length / 3;
+            // LOD 0 rim vertices per material (no tire, no blur, no outer_rim: on a rebuilt LOD 0 it is the zero-area ring)
+            Dictionary<string, HashSet<int>> rims = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
+            all = new HashSet<int>();
+            rMax = 0;
+            foreach (SubSection sub in section.SubSections)
+            {
+                string name = sub.Name.ToLowerInvariant();
+                if (sub.Lod != 0 || name == "tire" || name == "tyre" || name.StartsWith("blur"))
+                {
+                    continue;
+                }
+                foreach (int index in sub.Indices)
+                {
+                    if (IsRestart(sub, index) || index < 0 || index >= count)
+                    {
+                        continue;
+                    }
+                    all.Add(index);
+                    if (name != "outer_rim")
+                    {
+                        if (!rims.ContainsKey(name))
+                        {
+                            rims[name] = new HashSet<int>();
+                        }
+                        rims[name].Add(index);
+                    }
+                }
+            }
+            foreach (HashSet<int> set in rims.Values)
+            {
+                foreach (int i in set)
+                {
+                    rMax = Math.Max(rMax, Radius(lod0, i));
+                }
+            }
+            if (rMax <= 0)
+            {
+                return 0;
+            }
+            // the fewest sides of the materials that reach the edge
+            int sides = int.MaxValue;
+            foreach (HashSet<int> set in rims.Values)
+            {
+                HashSet<long> angles = new HashSet<long>();
+                foreach (int i in set)
+                {
+                    if (Radius(lod0, i) >= rMax - 0.001)
+                    {
+                        angles.Add((long) Math.Round(Angle(lod0, i) * 1800 / Math.PI));
+                    }
+                }
+                if (angles.Count >= 3)
+                {
+                    sides = Math.Min(sides, angles.Count);
+                }
+            }
+            return (sides == int.MaxValue) ? 0 : sides;
         }
 
         private static double Radius(double[] p, int i)

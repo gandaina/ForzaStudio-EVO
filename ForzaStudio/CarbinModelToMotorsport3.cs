@@ -335,6 +335,8 @@ namespace ForzaStudio
                     }
                 }
             }
+            // a coarse rim edge (FM2's 30 sides, moved out by RoundRimEdgeLod0): measured at its sides' middles, where the tire sits
+            radius -= RimEdgeSag(section, lod0);
             double nominal = this.Motorsport3WheelRadius / 1.085;
             if (radius < 1e-6 || (radius / nominal >= 1.06 && radius / nominal <= 1.11))
             {

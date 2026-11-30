@@ -3706,6 +3706,12 @@ namespace ForzaStudio
                         }
                     }
                     this.Line("    wheel {0} {1}: LOD 0 = 15\" reference (radius 0.194) with morph table, header radius {2:F4}", media, entry.Name, target);
+                    // FM2's 30-sided rim edge against the game's round tire: no see-through crescents close up.
+                    string edge = model.RoundRimEdgeLod0(target / 0.194);
+                    if (edge != null)
+                    {
+                        this.Line("    wheel {0} {1}: {2}", media, entry.Name, edge);
+                    }
                 }
                 wheel.Replace(entry, model.ToBytes());
                 this.Line("    wheel {0} {1}: LOD 0 {2}, rebuilt from LOD 1: {3} vertices{4}", media, entry.Name, (lod0 > 0) ? "a placeholder of " + lod0 + " vertices" : "missing (LOD 1-4 only; draw lists now LOD 0-5 as in FM4)", built, outerRim ? ", tire -> outer_rim (FM4 tire)" : "");

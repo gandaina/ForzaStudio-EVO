@@ -371,6 +371,7 @@ namespace ForzaStudio
             // FM2 models its rims smaller than the car's declared size (AB Flug RX-7 18": rim 0.967 x the nominal radius, FM4's
             // stock wheels 1.084 x, tire 0.955 x the declared tire, FM4's 1.000 x; FHtoFM3\wheel4.exe, 337 FM4 wheels, 2026-11-22).
             // The rim goes to FM4's size and the tire to the declared one, so LOD 0's morph and the tire fit agree.
+            ClampRimToTireSeat(objDir, log);
             double tireOuter = SizeFm2Wheel(objDir, fm2Db, car, log);
             DonorTires(objDir, model, log, tireOuter);
             // The donor's LOD 0 (a different mesh) is dropped, the port rebuilds it from LOD 1.
@@ -626,6 +627,89 @@ namespace ForzaStudio
             return tireOuter;
         }
 
+        // FM2 hides behind its own tire whatever of the rim goes past the tire's inner edge (AB Flug RX-7: rim face 0.2179, tire
+        // from 0.2176, inner_rim barrel up to 0.2210). FM4 and FM3 draw their own round tire at the rim's LARGEST radius, as on their
+        // own wheels, where rim face, outer_rim and wheel_black all end there (FM3 RX-7 '97, Spirit R, Miata; 8 FM4 wheels), so the
+        // barrel's 3 mm ring showed between rim face and tire (user 2026-11-30, FM3 and FM4). Per LOD: the seat = the larger of the
+        // FM2 tire's inner radius and the rim face's ('rim') outer one; rim vertices past it by at most 8 mm come down to it.
+        // 408 FM2 wheels: past by median 1.3 mm, 50 by more than 8 mm (another build, left as they are, logged).
+        private const double TireSeatMaxClamp = 0.008;
+
+        private static void ClampRimToTireSeat(string objDir, List<string> log)
+        {
+            foreach (string lodDir in Directory.GetDirectories(objDir))
+            {
+                string folder = Path.GetFileName(lodDir).ToLowerInvariant();
+                uint lod;
+                if (!folder.StartsWith("lod") || !uint.TryParse(folder.Substring(3), out lod) || lod == 0)
+                {
+                    continue;
+                }
+                foreach (string file in Directory.GetFiles(lodDir, "*.obj"))
+                {
+                    ObjMesh mesh = ObjMesh.Load(file);
+                    ObjMesh.Material tire = FindTire(mesh);
+                    if (tire == null)
+                    {
+                        continue;
+                    }
+                    double seat = TireRange(tire)[0];
+                    double rimMax = 0;
+                    foreach (ObjMesh.Material material in mesh.Materials)
+                    {
+                        if (material == tire)
+                        {
+                            continue;
+                        }
+                        float[] range = TireRange(material);
+                        rimMax = Math.Max(rimMax, range[1]);
+                        if (material.Name.ToLowerInvariant() == "rim")
+                        {
+                            seat = Math.Max(seat, range[1]);
+                        }
+                    }
+                    if (rimMax <= seat + 1e-5)
+                    {
+                        continue;
+                    }
+                    if (rimMax - seat > TireSeatMaxClamp)
+                    {
+                        log.Add(string.Format(CultureInfo.InvariantCulture, "wheel LOD {0}: rim {1:0.####} goes {2:0.#} mm past the tire seat {3:0.####}, more than {4} mm: left as it is", lod, rimMax, (rimMax - seat) * 1000, seat, TireSeatMaxClamp * 1000));
+                        continue;
+                    }
+                    int clamped = 0;
+                    Dictionary<ObjMesh.Corner, bool> done = new Dictionary<ObjMesh.Corner, bool>();
+                    foreach (ObjMesh.Material material in mesh.Materials)
+                    {
+                        if (material == tire)
+                        {
+                            continue;
+                        }
+                        foreach (ObjMesh.Corner[] triangle in material.Triangles)
+                        {
+                            foreach (ObjMesh.Corner c in triangle)
+                            {
+                                if (done.ContainsKey(c))
+                                {
+                                    continue;
+                                }
+                                done[c] = true;
+                                double r = Math.Sqrt((c.Position.Y * c.Position.Y) + (c.Position.Z * c.Position.Z));
+                                if (r > seat)
+                                {
+                                    float k = (float) (seat / r);
+                                    c.Position = new Microsoft.Xna.Framework.Vector3(c.Position.X, c.Position.Y * k, c.Position.Z * k);
+                                    clamped++;
+                                }
+                            }
+                        }
+                    }
+                    WriteObj(mesh, file);
+                    log.Add(string.Format(CultureInfo.InvariantCulture, "wheel LOD {0}: {1} rim vertices past the tire seat {2:0.####} (up to {3:0.####}) brought down to it", lod, clamped, seat, rimMax));
+                }
+            }
+        }
+
         private static void DonorTires(string objDir, CarbinModel donor, List<string> log, double tireOuter)
         {
             CarbinModel.Section section = donor.Sections[0];
@@ -669,6 +753,15 @@ namespace ForzaStudio
                         {
                             a[1] = (float) tireOuter;   // the declared tire's outer radius (FM4's tires are, within 1-4%), not FM2's smaller one
                         }
+                        // FM2's tire overlaps the rim edge by ~0.6 mm only, with its vertices on the rim's; the donor tire is
+                        // rounder, so between two rim vertices (30 sides = 1.2 mm chord sag in LOD 1) a see-through crack opened.
+                        // The tire's inner edge goes under the rim edge's innermost chord (hidden behind the rim lip).
+                        float edge = RimEdgeChord(fm2);
+                        if (edge > 0 && edge - 0.0005f < a[0])
+                        {
+                            log.Add(string.Format(CultureInfo.InvariantCulture, "wheel LOD {0}: tire inner radius {1:0.####} -> {2:0.####}, under the rim edge's chords", lod, a[0], edge - 0.0005f));
+                            a[0] = edge - 0.0005f;
+                        }
                         float radial = (a[1] - a[0]) / (b[1] - b[0]), axial = (a[3] - a[2]) / (b[3] - b[2]);
                         List<ObjMesh.Corner[]> scaled = new List<ObjMesh.Corner[]>();
                         foreach (ObjMesh.Corner[] triangle in from.Triangles)
@@ -701,6 +794,67 @@ namespace ForzaStudio
                     }
                 }
             }
+        }
+
+        // The rim edge's innermost radius: per rim material (every one but tire and blur) reaching within 1 mm of the rim's
+        // outer radius, that outer radius x cos(pi / sides), sides = distinct angles of its vertices within 1 mm of it;
+        // the smallest. 0 when there is no rim.
+        private static float RimEdgeChord(ObjMesh mesh)
+        {
+            List<ObjMesh.Material> rims = new List<ObjMesh.Material>();
+            float rmax = 0;
+            foreach (ObjMesh.Material material in mesh.Materials)
+            {
+                string name = material.Name.ToLowerInvariant();
+                if (name == "tire" || name == "tyre" || name.StartsWith("blur"))
+                {
+                    continue;
+                }
+                rims.Add(material);
+                rmax = Math.Max(rmax, OuterRadius(material));
+            }
+            if (rmax <= 0)
+            {
+                return 0;
+            }
+            float edge = rmax;
+            foreach (ObjMesh.Material material in rims)
+            {
+                float outer = OuterRadius(material);
+                if (outer < rmax - 0.001f)
+                {
+                    continue;
+                }
+                HashSet<int> angles = new HashSet<int>();
+                foreach (ObjMesh.Corner[] triangle in material.Triangles)
+                {
+                    foreach (ObjMesh.Corner c in triangle)
+                    {
+                        if (Math.Sqrt((c.Position.Y * c.Position.Y) + (c.Position.Z * c.Position.Z)) >= outer - 0.001f)
+                        {
+                            angles.Add((int) Math.Round(Math.Atan2(c.Position.Z, c.Position.Y) * 1800 / Math.PI));
+                        }
+                    }
+                }
+                if (angles.Count >= 3)
+                {
+                    edge = Math.Min(edge, (float) (outer * Math.Cos(Math.PI / angles.Count)));
+                }
+            }
+            return edge;
+        }
+
+        private static float OuterRadius(ObjMesh.Material material)
+        {
+            float r = 0;
+            foreach (ObjMesh.Corner[] triangle in material.Triangles)
+            {
+                foreach (ObjMesh.Corner c in triangle)
+                {
+                    r = Math.Max(r, (float) Math.Sqrt((c.Position.Y * c.Position.Y) + (c.Position.Z * c.Position.Z)));
+                }
+            }
+            return r;
         }
 
         private static ObjMesh.Material FindTire(ObjMesh mesh)
