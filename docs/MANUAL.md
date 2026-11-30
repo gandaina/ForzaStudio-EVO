@@ -812,9 +812,20 @@ from there only (its **Settings...** button opens that tab).
      calipers (2, 4, 6 pistons; a drum brake, 0, becomes 2). Pick 2, 4 or 6 to choose yourself;
    - **caliper angle, degrees**: empty (the default) keeps the angle of the car's row, copied from the source
      game (`CaliperAngleFront/Rear`). A value typed here replaces it;
-   - the disc size comes from the car's disc, else from its rim.
+   - the disc size comes from the car's disc, else from its rim;
+   - **disc**: the look of the four discs, *Standard* (the default), *Drilled*, *Slotted* or *Carbon*;
+   - **calipers**: the colour of the four calipers. The square shows it, with its value beside it:
+     `808080 (source)` is the source car's own colour (`CaliperRGBFront` in its database), used when you choose
+     nothing. Click the square to pick another colour; **Source** goes back to the car's own. The colour is
+     also written to the car's `CaliperRGBFront` / `CaliperRGBRear`. It goes back to the car's own for every
+     new car you select.
 
-   The Report shows what was used, e.g. `generic brake 13_caliper_4_LOD0 (4 piston from the car's stock brakes)`.
+   The generic brakes take their look from FM4's shared brake texture: the port puts the pieces they use (the
+   chosen disc, the calipers in their colour) in a strip on the right of the car's `_lod0` textures, which
+   become a quarter wider (1024 x 1024 -> 1280 x 1024). The rest of the car keeps its place on them.
+
+   The Report shows what was used, e.g. `generic brake 13_caliper_4_LOD0 (4 piston from the car's stock brakes)`
+   and `brake atlas: calipers coloured D20014 (port window)`.
 
 Everything the port needs from the source stays the source's (names, sound, values), and the donor only
 supplies what the source lacks. The window also lists the problems it found, with a choice for each, in the
@@ -886,6 +897,10 @@ Every file is backed up to `bak\` first. Use this only if you want the car in th
   car zip.
 - Black parts: run the trial again with the material fixes from the Review. Or open the car in the
   main window and rename the red materials (see [section 5](#5-3d-models-carbin)).
+- A light line between tyre and rim on an **FM2 car** (close up, FM4 or FM3): if it was ported before
+  2026-11-30, port it again. The port now fits FM2's wheels to the round tires of FM4 and FM3: the rim no longer shows past the
+  tyre's seat, and the tyre covers the rim's edge on every LOD. A rim that goes more than 8 mm past FM2's
+  tyre is left as it is (the report says so): look at it close up.
 - Report bugs at https://github.com/FMdangaina/ForzaStudio-EVO/issues, with the car, the donor and `port_log.txt`.
 
 ### Cockpit mirrors on FM2 cars and Forza Horizon traffic cars (by hand)
@@ -944,10 +959,20 @@ the FM4 folder must be set in Tools > Settings (it is read, not written).
 1. Choose the **Source game**, check the **Forza Motorsport 3** folder and press **Load Cars**. Write to the `_DEV`
    copy of the game: the window starts on it when there is one.
 2. Pick a car and an **FM3 template car**. Choose the **Make** (or **+** for a make FM3 lacks), the **Engine
-   sound** (the car's own or an FM3 car's), and brakes for a car that has none.
+   sound** (the car's own or an FM3 car's), and brakes for a car that has none: pistons, caliper angle, **disc**
+   and **calipers** colour work as in the FM4 window (see [Setting up](#setting-up), point 5).
 3. **Trial Run** writes the car into a temporary folder: **Open Trial Folder** shows it. Read the **Review** tab.
 4. **Install In FM3...** copies the files into the FM3 folder, with a backup. **Uninstall...** takes a ported car
    out again (never one of FM3's own).
+
+**Porting the same car again** into the FM3 folder **updates** it: the confirm box says so. The new port is
+checked first (if it fails, nothing in FM3 changes), then the earlier port is uninstalled (with a backup)
+and the new one takes its car id. Only a car this window ported is updated: when FM3 itself, or one of its
+DLC packs, has a car of that name, the port goes beside it as `<name>_FM2` or `<name>_FH`, as before.
+
+For a Forza Horizon or FM2 car the FM4 form needs an FM4 template car, and the FM3 step needs an FM3 one when
+you choose none: picked automatically, they are always cars of the game itself, never a car you ported
+earlier.
 
 A wheel ported from FM4 or Forza Horizon keeps its rim morph, so a rim size upgrade makes it larger in FM3 too (new in
 0.0.8). The names of a ported car use string keys that no DLC pack installed in Xenia uses (new in 0.0.8: a pack's
@@ -1032,7 +1057,8 @@ converted with `xma2encode` from the Xbox 360 SDK, which is Microsoft's and **no
 - **Model editing**: OBJ import onto a **wheel** zip, a whole model rebuilt from an OBJ work folder, edited
   parts and **Merge Into**. FBX export and import was checked with 3ds Max, Blender and in game; glTF with
   ZModeler 2 (glTF filter) and in game. Textures in an FBX were not checked in 3ds Max.
-- **Generic brakes** for cars with a placeholder caliper: they work, but the discs can look plain close up.
+- **Generic brakes** for cars with a placeholder caliper: disc and caliper colour checked in game in FM4 and
+  FM3. Updating an earlier FM3 port (Install In FM3 of the same car) is not yet checked in game.
 - **A new country** added with a new make in a DLC pack: tested on a trial, not in game. Uninstalling a car
   does not remove the country.
 - **Add song**: tested in game with stereo 44.1 kHz input; mono or 48 kHz input is not.

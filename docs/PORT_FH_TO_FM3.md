@@ -436,3 +436,34 @@ while the rear wing's move to the new car id; harmless in FM4 (the rows exist) b
   1.52 mm), header bytes 4..12 the same on 128 (HOL_Hole_Star: FM4's own float differs), LOD 0 radius the same.
 - Test cars (`fm43.exe <Games> cands`, `cands.txt`): 145 FM4 cars whose morph wheel FM3 DEV lacks. In-game check pending
   (UNTESTED D18): rim at the right size at stock, and larger after a rim size upgrade.
+
+## 23. No see-through line between tyre and rim on FM2-born wheels, FM4 and FM3 (2026-11-30, user: light line close up)
+
+Two causes, both measured with harnesses in `E:\DEV\fm4dev\FM2_FM4\gapchk\tool` (gapchk, ring, tirefit, tirepatch).
+
+- **The rim face ends before the barrel.** FM2 hides behind its own tire whatever of the rim goes past the tire's inner
+  edge: AB Flug RX-7 LOD 1 rim face (`rim`) 0.2179, tire from 0.2176, `inner_rim` barrel up to 0.2210. FM4 and FM3 draw
+  their own round tire at the rim's LARGEST radius; on their own wheels rim face, `outer_rim` and `wheel_black` all end
+  there (FM3 RX-7 '97, RX-7 Spirit R, Miata; 8 FM4 wheels). The ported RX-7 showed a ~3 mm ring of barrel.
+  Fix `Fm2Source.ClampRimToTireSeat` (before SizeFm2Wheel): per LOD the seat = the larger of the FM2 tire's inner radius
+  and the rim face's outer one; rim vertices past it by at most 8 mm come down to it. Survey of the 408 FM2 wheels
+  (`tirepatch survey`, `survey_fm2.txt`): past by median 1.3 mm, 50 wheels by more than 8 mm (another build: left as
+  they are, port log line "more than 8 mm: left as it is"). IS430 (LEX_IS300Foose_03): the rim face is already the
+  largest radius, nothing to do.
+- **Coarse rim edge against a round tire.** FM2's rim edge has 30 sides (chord sag 1.2 mm in LOD 1, 4.9 mm with 15
+  sides), FM4's own LOD 0 rims 80-90 (0.15 mm). FM2's tire shared the rim's vertices, the round donor tire (LOD 1-5) and
+  the game's own tire (LOD 0) do not: a crescent opened in every side.
+  - LOD 1-5: `Fm2Source.DonorTires` puts the tire's inner radius 0.5 mm under the rim edge's innermost chord
+    (`RimEdgeChord`, fewest sides of the rim materials at the edge).
+  - LOD 0: `CarbinModel.RoundRimEdgeLod0`, called by CarPort right after MakeWheelMorph on FM2 stage wheels: the LOD 0
+    vertices within 1 mm of the rim's largest radius go out by 1 / cos(pi / sides), so every side's middle is at the old
+    radius, under the tire; morph table rebuilt, header floats untouched. Also works on an FM3-form wheel.
+  - FM3 conversion: `SizeWheelLod0ForMotorsport3` measures the rim at its sides' middles (`RimEdgeSag`, only when the sag
+    is 0.3 mm or more), so the moved-out edge does not make the FM3 rim smaller.
+- Offline: Supra 20GT and RX-7 AB Flug (`tirefit`, the port's own steps): rim face 1.084 x the declared rim, tire covers
+  the rim edge by 0.5 mm in LOD 1-4 (RX-7 LOD 5 left: 10 mm past).
+- Installed cars mended in place (`tirepatch refix` / `fm4`, backups and zipmanifest copies in
+  `E:\DEV\fm4dev\FM2_FM4\gapchk\fix\bak`, zipmanifest.xml lines updated): RX-7 AB Flug in FM4_Extracted_DEV and
+  FM3_Extracted_DEV, IS430 in FM4_Extracted_DEV.
+- In game (user 2026-11-30): round 1 (only the sides fix) FM3 KO, FM4 better; round 2 (with the seat clamp) OK in FM4
+  and FM3, IS430 OK. UNTESTED E27 closed. Committed 7621540.
