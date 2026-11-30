@@ -110,6 +110,7 @@ namespace ForzaStudio
         private SqliteDatabase target;
         private int sourceFrontPistons;  // the caliper pistons of the car's stock brakes in the ORIGINAL source database (FM2's own
         private int sourceRearPistons;   // for FM2), read before the upgrades are rebuilt; 0 = none (drum brakes). Generic brakes only.
+        private int? sourceCaliperRgb;   // CaliperRGBFront of the car in the same ORIGINAL source database: the calipers' colour on the brake atlas
         private long carId;
         private long donorId;
         private SqliteDatabase donorDb;  // the donor pack's rows (DonorRoot), when the donor is not in the target database

@@ -47,6 +47,13 @@ namespace ForzaStudio
 
         // ----- D1 -----
 
+        // A new car: the calipers' colour back to its own CaliperRGBFront (CaliperColourPicker), as the price is cleared.
+        private void ShowSourceCaliper()
+        {
+            SourceCar car = (this.cars.SelectedItems.Count == 1) ? (SourceCar) this.cars.SelectedItems[0].Tag : null;
+            this.caliperColour.SetSource((car != null) ? car.CaliperRgb : null);
+        }
+
         private void ShowSourcePi()
         {
             SourceCar car = (this.cars.SelectedItems.Count == 1) ? (SourceCar) this.cars.SelectedItems[0].Tag : null;

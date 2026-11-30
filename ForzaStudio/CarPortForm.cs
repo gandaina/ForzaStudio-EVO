@@ -117,6 +117,7 @@ namespace ForzaStudio
         private readonly ComboBox frontCaliper, rearCaliper;   // brakes of a car that has none
         private readonly TextBox frontAngle, rearAngle;
         private readonly ComboBox rotor;      // the generic brakes' disc (CarPort.BrakeChoice.Rotor)
+        private readonly CaliperColourPicker caliperColour;   // the generic calipers' colour (CarPort.BrakeChoice.Caliper), per car
         private readonly TextBox price;       // purchase price override (CarPort.Price), per car
         private readonly ToolStripStatusLabel details;
         private readonly TextBox report;
@@ -179,6 +180,7 @@ namespace ForzaStudio
             public bool InFm4Database;  // an FM4 car whose rows are in the FM4 folder's gamedb.slt (the game's and disc 2's cars)
             public string PortedAs;    // an FM4 car also ported beside FM4's own, under this MediaName (for tests), or null
             public bool MadeHere;       // in the target's database but not in Fm4CarList: made or ported by this program, never one of FM4's own
+            public int? CaliperRgb;     // Data_Car.CaliperRGBFront in its own game (0xRRGGBB), null if none: the calipers' colour on the brake atlas
         }
 
         private class DonorChoice : IRecommended
@@ -470,6 +472,12 @@ namespace ForzaStudio
             rotorLabel.Location = new Point(544, 99);
             rotorLabel.AutoSize = true;
             this.rotor = RotorCombo(options, 646, 96);
+            Label caliperLabel = new Label();
+            caliperLabel.Text = "calipers:";
+            caliperLabel.Location = new Point(748, 99);
+            caliperLabel.AutoSize = true;
+            options.Controls.Add(caliperLabel);
+            this.caliperColour = new CaliperColourPicker(options, 812, 96);
             Label priceLabel = new Label();
             priceLabel.Text = "Price, credits:";
             priceLabel.Location = new Point(544, 127);
@@ -1513,6 +1521,7 @@ namespace ForzaStudio
             choice.FrontAngle = double.TryParse(this.frontAngle.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out angle) ? (double?) angle : null;
             choice.RearAngle = double.TryParse(this.rearAngle.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out angle) ? (double?) angle : null;
             choice.Rotor = RotorChoice(this.rotor);
+            choice.Caliper = this.caliperColour.Choice;
             return choice;
         }
 
@@ -3100,7 +3109,8 @@ namespace ForzaStudio
             // FM2 has no DriveTypeID: its drive comes from the car's powertrain.
             bool drive = db.Query("SELECT * FROM Data_Car LIMIT 1").Columns.Length > 0 && Array.Exists(db.Query("SELECT * FROM Data_Car LIMIT 1").Columns, delegate(string c) { return string.Equals(c, "DriveTypeID", StringComparison.OrdinalIgnoreCase); });
             string driveColumn = drive ? "DriveTypeID" : "(SELECT DrivetrainId FROM Powertrains WHERE Powertrains.Id = Data_Car.PowertrainID)";
-            foreach (object[] row in db.Query("SELECT Id, MediaName, DisplayName, Year, MakeID, EnginePlacementID, " + driveColumn + ", CarTypeID, CurbWeight, PerformanceIndex FROM Data_Car ORDER BY Id").Rows)
+            bool caliper = Array.Exists(db.Query("SELECT * FROM Data_Car LIMIT 0").Columns, delegate(string c) { return string.Equals(c, "CaliperRGBFront", StringComparison.OrdinalIgnoreCase); });
+            foreach (object[] row in db.Query("SELECT Id, MediaName, DisplayName, Year, MakeID, EnginePlacementID, " + driveColumn + ", CarTypeID, CurbWeight, PerformanceIndex, " + (caliper ? "CaliperRGBFront" : "NULL") + " FROM Data_Car ORDER BY Id").Rows)
             {
                 if (!(row[1] is string))
                 {
@@ -3118,6 +3128,11 @@ namespace ForzaStudio
                 car.Type = Long(row[7]);
                 car.Weight = Double(row[8]);
                 car.Pi = Double(row[9]);
+                if (row[10] != null && !(row[10] is DBNull))
+                {
+                    long rgb = Convert.ToInt64(row[10], CultureInfo.InvariantCulture);
+                    car.CaliperRgb = (rgb >= 0 && rgb <= 0xFFFFFF) ? (int?) rgb : null;
+                }
                 cars.Add(car);
             }
             return cars;
@@ -3224,6 +3239,7 @@ namespace ForzaStudio
                 this.sounds.SelectedIndex = 0;
             }
             this.price.Text = "";   // the price too: the car's own unless typed for this car
+            this.caliperColour.SetSource((car != null) ? car.CaliperRgb : null);   // and the calipers' colour: the car's CaliperRGBFront
             if (car == null || !string.Equals(car.MediaName, this.reviewCar, StringComparison.OrdinalIgnoreCase))
             {
                 this.reviewPanel.Visible = false;   // the fixes stay kept for that car

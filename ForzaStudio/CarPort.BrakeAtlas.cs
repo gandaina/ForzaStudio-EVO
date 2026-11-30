@@ -20,7 +20,11 @@ namespace ForzaStudio
     //  - every part of the _lod0 / _cockpit models that reads nodamage_LOD0 keeps its place: U x 0.8 (offset and scale
     //    of the subsection, no vertex changes); the car's wheel section never reads it in game (user) and is left;
     //  - every UV island of a generic brake is moved onto its piece (vertex UVs rewritten, one parameter set per buffer).
-    // FM4 draws non power of 2 textures with mips on car models (F430 digital_gauge 1280x720, Shared dirt_mask 400x100).
+    // FM4 draws non power of 2 textures with mips on car models (F430 digital_gauge 1280x720, Shared dirt_mask 400x100);
+    // FM3 too (F430 Scuderia, R10 digital_gauge 1280x720): the FM3 route keeps the atlas (AtlasExtend README step 4).
+    // The calipers' pieces are kept apart from the rotors' and hubs' and take the caliper colour (user 2026-11-30): the
+    // window's (BrakeChoice.Caliper) or the source car's CaliperRGBFront, shading kept; the colour used is written to
+    // Data_Car.CaliperRGBFront / CaliperRGBRear so the database says what the texture shows.
     public partial class CarPort
     {
         private readonly HashSet<string> genericBrakeFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -31,6 +35,7 @@ namespace ForzaStudio
         {
             public CarbinModel.Section Section;
             public CarbinModel.SubSection Sub;
+            public bool Caliper;            // from a caliper file: its own pieces, coloured
             public List<int> Vertices = new List<int>();
             public float X0 = float.MaxValue, Y0 = float.MaxValue, X1 = float.MinValue, Y1 = float.MinValue;
         }
@@ -40,6 +45,7 @@ namespace ForzaStudio
             public int X0, Y0, X1, Y1;      // rotor0 pixels
             public int DX, DY;              // place in the strip, atlas pixels
             public float K;                 // rotor0 pixel -> atlas pixel
+            public bool Caliper;            // used by calipers only (never shared with a rotor or hub piece)
 
             public int Width { get { return this.X1 - this.X0; } }
             public int Height { get { return this.Y1 - this.Y0; } }
@@ -60,6 +66,64 @@ namespace ForzaStudio
                 case "carbon": return new Point(256, 256);
                 default: return new Point(256, 0);   // slotted, the LOD 0 rotor model's own
             }
+        }
+
+        // The caliper pieces in the colour 0xRRGGBB with their shading: each pixel = colour x (its brightness / the pieces'
+        // mean brightness), at most twice the colour, alpha kept. The pieces' mean comes out as the colour itself.
+        private static void TintCalipers(Bitmap atlas, List<Rectangle> rects, int rgb)
+        {
+            if (rects.Count == 0)
+            {
+                return;
+            }
+            Rectangle all = new Rectangle(0, 0, atlas.Width, atlas.Height);
+            BitmapData data = atlas.LockBits(all, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            try
+            {
+                byte[] px = new byte[data.Stride * atlas.Height];
+                System.Runtime.InteropServices.Marshal.Copy(data.Scan0, px, 0, px.Length);
+                double sum = 0;
+                long count = 0;
+                foreach (Rectangle r in rects)
+                {
+                    for (int y = r.Top; y < r.Bottom && y < atlas.Height; y++)
+                    {
+                        for (int x = r.Left; x < r.Right && x < atlas.Width; x++)
+                        {
+                            int o = (y * data.Stride) + (x * 4);
+                            sum += (0.114 * px[o]) + (0.587 * px[o + 1]) + (0.299 * px[o + 2]);
+                            count++;
+                        }
+                    }
+                }
+                double mean = Math.Max(1.0, sum / Math.Max(1, count));
+                int[] colour = { rgb & 0xFF, (rgb >> 8) & 0xFF, (rgb >> 16) & 0xFF };   // B, G, R as the bitmap stores them
+                foreach (Rectangle r in rects)
+                {
+                    for (int y = r.Top; y < r.Bottom && y < atlas.Height; y++)
+                    {
+                        for (int x = r.Left; x < r.Right && x < atlas.Width; x++)
+                        {
+                            int o = (y * data.Stride) + (x * 4);
+                            double shade = Math.Min(2.0, ((0.114 * px[o]) + (0.587 * px[o + 1]) + (0.299 * px[o + 2])) / mean);
+                            for (int c = 0; c < 3; c++)
+                            {
+                                px[o + c] = (byte) Math.Max(0, Math.Min(255, (int) Math.Round(colour[c] * shade)));
+                            }
+                        }
+                    }
+                }
+                System.Runtime.InteropServices.Marshal.Copy(px, 0, data.Scan0, px.Length);
+            }
+            finally
+            {
+                atlas.UnlockBits(data);
+            }
+        }
+
+        private static string RgbText(object value)
+        {
+            return (value == null || value is DBNull) ? "none" : Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString("X6", CultureInfo.InvariantCulture);
         }
 
         private static float AtlasUv(CarbinModel.VertexBuffer buffer, int v, CarbinModel.SubSection sub, int axis)
@@ -112,8 +176,10 @@ namespace ForzaStudio
             // 1. the UV islands of the generic brakes, in rotor0 pixels
             Dictionary<string, CarbinModel> models = new Dictionary<string, CarbinModel>();
             List<AtlasIsland> islands = new List<AtlasIsland>();
+            int? caliperRgb = this.Brakes.Caliper ?? this.sourceCaliperRgb;   // null: no colour known, the calipers keep rotor0's swatches
             foreach (ForzaZip.Entry entry in brakes)
             {
+                bool caliperFile = caliperRgb.HasValue && entry.Name.ToLowerInvariant().Contains("_caliper");
                 CarbinModel model = new CarbinModel(car.Read(entry));
                 models[entry.Name] = model;
                 foreach (CarbinModel.Section section in model.Sections)
@@ -136,7 +202,7 @@ namespace ForzaStudio
                             AtlasIsland island;
                             if (!byRoot.TryGetValue(find(v), out island))
                             {
-                                island = new AtlasIsland { Section = section, Sub = sub };
+                                island = new AtlasIsland { Section = section, Sub = sub, Caliper = caliperFile };
                                 byRoot[find(v)] = island;
                             }
                             island.Vertices.Add(v);
@@ -152,12 +218,14 @@ namespace ForzaStudio
                 }
             }
 
-            // 2. pieces: padded island boxes, those inside another dropped, small overlapping ones merged
+            // 2. pieces: padded island boxes, those inside another dropped, small overlapping ones merged (caliper pieces
+            // only with caliper pieces, so their colour never reaches a rotor or hub)
             Func<int, int> clamp = v => Math.Max(0, Math.Min(RotorPage, v));
             List<AtlasPiece> pieces = islands.Select(i => new AtlasPiece
             {
                 X0 = clamp((int) Math.Floor(i.X0) - AtlasPad), Y0 = clamp((int) Math.Floor(i.Y0) - AtlasPad),
                 X1 = clamp((int) Math.Ceiling(i.X1) + AtlasPad), Y1 = clamp((int) Math.Ceiling(i.Y1) + AtlasPad),
+                Caliper = i.Caliper,
             }).ToList();
             bool changed = true;
             while (changed)
@@ -171,7 +239,7 @@ namespace ForzaStudio
                     for (int j = 0; j < pieces.Count && !inside; j++)
                     {
                         AtlasPiece q = pieces[j];
-                        bool contains = q.X0 <= p.X0 && q.Y0 <= p.Y0 && q.X1 >= p.X1 && q.Y1 >= p.Y1;
+                        bool contains = q.Caliper == p.Caliper && q.X0 <= p.X0 && q.Y0 <= p.Y0 && q.X1 >= p.X1 && q.Y1 >= p.Y1;
                         bool same = q.X0 == p.X0 && q.Y0 == p.Y0 && q.X1 == p.X1 && q.Y1 == p.Y1;
                         inside = j != k && contains && !(same && j > k);
                     }
@@ -187,11 +255,11 @@ namespace ForzaStudio
                     {
                         AtlasPiece p = pieces[a];
                         AtlasPiece q = pieces[b];
-                        if (p.X0 > q.X1 || q.X0 > p.X1 || p.Y0 > q.Y1 || q.Y0 > p.Y1)
+                        if (p.Caliper != q.Caliper || p.X0 > q.X1 || q.X0 > p.X1 || p.Y0 > q.Y1 || q.Y0 > p.Y1)
                         {
                             continue;
                         }
-                        AtlasPiece m = new AtlasPiece { X0 = Math.Min(p.X0, q.X0), Y0 = Math.Min(p.Y0, q.Y0), X1 = Math.Max(p.X1, q.X1), Y1 = Math.Max(p.Y1, q.Y1) };
+                        AtlasPiece m = new AtlasPiece { X0 = Math.Min(p.X0, q.X0), Y0 = Math.Min(p.Y0, q.Y0), X1 = Math.Max(p.X1, q.X1), Y1 = Math.Max(p.Y1, q.Y1), Caliper = p.Caliper };
                         if (m.Width <= 64 && m.Height <= 128)
                         {
                             pieces[a] = m;
@@ -269,6 +337,10 @@ namespace ForzaStudio
                                     g.DrawImage(page, new Rectangle(width + p.DX, p.DY, p.DestWidth, p.DestHeight), p.X0, p.Y0, p.Width, p.Height, GraphicsUnit.Pixel, edges);
                                 }
                             }
+                            if (caliperRgb.HasValue)
+                            {
+                                TintCalipers(atlas, pieces.Where(p => p.Caliper).Select(p => new Rectangle(width + p.DX, p.DY, p.DestWidth, p.DestHeight)).ToList(), caliperRgb.Value);
+                            }
                             atlas.Save(png, ImageFormat.Png);
                         }
                         XdsTexture made = XdsTexture.Create(newWidth, height, old.Codec, old.IsGamma, old.LevelCount);
@@ -296,7 +368,7 @@ namespace ForzaStudio
                 foreach (AtlasIsland island in group)
                 {
                     float ix0 = Math.Max(0, island.X0), ix1 = Math.Min(RotorPage, island.X1), iy0 = Math.Max(0, island.Y0), iy1 = Math.Min(RotorPage, island.Y1);
-                    AtlasPiece p = pieces.Where(q => q.X0 <= ix0 + 0.5f && q.X1 >= ix1 - 0.5f && q.Y0 <= iy0 + 0.5f && q.Y1 >= iy1 - 0.5f)
+                    AtlasPiece p = pieces.Where(q => q.Caliper == island.Caliper && q.X0 <= ix0 + 0.5f && q.X1 >= ix1 - 0.5f && q.Y0 <= iy0 + 0.5f && q.Y1 >= iy1 - 0.5f)
                         .OrderBy(q => q.Width * q.Height).First();
                     foreach (int v in island.Vertices)
                     {
@@ -386,6 +458,27 @@ namespace ForzaStudio
             }
             this.Line("  brake atlas: {0} _lod0 textures {1}x{2} -> {3}x{2}, {4} pieces of Shared rotor0.xds ({5} disc) in the strip, {6} brake files remapped, {7} other LOD 0 / cockpit parts U x {8:0.###}",
                 textures.Count, width, height, newWidth, pieces.Count, string.IsNullOrEmpty(this.Brakes.Rotor) ? "slotted" : this.Brakes.Rotor, models.Count, scaled, factor);
+            if (caliperRgb.HasValue)
+            {
+                object front = null, rear = null;
+                try
+                {
+                    front = this.target.Scalar("SELECT CaliperRGBFront FROM Data_Car WHERE Id = ?", this.carId);
+                    rear = this.target.Scalar("SELECT CaliperRGBRear FROM Data_Car WHERE Id = ?", this.carId);
+                    this.target.Execute("UPDATE Data_Car SET CaliperRGBFront = ?, CaliperRGBRear = ? WHERE Id = ?", (long) caliperRgb.Value, (long) caliperRgb.Value, this.carId);
+                }
+                catch (Exception)
+                {
+                    // a database without the columns: the texture alone carries the colour
+                }
+                this.Line("  brake atlas: calipers coloured {0:X6} ({1}), {2} caliper pieces; Data_Car CaliperRGBFront / Rear {3} / {4} -> {0:X6}",
+                    caliperRgb.Value, this.Brakes.Caliper.HasValue ? "port window" : "the source's CaliperRGBFront", pieces.Count(p => p.Caliper),
+                    RgbText(front), RgbText(rear));
+            }
+            else
+            {
+                this.Line("  brake atlas: calipers keep rotor0's colours (the source car has no CaliperRGBFront and none was chosen)");
+            }
             this.donorContent.Add("brake atlas: pieces of the game's Shared.zip rotor0.xds put next to the car's _lod0 textures for the generic brakes");
         }
     }

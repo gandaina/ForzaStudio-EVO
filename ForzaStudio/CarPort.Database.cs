@@ -44,15 +44,19 @@ namespace ForzaStudio
                 {
                     this.fm2Pi = Convert.ToDouble(fm2PiValue, CultureInfo.InvariantCulture);   // for the log: FM4's PI is computed (ComputePerformance)
                 }
-                foreach (string line in Fm2CarData.Apply(this.source, fm2, this.MediaName, null))
+                // The in-memory source row may already carry RenameTo (beside FM4's or an earlier port's car of the same name,
+                // CarPortViaFm4): FM2's row is found by the FM2 name, the target's by the new one (user 2026-11-30: the FM3 port of
+                // MAZ_RX7_ABFlug_95, renamed _FM2 in the FM4 form, kept the template's colours and data).
+                string renamed = this.RenameTo;
+                foreach (string line in Fm2CarData.Apply(this.source, fm2, this.MediaName, null, renamed))
                 {
                     this.Line("  {0}", line);
                 }
-                foreach (string line in Fm2CarUpgrades.Apply(this.source, fm2, this.MediaName))
+                foreach (string line in Fm2CarUpgrades.Apply(this.source, fm2, this.MediaName, renamed))
                 {
                     this.Line("  {0}", line);
                 }
-                foreach (string line in Fm2CarPowertrain.Apply(this.source, fm2, this.MediaName))
+                foreach (string line in Fm2CarPowertrain.Apply(this.source, fm2, this.MediaName, renamed))
                 {
                     this.Line("  {0}", line);
                 }

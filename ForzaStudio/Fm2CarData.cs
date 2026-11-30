@@ -52,20 +52,22 @@ namespace ForzaStudio
         };
 
         // Applies the FM2 car to the target's row of the same MediaName. maxData = the FM2 physics\maxdata.xml
-        // (may be null). Returns a log, one line per change.
-        public static List<string> Apply(SqliteDatabase target, SqliteDatabase fm2, string mediaName, string maxData)
+        // (may be null). Returns a log, one line per change. targetName: the car's name in the target when the port renamed
+        // it (CarPort.RenameTo, e.g. MAZ_RX7_ABFlug_95_FM2 beside an earlier port of the same name), else null.
+        public static List<string> Apply(SqliteDatabase target, SqliteDatabase fm2, string mediaName, string maxData, string targetName = null)
         {
             List<string> log = new List<string>();
+            string name = targetName ?? mediaName;
             SqliteDatabase.Result src = fm2.Query("SELECT * FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", mediaName);
-            SqliteDatabase.Result dst = target.Query("SELECT * FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", mediaName);
+            SqliteDatabase.Result dst = target.Query("SELECT * FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", name);
             if (src.Rows.Count == 0 || dst.Rows.Count == 0)
             {
-                log.Add("Fm2CarData: " + mediaName + " not found in " + (src.Rows.Count == 0 ? "the FM2" : "the target") + " database");
+                log.Add("Fm2CarData: " + (src.Rows.Count == 0 ? mediaName : name) + " not found in " + (src.Rows.Count == 0 ? "the FM2" : "the target") + " database");
                 return log;
             }
             object[] from = src.Rows[0];
             long carId = Convert.ToInt64(Value(dst, dst.Rows[0], "Id"));
-            string where = "MediaName = '" + mediaName.Replace("'", "''") + "' COLLATE NOCASE";
+            string where = "MediaName = '" + name.Replace("'", "''") + "' COLLATE NOCASE";
 
             foreach (string[] map in CarColumns)
             {

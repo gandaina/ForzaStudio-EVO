@@ -30,6 +30,7 @@ namespace ForzaStudio
             public string Class = "";   // the source game's class and shown PI ("B 441"); FM3's are computed by the port
             public long Fm3Id;          // a car this window ported into the FM3 folder (id above FM3's own): its id, for Uninstall (D2); else 0
             public string Fm3Media;     // that car's MediaName in FM3 (the source's, or <name>_FM4 / _FH / _FM2)
+            public int? CaliperRgb;     // the source game's Data_Car.CaliperRGBFront (0xRRGGBB), null if none: the calipers' colour on the brake atlas
 
             public string Fm3Text
             {
@@ -216,7 +217,7 @@ namespace ForzaStudio
             this.cars.Columns.Add("Class", 76);
             this.cars.Columns.Add("DLC", 170);
             this.cars.Columns.Add("In FM3", 220);
-            this.cars.SelectedIndexChanged += delegate { this.price.Text = ""; this.ShowSourcePi(); this.UpdateButtons(); this.ShowUpgrades(); this.ShowSelectedFixes(); };
+            this.cars.SelectedIndexChanged += delegate { this.price.Text = ""; this.ShowSourceCaliper(); this.ShowSourcePi(); this.UpdateButtons(); this.ShowUpgrades(); this.ShowSelectedFixes(); };
             StyleList(this.cars);
 
             Panel options = new Panel();
@@ -894,11 +895,13 @@ namespace ForzaStudio
                 Dictionary<string, KeyValuePair<bool, string>> lazy = horizonSource ? DlcSource.LazyCars(root) : null;
                 int noFiles = 0;
                 bool hasPi = false;
+                bool hasCaliper = false;
                 foreach (string column in source.Query("SELECT * FROM Data_Car LIMIT 0").Columns)
                 {
                     hasPi |= string.Equals(column, "PerformanceIndex", StringComparison.OrdinalIgnoreCase);
+                    hasCaliper |= string.Equals(column, "CaliperRGBFront", StringComparison.OrdinalIgnoreCase);
                 }
-                foreach (object[] row in source.Query("SELECT Id, MediaName, DisplayName, Year, " + (hasPi ? "PerformanceIndex" : "NULL") + " FROM Data_Car ORDER BY Id").Rows)
+                foreach (object[] row in source.Query("SELECT Id, MediaName, DisplayName, Year, " + (hasPi ? "PerformanceIndex" : "NULL") + ", " + (hasCaliper ? "CaliperRGBFront" : "NULL") + " FROM Data_Car ORDER BY Id").Rows)
                 {
                     if (!(row[1] is string))
                     {
@@ -932,6 +935,11 @@ namespace ForzaStudio
                         // the PI and class badge the source game shows (D1); FM3's are computed by the port (its log)
                         car.Pi = Convert.ToDouble(row[4], CultureInfo.InvariantCulture);
                         car.Class = CarPortForm.OwnClass(source, car.Pi, car.Id);
+                    }
+                    if (row[5] != null && !(row[5] is DBNull))
+                    {
+                        long rgb = Convert.ToInt64(row[5], CultureInfo.InvariantCulture);
+                        car.CaliperRgb = (rgb >= 0 && rgb <= 0xFFFFFF) ? (int?) rgb : null;
                     }
                     into.Add(car);
                 }

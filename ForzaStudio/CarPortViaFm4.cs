@@ -206,7 +206,9 @@ namespace ForzaStudio
             first.DonorMediaName = donor;
             first.RenameTo = renameTo;
             first.DeferIntegrity = true;   // the rules of FM4's whole database (ids above FM4's largest...) do not apply to a form that never reaches FM4
-            first.BrakeAtlasOn = false;    // the brake atlas (wider _lod0 textures) is checked in FM4 only, not yet in FM3
+            // The brake atlas (wider _lod0 textures, CarPort.BrakeAtlas) stays on: FM3 has 1280-wide mipmapped car textures
+            // (F430 Scuderia, R10 digital_gauge 1280x720), Fm3Textures converts any width, FM3's brakes read nodamage_LOD0
+            // and its Shared rotor0.xds has FM4's layout (AtlasExtend README step 4, 2026-11-30).
             if (this.Brakes != null)
             {
                 first.Brakes = this.Brakes;   // a car without brakes of its own (FM2, traffic): the generic ones chosen in the window

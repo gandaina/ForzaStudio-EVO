@@ -1000,15 +1000,18 @@ namespace ForzaStudio
             public double? FrontAngle;
             public double? RearAngle;
             public string Rotor = "standard";   // the disc of Shared rotor0.xds on the generic rotors: standard, drilled, slotted, carbon (BrakeAtlas)
+            public int? Caliper;                // the calipers' colour on the atlas (0xRRGGBB), also written to CaliperRGBFront/Rear; null = the source's CaliperRGBFront
 
-            // "2,2,-75,90,standard": front pistons, rear pistons, front/rear angle (empty = the row's; pistons 0 = the car's), disc
+            // "2,2,-75,90,standard,AA8732": front pistons, rear pistons, front/rear angle (empty = the row's; pistons 0 = the car's), disc,
+            // caliper colour (empty = the source's)
             public override string ToString()
             {
-                return string.Format(CultureInfo.InvariantCulture, "{0},{1},{2},{3},{4}", this.FrontPistons, this.RearPistons,
-                    this.FrontAngle, this.RearAngle, this.Rotor);
+                return string.Format(CultureInfo.InvariantCulture, "{0},{1},{2},{3},{4},{5}", this.FrontPistons, this.RearPistons,
+                    this.FrontAngle, this.RearAngle, this.Rotor, this.Caliper.HasValue ? this.Caliper.Value.ToString("X6", CultureInfo.InvariantCulture) : "");
             }
 
-            // Also reads the older "2,2,-75,90" (no disc) and "2,2,0,0,-75,90" (with the rotor types of 2026-10, no longer used).
+            // Also reads the older "2,2,-75,90" (no disc), "2,2,-75,90,standard" (no colour) and "2,2,0,0,-75,90" (with the rotor
+            // types of 2026-10, no longer used: six fields with no disc name in the fifth).
             public static BrakeChoice Parse(string text)
             {
                 BrakeChoice choice = new BrakeChoice();
@@ -1017,14 +1020,20 @@ namespace ForzaStudio
                 double angle;
                 if (p.Length >= 4)
                 {
-                    int angles = (p.Length >= 6) ? 4 : 2;
+                    bool disc = p.Length >= 5 && Array.IndexOf(new[] { "standard", "drilled", "slotted", "carbon" }, p[4].Trim().ToLowerInvariant()) >= 0;
+                    int angles = (p.Length >= 6 && !disc) ? 4 : 2;
                     choice.FrontPistons = (int.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out pistons) && pistons >= 2 && pistons <= 6) ? pistons : 0;
                     choice.RearPistons = (int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out pistons) && pistons >= 2 && pistons <= 6) ? pistons : 0;
                     choice.FrontAngle = double.TryParse(p[angles], NumberStyles.Float, CultureInfo.InvariantCulture, out angle) ? (double?) angle : null;
                     choice.RearAngle = double.TryParse(p[angles + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out angle) ? (double?) angle : null;
-                    if (p.Length == 5 && Array.IndexOf(new[] { "standard", "drilled", "slotted", "carbon" }, p[4].Trim().ToLowerInvariant()) >= 0)
+                    if (disc)
                     {
                         choice.Rotor = p[4].Trim().ToLowerInvariant();
+                        int rgb;
+                        if (p.Length >= 6 && int.TryParse(p[5].Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out rgb) && rgb >= 0 && rgb <= 0xFFFFFF)
+                        {
+                            choice.Caliper = rgb;
+                        }
                     }
                 }
                 return choice;
@@ -1061,6 +1070,29 @@ namespace ForzaStudio
             {
                 // a source without the brake columns: the generic brakes fall back to 2 pistons
             }
+            this.sourceCaliperRgb = SourceCaliperRgb(db, this.MediaName);
+        }
+
+        // Data_Car.CaliperRGBFront of a car (0xRRGGBB), null when the database has no such column or value.
+        internal static int? SourceCaliperRgb(SqliteDatabase db, string mediaName)
+        {
+            try
+            {
+                object value = db.Scalar("SELECT CaliperRGBFront FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", mediaName);
+                if (value != null && !(value is DBNull))
+                {
+                    long rgb = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+                    if (rgb >= 0 && rgb <= 0xFFFFFF)
+                    {
+                        return (int) rgb;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // no CaliperRGBFront column (FM1...)
+            }
+            return null;
         }
 
         // The generic brake for a car file name (prefix_caliperlf_lod0.carbin...), or null without the game file.

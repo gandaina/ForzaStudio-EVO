@@ -29,12 +29,12 @@ namespace ForzaStudio
             new string[] { "List_UpgradeTireCompound", "List_UpgradeTireCompound", "Ordinal" },
         };
 
-        // Returns a log. carName = MediaName of the car in both databases.
-        public static List<string> Apply(SqliteDatabase target, SqliteDatabase fm2, string mediaName)
+        // Returns a log. mediaName = the car's MediaName in FM2; targetName = its name in the target when the port renamed it, else null.
+        public static List<string> Apply(SqliteDatabase target, SqliteDatabase fm2, string mediaName, string targetName = null)
         {
             List<string> log = new List<string>();
             object fromObj = fm2.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", mediaName);
-            object toObj = target.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", mediaName);
+            object toObj = target.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", targetName ?? mediaName);
             if (fromObj == null || toObj == null)
             {
                 log.Add("Fm2CarUpgrades: " + mediaName + " not found in " + (fromObj == null ? "the FM2" : "the target") + " database");

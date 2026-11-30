@@ -19,11 +19,12 @@ namespace ForzaStudio
     // offers only the parts a car has (the Supra has no manifold or restrictor plate rows either).
     public static class Fm2CarPowertrain
     {
-        public static List<string> Apply(SqliteDatabase target, SqliteDatabase fm2, string mediaName)
+        // mediaName = the car's MediaName in FM2; targetName = its name in the target when the port renamed it, else null.
+        public static List<string> Apply(SqliteDatabase target, SqliteDatabase fm2, string mediaName, string targetName = null)
         {
             List<string> log = new List<string>();
             object fromObj = fm2.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", mediaName);
-            object toObj = target.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", mediaName);
+            object toObj = target.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", targetName ?? mediaName);
             if (fromObj == null || toObj == null)
             {
                 log.Add("Fm2CarPowertrain: " + mediaName + " not found in " + (fromObj == null ? "the FM2" : "the target") + " database");

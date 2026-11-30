@@ -37,6 +37,8 @@ namespace ForzaStudio
         private ComboBox rearCaliper;
         private TextBox frontAngle;
         private TextBox rearAngle;
+        private ComboBox rotor;                         // the generic brakes' disc (CarPort.BrakeChoice.Rotor), as in the FM4 window
+        private CaliperColourPicker caliperColour;      // the generic calipers' colour (CarPort.BrakeChoice.Caliper), per car
         private readonly List<CarMakeSpec> pendingMakes = new List<CarMakeSpec>();
 
         // The controls under the template car, at the FM4 window's places.
@@ -108,6 +110,18 @@ namespace ForzaStudio
             priceLabel.Location = new Point(544, 127);
             priceLabel.AutoSize = true;
             this.price = CarPortForm.PriceBox(options, 646, 124);
+            Label rotorLabel = new Label();
+            rotorLabel.Text = "disc:";
+            rotorLabel.Location = new Point(544, 99);
+            rotorLabel.AutoSize = true;
+            this.rotor = CarPortForm.RotorCombo(options, 646, 96);
+            Label caliperLabel = new Label();
+            caliperLabel.Text = "calipers:";
+            caliperLabel.Location = new Point(748, 99);
+            caliperLabel.AutoSize = true;
+            this.caliperColour = new CaliperColourPicker(options, 812, 96);
+            options.Controls.Add(rotorLabel);
+            options.Controls.Add(caliperLabel);
             options.Controls.Add(priceLabel);
             options.Controls.Add(brakeLabel);
             options.Controls.Add(frontAngleLabel);
@@ -148,6 +162,12 @@ namespace ForzaStudio
                 }
                 angle.Enabled = throughFm4;   // the angle is written with the generic model (the FM4-form step); an FM4 car keeps its own
             }
+            if (!throughFm4)
+            {
+                this.rotor.SelectedIndex = 0;
+            }
+            this.rotor.Enabled = throughFm4;              // disc and calipers' colour: generic brakes only (the FM4-form step's atlas)
+            this.caliperColour.Enabled = throughFm4;
             string why = throughFm4 ? "Generic brakes for a car with none of its own (FM2, traffic cars); 'from the car' = its own"
                 : "An FM4 car has brakes of its own: they are kept, with their caliper angles";
             new ToolTip().SetToolTip(this.frontCaliper, why);
@@ -174,6 +194,8 @@ namespace ForzaStudio
             double angle;
             brakes.FrontAngle = (this.frontAngle.Enabled && double.TryParse(this.frontAngle.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out angle)) ? (double?) angle : null;
             brakes.RearAngle = (this.rearAngle.Enabled && double.TryParse(this.rearAngle.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out angle)) ? (double?) angle : null;
+            brakes.Rotor = CarPortForm.RotorChoice(this.rotor);
+            brakes.Caliper = this.rotor.Enabled ? this.caliperColour.Choice : null;
             choices.Brakes = brakes;
             choices.Price = CarPortForm.PriceChoice(this.price);
             return choices;
