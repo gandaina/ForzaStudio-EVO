@@ -2153,6 +2153,7 @@ namespace ForzaStudio
                     return;
                 }
                 if (MessageBox.Show(this, "Install " + car.MediaName + " into\n" + target + "\n\n"
+                    + ((car.Fm3Id > 0) ? "This car is already ported in the FM3 folder (car " + car.Fm3Id.ToString(CultureInfo.InvariantCulture) + ", " + car.Fm3Media + "): it is UPDATED. The port is checked first; then the old port is uninstalled and the new one takes its id.\n\n" : "")
                     + (BackupPolicy.Enabled ? "Every file it replaces is saved to bak\\ first." : "Backups are off ([Backup] Enabled in ForzaStudio.ini): replaced files are NOT saved."),
                     this.Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
                 {
@@ -2169,6 +2170,13 @@ namespace ForzaStudio
             CarChoices choices = this.CurrentChoices();
             // New makes of this window: all of them into a trial; into the game only the one the car goes under (as the FM4 window)
             List<CarMakeSpec> newMakes = this.MakesToWrite(installing, choices.MakeId);
+            // A port of this car already in the FM3 folder (id above FM3's own, not a DLC car): the install updates it instead of
+            // putting a second car beside it as <name>_FM2 (user 2026-11-30). The new port must go through first (a check run
+            // into a folder of its own; on failure the car in FM3 stays as it is), then the old port is uninstalled
+            // (CarUninstall, files backed up) and the new one is ported with its id.
+            bool update = installing && car.Fm3Id > 0;
+            long updateId = car.Fm3Id;
+            string updateMedia = car.Fm3Media;
             this.Background(delegate
             {
                 string result;
@@ -2188,7 +2196,26 @@ namespace ForzaStudio
                     {
                         portReport = makeText.ToString();
                     }
-                    portReport += RunCar(game, source, target, folder, car, donor, this.DonorRootOf(donor), carFixes, choices, null, out found, out reviewText, out stopped);
+                    if (update)
+                    {
+                        string check = folder + "_check";
+                        Directory.CreateDirectory(check);
+                        List<CarPort.Issue> checkIssues;
+                        string checkReview;
+                        Exception checkStopped;
+                        string checkReport = RunCar(game, source, target, check, car, donor, this.DonorRootOf(donor), carFixes, choices, null, out checkIssues, out checkReview, out checkStopped);
+                        if (checkStopped != null)
+                        {
+                            portReport += checkReport;
+                            throw new InvalidOperationException("the new port failed, so " + updateMedia + " (car " + updateId + ") was left in FM3 as it is: " + checkStopped.Message, checkStopped);
+                        }
+                        CarUninstall old = new CarUninstall();
+                        old.TargetRoot = target;
+                        old.MediaName = updateMedia;
+                        old.Run();
+                        portReport += "UPDATE: the earlier port " + updateMedia + " (car " + updateId + ") uninstalled first, the new port takes its id:\r\n" + old.Report.ToString() + "\r\n";
+                    }
+                    portReport += RunCar(game, source, target, folder, car, donor, this.DonorRootOf(donor), carFixes, choices, null, out found, out reviewText, out stopped, update ? (long?) updateId : null);
                     if (stopped != null)
                     {
                         throw new InvalidOperationException(stopped.Message, stopped);   // its own stack trace is shown below
