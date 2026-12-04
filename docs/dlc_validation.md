@@ -26,6 +26,24 @@ A file is compared with the game folder set in Tools > Settings > Folders (FM4: 
 | sound | per engine: `<engine>_ET.xml`, the `*_HT.xml` it names, the `<Soundbank>` `.fsb` of each, the car's `<car>_CMT.xml`. A file only another installed package has is information ("it must stay installed") |
 | strings | every language has the same tables and keys (what a language lacks shows as blank text); `_&<n>` references of the database; the pack's own name and description are not empty. The DEV and LOC pseudo languages are skipped. The same finding in several languages is one line naming them |
 
+## FM2 and FM3 packages
+
+The rules were tuned on the official packs in Xenia's content folders (15 FM2, 27 FM3, 2026-11-30). FM4's integrity rules are not run for them, and FM4's results are unchanged.
+
+| Case | Shown as | Why |
+|---|---|---|
+| a row whose key the game already has, same values | info, one line per table | FM2's official packs repeat the engines and upgrades they share with the game (hundreds of rows) |
+| the same key with other values, FM3 (the game's table declares the key unique) | warning: *the package replaces the game's row*, both rows listed | FM3's track packs replace grids and pits; Hot Holidays replaces the empty camera of car 1128 |
+| the same key with other values, FM2 (no unique key) | warning: the game gets both rows | no official FM2 pack does this |
+| a key twice inside the package | error | |
+| a row (engine, reference) that only another installed package has | info: *that package must stay installed* | FM3's Ultimate packs take engine 626 (Jaguar) from Hot Holidays |
+| a pack with no car | info, the car checks are skipped | unlock packs (an `_execute.sql` that sets `IsPurchased=1`: FM2 Pre-order car, Limited Edition Cars; the Ids must be cars of the game, else error), track packs (`Media\Tracks\<track>`), string tables only |
+| a harmonic loop with rpm_min above rpm_max | warning | the official FM3 AST_V12Vantage_10 has it |
+
+After the tuning the official packs come out OK or with warnings only, except FM3's Pre-Order Car Pack: AUD_R8Community_10's engine tuning is in no package (error kept until it is known whether the car has sound in game).
+
+The references are checked on a copy of the game's database where the package's rows replace the game's ones with the same unique key, as the game merges them.
+
 ## Fix...
 
 Fix opens the list of what could be changed. Each item has a tick box; the original package goes to `bak\` (when `[Backup] Enabled` is on in `ForzaStudio.ini`), the package is packed again and checked again.
@@ -59,4 +77,4 @@ Xenia should be closed before a fix (the tool warns if it is running). The fix w
 
 ## Not tested yet
 
-The window with a real click-through, folder fix, FH1/FH2/FM3 packages (the integrity rules are FM4's and are not run for them), deep check on every package.
+The window with a real click-through, folder fix, FH1/FH2 packages (the integrity rules are FM4's and are not run for them), Fix on FM2/FM3 packages, deep check on every package. FM2/FM3 checked headless only (`validate.exe`), 2026-11-30.

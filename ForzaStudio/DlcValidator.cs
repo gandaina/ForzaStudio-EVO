@@ -152,6 +152,15 @@ namespace ForzaStudio
             report.Game = source.Game;
             if (source.Problem != null)
             {
+                // FM2 / FM3: an official pack without cars (a track, an unlock of a disc car, string tables only) is not an error.
+                // A package whose reading stopped early keeps Game unknown: its title id still names the game.
+                ForzaGame game = (source.Game != ForzaGame.Unknown) ? source.Game : GameInfo.FromTitleId(source.TitleId);
+                report.Game = game;
+                if ((game == ForzaGame.Motorsport2 || game == ForzaGame.Motorsport3) && OtherContent(cx, path, game))
+                {
+                    cx.Add(Info, "structure", "the package adds no car: the car, database and string checks are skipped.");
+                    return report;
+                }
                 cx.Add(Error, "structure", source.Problem);
                 return report;
             }
@@ -183,6 +192,145 @@ namespace ForzaStudio
             }
             CollapseLanguages(report);
             return report;
+        }
+
+        // FM2 / FM3 packages a port cannot read because they hold no car (checked on the official packs 2026-11-30):
+        //   unlock   db\patch\*_execute.sql or Media\LicenseMasks\*.sql that set IsPurchased=1 on cars of the disc
+        //            (FM2 Pre-order car, Limited Edition Cars): the Ids are looked up in the game's database;
+        //   track    Media\Tracks\<track>\... (FM2 Road America, Motegi; FM3 Road Racing Track Pack);
+        //   strings  only StringTables zips (the editor's names pack).
+        // Information, true when the package is one of these; false leaves the error to the caller.
+        private static bool OtherContent(Context cx, string path, ForzaGame game)
+        {
+            List<string> names = new List<string>();     // volume files and zip entries, lower case, '/'
+            List<string> zips = new List<string>();
+            List<string> sql = new List<string>();
+            try
+            {
+                StfsReader package = Directory.Exists(path) ? null : StfsReader.Open(path);
+                List<string> files = new List<string>();
+                if (package != null)
+                {
+                    files = package.Files();
+                }
+                else
+                {
+                    string root = Path.GetFullPath(path).TrimEnd('\\');
+                    foreach (string file in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
+                    {
+                        files.Add(file.Substring(root.Length + 1));
+                    }
+                }
+                foreach (string file in files)
+                {
+                    string name = file.Replace('\\', '/').ToLowerInvariant();
+                    names.Add(name);
+                    if (name.EndsWith(".sql", StringComparison.Ordinal) && name.Contains("licensemasks/"))
+                    {
+                        sql.Add(Encoding.UTF8.GetString(package != null ? package.ReadFile(file) : File.ReadAllBytes(Path.Combine(path, file))));
+                    }
+                    if (!name.EndsWith(".zip", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+                    zips.Add(name.Substring(name.LastIndexOf('/') + 1));
+                    string zipPath = Path.Combine(path, file);
+                    if (package != null)
+                    {
+                        zipPath = "stfs:" + package.Path + "|" + file;
+                        string inner = file;
+                        ForzaZip.Mount(zipPath, delegate { return package.OpenFile(inner); });
+                    }
+                    ForzaZip zip = new ForzaZip(zipPath);
+                    foreach (ForzaZip.Entry entry in zip.Entries)
+                    {
+                        string entryName = entry.Name.Replace('\\', '/').ToLowerInvariant();
+                        names.Add(entryName);
+                        if (entryName.EndsWith("_execute.sql", StringComparison.Ordinal))
+                        {
+                            sql.Add(Encoding.UTF8.GetString(zip.Read(entry)));
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            List<string> tracks = new List<string>();
+            foreach (string name in names)
+            {
+                Match track = Regex.Match(name, "(?:^|/)media/tracks/([^/]+)/");
+                if (track.Success && !tracks.Contains(track.Groups[1].Value))
+                {
+                    tracks.Add(track.Groups[1].Value);
+                }
+            }
+            List<long> unlocked = new List<long>();
+            foreach (string text in sql)
+            {
+                foreach (Match set in Regex.Matches(text, @"Data_Car\s+SET\s+IsPurchased\s*=\s*1\s+WHERE\s+Id\s*(?:=\s*(\d+)|IN\s*\(([\d,\s]+)\))", RegexOptions.IgnoreCase))
+                {
+                    string list = set.Groups[1].Success ? set.Groups[1].Value : set.Groups[2].Value;
+                    foreach (string id in list.Split(new char[] { ',', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        long value = long.Parse(id, CultureInfo.InvariantCulture);
+                        if (!unlocked.Contains(value))
+                        {
+                            unlocked.Add(value);
+                        }
+                    }
+                }
+            }
+            bool stringsOnly = zips.Count > 0 && zips.TrueForAll(delegate(string z) { return z.StartsWith("stringtables", StringComparison.Ordinal); });
+
+            if (tracks.Count > 0)
+            {
+                cx.Add(Info, "structure", "a track pack: " + string.Join(", ", tracks.ToArray()) + ".");
+            }
+            if (unlocked.Count > 0)
+            {
+                Unlocks(cx, game, unlocked);
+            }
+            if (stringsOnly)
+            {
+                cx.Add(Info, "structure", "string tables only (" + string.Join(", ", zips.ToArray()) + ").");
+            }
+            return tracks.Count > 0 || unlocked.Count > 0 || stringsOnly;
+        }
+
+        // The cars an unlock pack sets IsPurchased=1 on: each Id must be a car of the game's database.
+        private static void Unlocks(Context cx, ForzaGame game, List<long> ids)
+        {
+            string root = GameInfo.ConfiguredFolder(game);
+            string db = (root == null) ? null : Path.Combine(Path.Combine(Path.Combine(root, "Media"), "db"), "gamedb.slt");
+            if (db == null || !File.Exists(db))
+            {
+                cx.Add(Info, "structure", "an unlock pack: car Id(s) " + string.Join(", ", ids.ConvertAll<string>(delegate(long i) { return i.ToString(CultureInfo.InvariantCulture); }).ToArray())
+                    + ". The " + GameInfo.Tag(game) + " game folder is not set (Tools > Settings > Folders): the Ids are not checked.");
+                return;
+            }
+            List<string> cars = new List<string>();
+            using (SqliteDatabase gameDb = SqliteDatabase.FromBytes(File.ReadAllBytes(db)))
+            {
+                foreach (long id in ids)
+                {
+                    string media = gameDb.Scalar("SELECT MediaName FROM Data_Car WHERE Id = ?", id) as string;
+                    if (media == null)
+                    {
+                        cx.Add(Error, "structure", "the unlock pack names car Id " + id.ToString(CultureInfo.InvariantCulture) + ", which is not in the game's Data_Car: nothing is unlocked.");
+                    }
+                    else
+                    {
+                        cars.Add(media + " (" + id.ToString(CultureInfo.InvariantCulture) + ")");
+                    }
+                }
+            }
+            if (cars.Count > 0)
+            {
+                cx.Add(Info, "structure", "an unlock pack: it unlocks " + string.Join(", ", cars.ToArray()) + " of the game.");
+            }
         }
 
         // The same string finding in every language ("DE/List_CarMake.str lacks key 4235") becomes one line that names
@@ -542,6 +690,27 @@ namespace ForzaStudio
                 Lines(cx, Warning, "database", check.Warnings.FindAll(delegate(string s) { return s.IndexOf("that do not exist", StringComparison.Ordinal) < 0 && s.IndexOf("is not above FM4", StringComparison.Ordinal) < 0 && !s.StartsWith("the package's database does not merge", StringComparison.Ordinal); }));
                 CheckOffer(cx);
             }
+            if (IsFm2OrFm3(cx))
+            {
+                // FM2 / FM3 (checked on the official packs 2026-11-30): a row whose key the game has is a repeat (FM2's shared
+                // engines and upgrades) or a replacement (FM3's grids, pits, cameras), not a failed merge.
+                GameRows(cx, own);
+                try
+                {
+                    using (SqliteDatabase merged = SqliteDatabase.FromBytes(cx.BaseDb))
+                    {
+                        ReplaceRows(merged, merge);
+                        Keys(cx, merged, own);
+                        Dangling(cx, merged, own);
+                    }
+                }
+                catch (Exception e)
+                {
+                    cx.Add(Info, "database", "the package's rows cannot be put into a copy of the game's database (" + e.Message + "): references not checked.");
+                }
+                cx.Add(Info, "database", "integrity rules (keys above FM4's) are FM4's: not run for " + GameInfo.Tag(cx.Source.Game) + ".");
+                return;
+            }
             try
             {
                 using (SqliteDatabase merged = SqliteDatabase.FromBytes(cx.BaseDb))
@@ -676,6 +845,56 @@ namespace ForzaStudio
             public string Name;
             public string File;
             public Dictionary<string, string> Names;    // file name -> mounted path
+            public DlcSource Source;
+            public byte[] Merge;                        // its merge database, read on the first OtherPackageRow (empty: none)
+        }
+
+        // The first answer of a query in the merge database of another package of the same folder (FM2 / FM3: a
+        // pack that takes rows from another official pack); null when none has one.
+        private static object OtherPackageRow(Context cx, out OtherPack from, string sql, params object[] args)
+        {
+            OtherPackage(cx, "");
+            foreach (OtherPack other in cx.Others)
+            {
+                if (other.Merge == null)
+                {
+                    try
+                    {
+                        other.Merge = other.Source.Merge() ?? new byte[0];
+                    }
+                    catch (Exception)
+                    {
+                        other.Merge = new byte[0];
+                    }
+                }
+                if (other.Merge.Length == 0)
+                {
+                    continue;
+                }
+                try
+                {
+                    using (SqliteDatabase db = SqliteDatabase.FromBytes(other.Merge))
+                    {
+                        object value = db.Scalar(sql, args);
+                        if (value != null)
+                        {
+                            from = other;
+                            return value;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // a table that package does not have
+                }
+            }
+            from = null;
+            return null;
+        }
+
+        private static bool IsFm2OrFm3(Context cx)
+        {
+            return cx.Source != null && (cx.Source.Game == ForzaGame.Motorsport2 || cx.Source.Game == ForzaGame.Motorsport3);
         }
 
         private static OtherPack OtherPackage(Context cx, string name)
@@ -702,6 +921,7 @@ namespace ForzaStudio
                             }
                             OtherPack pack = new OtherPack();
                             pack.File = other;
+                            pack.Source = source;
                             pack.Name = string.IsNullOrEmpty(source.Title) ? Path.GetFileName(other) : source.Title + " (" + Path.GetFileName(other) + ")";
                             pack.Names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                             foreach (string path in source.MountedPaths())
@@ -727,6 +947,134 @@ namespace ForzaStudio
             return null;
         }
 
+        // FM2 / FM3: every row of the package whose key the game's table already has. The same values: a repeat
+        // (FM2's official packs repeat the engines and upgrades they share with the game). Other values: where the
+        // game's table declares the key unique (FM3) the package replaces the game's row (the official track packs'
+        // grids and pits, Hot Holidays' camera of car 1128); where it does not (FM2) the game gets both rows, which
+        // no official FM2 pack does.
+        private static void GameRows(Context cx, Dictionary<string, List<string>> own)
+        {
+            Dictionary<string, List<string>> game = DbIds.Schema(cx.Base);
+            foreach (KeyValuePair<string, List<string>> table in own)
+            {
+                List<string> gameColumns;
+                if (table.Key.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase) || !game.TryGetValue(table.Key, out gameColumns))
+                {
+                    continue;
+                }
+                try
+                {
+                    string unique = UniqueColumn(cx.Base, table.Key);
+                    string key = unique ?? DbIds.KeyColumn(cx.Merge, table.Key, table.Value, cx.Source.Game);
+                    if (key == null)
+                    {
+                        continue;
+                    }
+                    List<string> shared = table.Value.FindAll(delegate(string c) { return gameColumns.Exists(delegate(string g) { return string.Equals(g, c, StringComparison.OrdinalIgnoreCase); }); });
+                    int at = shared.FindIndex(delegate(string c) { return string.Equals(c, key, StringComparison.OrdinalIgnoreCase); });
+                    if (at < 0)
+                    {
+                        continue;
+                    }
+                    string select = "SELECT " + string.Join(", ", shared.ConvertAll<string>(delegate(string c) { return SqliteDatabase.Quote(c); }).ToArray()) + " FROM " + SqliteDatabase.Quote(table.Key);
+                    Dictionary<string, string> inGame = new Dictionary<string, string>();
+                    foreach (object[] row in cx.Base.Query(select).Rows)
+                    {
+                        inGame[Str(row[at])] = DbIntegrity.RowText(row);
+                    }
+                    int identical = 0;
+                    int shown = 0;
+                    int other = 0;
+                    foreach (object[] row in cx.Merge.Query(select).Rows)
+                    {
+                        string was;
+                        if (!inGame.TryGetValue(Str(row[at]), out was))
+                        {
+                            continue;
+                        }
+                        if (was == DbIntegrity.RowText(row))
+                        {
+                            identical++;
+                            continue;
+                        }
+                        other++;
+                        if (shown++ < 40)
+                        {
+                            cx.Add(Warning, "keys", table.Key + "." + key + " = " + Str(row[at]) + (unique != null
+                                ? ": the package replaces the game's row (package: " + DbIntegrity.RowText(row) + "; game: " + was + ")."
+                                : " is in the game's table with other values (package: " + DbIntegrity.RowText(row) + "; game: " + was + "): the table has no unique key, so the game gets both rows. No official " + GameInfo.Tag(cx.Source.Game) + " pack does this."));
+                        }
+                    }
+                    if (other > 40)
+                    {
+                        cx.Add(Warning, "keys", table.Key + ": " + (other - 40).ToString(CultureInfo.InvariantCulture) + " more row(s) with other values.");
+                    }
+                    if (identical > 0)
+                    {
+                        cx.Add(Info, "keys", table.Key + ": " + identical.ToString(CultureInfo.InvariantCulture) + " row(s) repeat the game's row exactly (same " + key + ", same values): normal in an official pack.");
+                    }
+                }
+                catch (Exception)
+                {
+                    // a column the game's table lacks: reported above
+                }
+            }
+        }
+
+        // The column of a table's single-column unique index or primary key; null when it has none.
+        private static string UniqueColumn(SqliteDatabase db, string table)
+        {
+            foreach (object[] index in db.Query("PRAGMA index_list(" + SqliteDatabase.Quote(table) + ")").Rows)
+            {
+                if (Convert.ToInt64(index[2], CultureInfo.InvariantCulture) != 1)
+                {
+                    continue;
+                }
+                SqliteDatabase.Result columns = db.Query("PRAGMA index_info(" + SqliteDatabase.Quote((string) index[1]) + ")");
+                if (columns.Rows.Count == 1)
+                {
+                    return (string) columns.Rows[0][2];
+                }
+            }
+            int keys = 0;
+            string pk = null;
+            foreach (object[] row in db.Query("PRAGMA table_info(" + SqliteDatabase.Quote(table) + ")").Rows)
+            {
+                if (row[5] is long && (long) row[5] > 0)
+                {
+                    pk = (string) row[1];
+                    keys++;
+                }
+            }
+            return (keys == 1) ? pk : null;
+        }
+
+        // The package's rows put into a copy of the game's database as the FM2 / FM3 game merges them: a row whose
+        // unique key the game has replaces the game's row.
+        private static void ReplaceRows(SqliteDatabase db, SqliteDatabase merge)
+        {
+            Dictionary<string, List<string>> own = DbIds.Schema(db);
+            foreach (KeyValuePair<string, List<string>> table in DbIds.Schema(merge))
+            {
+                List<string> columns;
+                if (table.Key.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase) || !own.TryGetValue(table.Key, out columns))
+                {
+                    continue;
+                }
+                List<string> shared = table.Value.FindAll(delegate(string c) { return columns.Exists(delegate(string x) { return string.Equals(x, c, StringComparison.OrdinalIgnoreCase); }); });
+                if (shared.Count == 0)
+                {
+                    continue;
+                }
+                string names = string.Join(", ", shared.ConvertAll<string>(delegate(string c) { return SqliteDatabase.Quote(c); }).ToArray());
+                string marks = string.Join(", ", shared.ConvertAll<string>(delegate(string c) { return "?"; }).ToArray());
+                foreach (object[] row in merge.Query("SELECT " + names + " FROM " + SqliteDatabase.Quote(table.Key)).Rows)
+                {
+                    db.Execute("INSERT OR REPLACE INTO " + SqliteDatabase.Quote(table.Key) + " (" + names + ") VALUES (" + marks + ")", row);
+                }
+            }
+        }
+
         private static void Keys(Context cx, SqliteDatabase merged, Dictionary<string, List<string>> own)
         {
             foreach (KeyValuePair<string, List<string>> table in own)
@@ -740,8 +1088,10 @@ namespace ForzaStudio
                 {
                     continue;
                 }
+                // FM2 / FM3: the keys the game has are reported by GameRows; here only a key the package itself repeats
+                bool ownOnly = IsFm2OrFm3(cx);
                 Dictionary<string, bool> twice = new Dictionary<string, bool>();
-                foreach (object[] row in merged.Query("SELECT " + SqliteDatabase.Quote(key) + " FROM " + SqliteDatabase.Quote(table.Key) + " GROUP BY " + SqliteDatabase.Quote(key) + " HAVING count(*) > 1").Rows)
+                foreach (object[] row in (ownOnly ? cx.Merge : merged).Query("SELECT " + SqliteDatabase.Quote(key) + " FROM " + SqliteDatabase.Quote(table.Key) + " GROUP BY " + SqliteDatabase.Quote(key) + " HAVING count(*) > 1").Rows)
                 {
                     twice[Str(row[0])] = true;
                 }
@@ -756,7 +1106,7 @@ namespace ForzaStudio
                     {
                         if (shown++ < 40)
                         {
-                            cx.Add(Error, "keys", table.Key + "." + key + " = " + Str(value) + " is in the game's table (or twice in the package) already: the game gets two rows with the same key.");
+                            cx.Add(Error, "keys", table.Key + "." + key + " = " + Str(value) + (ownOnly ? " is twice in the package's database" : " is in the game's table (or twice in the package) already") + ": the game gets two rows with the same key.");
                         }
                     }
                     else if (limit >= 0 && value is long && (long) value <= limit && !(table.Key.Equals("ContentOffers", StringComparison.OrdinalIgnoreCase) && key.Equals("OfferId", StringComparison.OrdinalIgnoreCase)))
@@ -824,6 +1174,18 @@ namespace ForzaStudio
                         {
                             skipped++;
                             continue;
+                        }
+                        if (IsFm2OrFm3(cx))
+                        {
+                            // FM3: the Ultimate packs' List_UpgradeEngine rows point at engine 626 of the Hot Holidays pack
+                            string where = string.Join(" AND ", Array.ConvertAll<string, string>(to, delegate(string c) { return SqliteDatabase.Quote(c) + " = ?"; }));
+                            OtherPack from2;
+                            if (OtherPackageRow(cx, out from2, "SELECT 1 FROM " + SqliteDatabase.Quote(relation.Target) + " WHERE " + where, value) != null)
+                            {
+                                cx.Add(Info, "references", string.Format(CultureInfo.InvariantCulture, "{0}: {1}.{2} = {3} points at a {4} row of {5}, not of this package or the game: that package must stay installed.",
+                                    RowName(relation.Table, key, columns, row), relation.Table, string.Join(",", from), Join(value), relation.Target, from2.Name));
+                                continue;
+                            }
                         }
                         if (shown++ >= 80)
                         {
@@ -1088,6 +1450,16 @@ namespace ForzaStudio
             {
                 long engineId = Convert.ToInt64(row[0], CultureInfo.InvariantCulture);
                 string media = Lookup(cx, "SELECT MediaName FROM Data_Engine WHERE EngineID = ?", engineId) as string;
+                if (media == null && IsFm2OrFm3(cx))
+                {
+                    // FM3: the Ultimate packs' Jaguars take engine 626 from the Hot Holidays pack
+                    OtherPack from;
+                    media = OtherPackageRow(cx, out from, "SELECT MediaName FROM Data_Engine WHERE EngineID = ?", engineId) as string;
+                    if (media != null)
+                    {
+                        cx.Add(Info, car, "engine " + engineId.ToString(CultureInfo.InvariantCulture) + ": its Data_Engine row (" + media + ") is in " + from.Name + ", not in this package: that package must stay installed.");
+                    }
+                }
                 if (media == null)
                 {
                     cx.Add(cx.Base == null ? Warning : Error, car, "engine " + engineId.ToString(CultureInfo.InvariantCulture) + " has no Data_Engine row (package or game): no sound, maybe a crash.");
@@ -1212,7 +1584,9 @@ namespace ForzaStudio
                     string[] harmonic = harmonicOf[bank];
                     foreach (string problem in SoundIndex.CheckBankData(harmonic[0], harmonic[1], bank, bankBytes))
                     {
-                        cx.Add(Error, car, problem + " (" + file + ").");
+                        // a loop with rpm_min above rpm_max is in the official FM3 packs (AST_V12Vantage_10, Jalopnik and Ultimate 2): FM2 / FM3 warning
+                        bool rpm = problem.IndexOf("is above rpm_max", StringComparison.Ordinal) >= 0 && IsFm2OrFm3(cx);
+                        cx.Add(rpm ? Warning : Error, car, problem + " (" + file + ")" + (rpm ? ": the official FM3 packs have such loops too." : "."));
                     }
                     if (own != null && inGame && new FileInfo(gameBank).Length != own.Length)
                     {

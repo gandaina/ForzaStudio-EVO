@@ -95,7 +95,7 @@ namespace ForzaStudio
 
         private void FillList()
         {
-            foreach (ForzaGame game in new ForzaGame[] { ForzaGame.Motorsport4, ForzaGame.Horizon1, ForzaGame.Horizon2, ForzaGame.Motorsport3 })
+            foreach (ForzaGame game in new ForzaGame[] { ForzaGame.Motorsport4, ForzaGame.Horizon1, ForzaGame.Horizon2, ForzaGame.Motorsport3, ForzaGame.Motorsport2 })
             {
                 string folder = InstalledDlc.ContentFolder(game);
                 if (folder == null)
