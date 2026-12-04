@@ -89,6 +89,7 @@ namespace ForzaStudio
             public bool DigitalGauge;   // CarPort.DigitalGauge (FM2 / traffic cars)
             public long? MakeId;        // CarPort.MakeId: the make chosen for the car, null = the source's
             public long? Price;         // CarPort.Price: purchase price, null = the car's own
+            public string Colours;      // CarPort.ColorsFrom: the FM4 car whose colour list the car gets, null = the source's
             public List<CarPort.Issue> Issues;
             public int Applied;
         }
@@ -119,6 +120,7 @@ namespace ForzaStudio
         private readonly ComboBox rotor;      // the generic brakes' disc (CarPort.BrakeChoice.Rotor)
         private readonly CaliperColourPicker caliperColour;   // the generic calipers' colour (CarPort.BrakeChoice.Caliper), per car
         private readonly TextBox price;       // purchase price override (CarPort.Price), per car
+        private readonly ComboBox colours;    // "the source's (N)" + FM4's cars, same make first (CarPort.ColorsFrom), per car
         private readonly ToolStripStatusLabel details;
         private readonly TextBox report;
         private readonly Panel reviewPanel;
@@ -181,6 +183,7 @@ namespace ForzaStudio
             public string PortedAs;    // an FM4 car also ported beside FM4's own, under this MediaName (for tests), or null
             public bool MadeHere;       // in the target's database but not in Fm4CarList: made or ported by this program, never one of FM4's own
             public int? CaliperRgb;     // Data_Car.CaliperRGBFront in its own game (0xRRGGBB), null if none: the calipers' colour on the brake atlas
+            public int Colours = -1;    // rows of Combo_Colors in its own game (the paint colours offered), -1 when the game has no such table
         }
 
         private class DonorChoice : IRecommended
@@ -483,6 +486,18 @@ namespace ForzaStudio
             priceLabel.Location = new Point(544, 127);
             priceLabel.AutoSize = true;
             this.price = PriceBox(options, 646, 124);
+            Label coloursLabel = new Label();
+            coloursLabel.Text = "Colours:";
+            coloursLabel.Location = new Point(544, 157);
+            coloursLabel.AutoSize = true;
+            options.Controls.Add(coloursLabel);
+            this.colours = new ComboBox();
+            this.colours.DropDownStyle = ComboBoxStyle.DropDownList;
+            this.colours.Location = new Point(646, 154);
+            this.colours.Width = 300;
+            this.colours.MaxDropDownItems = 24;
+            new ToolTip().SetToolTip(this.colours, "The paint colours the car is offered in (Combo_Colors): the source's own, or the whole list of an FM4 car\n(same make first, nearest year first). The textures stay the car's own.");
+            options.Controls.Add(this.colours);
             options.Controls.Add(rotorLabel);
             options.Controls.Add(priceLabel);
             options.Controls.Add(brakeLabel);
@@ -1532,7 +1547,7 @@ namespace ForzaStudio
             List<string> saved = new List<string>();
             foreach (PackEntry entry in this.pack)
             {
-                saved.Add(entry.Car.MediaName + "|" + entry.Donor + "|" + (entry.Arcade ? "1" : "0") + "|" + entry.Brakes + "|" + entry.Sound + "|" + (entry.MakeId.HasValue ? entry.MakeId.Value.ToString(CultureInfo.InvariantCulture) : "") + "|" + (entry.Tires == "offroad" ? "1" : entry.Tires == "small" ? "2" : entry.Tires == "offroadbig" ? "3" : "0") + "|" + (entry.DigitalGauge ? "1" : "0") + "|" + (entry.Price.HasValue ? entry.Price.Value.ToString(CultureInfo.InvariantCulture) : ""));
+                saved.Add(entry.Car.MediaName + "|" + entry.Donor + "|" + (entry.Arcade ? "1" : "0") + "|" + entry.Brakes + "|" + entry.Sound + "|" + (entry.MakeId.HasValue ? entry.MakeId.Value.ToString(CultureInfo.InvariantCulture) : "") + "|" + (entry.Tires == "offroad" ? "1" : entry.Tires == "small" ? "2" : entry.Tires == "offroadbig" ? "3" : "0") + "|" + (entry.DigitalGauge ? "1" : "0") + "|" + (entry.Price.HasValue ? entry.Price.Value.ToString(CultureInfo.InvariantCulture) : "") + "|" + (entry.Colours ?? ""));
             }
             AppSettings.Set("CarPort.PackCars", string.Join(";", saved.ToArray()));
             AppSettings.Set("CarPort.PackSource", this.sourceBox.Text.Trim());
@@ -1667,6 +1682,7 @@ namespace ForzaStudio
                             entry.Sound = (parts.Length > 4 && parts[4].Length > 0) ? parts[4] : null;
                             entry.Tires = (parts.Length > 6 && parts[6] == "1") ? "offroad" : (parts.Length > 6 && parts[6] == "2") ? "small" : (parts.Length > 6 && parts[6] == "3") ? "offroadbig" : "normal";
                             entry.DigitalGauge = parts.Length > 7 && parts[7] == "1";
+                            entry.Colours = (parts.Length > 9 && parts[9].Length > 0) ? parts[9] : null;
                             long savedPrice;
                             if (parts.Length > 8 && long.TryParse(parts[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out savedPrice))
                             {
@@ -1711,6 +1727,8 @@ namespace ForzaStudio
             entry.DigitalGauge = this.digitalGauge.Enabled && this.digitalGauge.Checked;
             CarPort.Choice soundChoice = this.sounds.SelectedItem as CarPort.Choice;
             entry.Sound = (soundChoice != null) ? soundChoice.Value as string : null;
+            CarPort.Choice coloursChoice = this.colours.SelectedItem as CarPort.Choice;
+            entry.Colours = (coloursChoice != null) ? coloursChoice.Value as string : null;
             CarPort.Choice makeChoice = this.makes.SelectedItem as CarPort.Choice;
             if (makeChoice != null && makeChoice.Value != null)
             {
@@ -1892,6 +1910,7 @@ namespace ForzaStudio
                     port.Tires = entries[i].Tires ?? "normal";
                     port.DigitalGauge = entries[i].DigitalGauge;
                     port.SoundFrom = entries[i].Sound;
+                    port.ColorsFrom = entries[i].Colours;
                     port.MakeId = entries[i].MakeId;
                     if (chosen[i] != null)
                     {
@@ -3110,7 +3129,8 @@ namespace ForzaStudio
             bool drive = db.Query("SELECT * FROM Data_Car LIMIT 1").Columns.Length > 0 && Array.Exists(db.Query("SELECT * FROM Data_Car LIMIT 1").Columns, delegate(string c) { return string.Equals(c, "DriveTypeID", StringComparison.OrdinalIgnoreCase); });
             string driveColumn = drive ? "DriveTypeID" : "(SELECT DrivetrainId FROM Powertrains WHERE Powertrains.Id = Data_Car.PowertrainID)";
             bool caliper = Array.Exists(db.Query("SELECT * FROM Data_Car LIMIT 0").Columns, delegate(string c) { return string.Equals(c, "CaliperRGBFront", StringComparison.OrdinalIgnoreCase); });
-            foreach (object[] row in db.Query("SELECT Id, MediaName, DisplayName, Year, MakeID, EnginePlacementID, " + driveColumn + ", CarTypeID, CurbWeight, PerformanceIndex, " + (caliper ? "CaliperRGBFront" : "NULL") + " FROM Data_Car ORDER BY Id").Rows)
+            bool colours = DbIds.HasTable(db, "Combo_Colors") && Array.Exists(db.Query("SELECT * FROM Combo_Colors LIMIT 0").Columns, delegate(string c) { return string.Equals(c, "Ordinal", StringComparison.OrdinalIgnoreCase); });
+            foreach (object[] row in db.Query("SELECT Id, MediaName, DisplayName, Year, MakeID, EnginePlacementID, " + driveColumn + ", CarTypeID, CurbWeight, PerformanceIndex, " + (caliper ? "CaliperRGBFront" : "NULL") + ", " + (colours ? "(SELECT count(*) FROM Combo_Colors WHERE Combo_Colors.Ordinal = Data_Car.Id)" : "-1") + " FROM Data_Car ORDER BY Id").Rows)
             {
                 if (!(row[1] is string))
                 {
@@ -3133,6 +3153,7 @@ namespace ForzaStudio
                     long rgb = Convert.ToInt64(row[10], CultureInfo.InvariantCulture);
                     car.CaliperRgb = (rgb >= 0 && rgb <= 0xFFFFFF) ? (int?) rgb : null;
                 }
+                car.Colours = (int) Long(row[11]);
                 cars.Add(car);
             }
             return cars;
@@ -3225,6 +3246,42 @@ namespace ForzaStudio
             }
         }
 
+        // The colour choice of the selected car (user 2026-12-04: a car with one colour, FH2 Presents Fast & Furious' Ghibli,
+        // may take the list of an FM4 car): the source's first and chosen, then FM4's own cars with colours, the car's make
+        // first by nearest year, then the rest by name.
+        private void FillColours(Car car)
+        {
+            this.colours.Items.Clear();
+            string own = (car == null || car.Colours < 0) ? "the source's" : string.Format(CultureInfo.InvariantCulture, "the source's ({0} colour{1})", car.Colours, car.Colours == 1 ? "" : "s");
+            this.colours.Items.Add(new CarPort.Choice { Value = null, Label = own });
+            if (car != null && this.fm4Cars != null)
+            {
+                List<Car> list = this.fm4Cars.FindAll(delegate(Car c) { return c.Colours > 0; });
+                list.Sort(delegate(Car a, Car b)
+                {
+                    bool am = a.Make == car.Make, bm = b.Make == car.Make;
+                    if (am != bm)
+                    {
+                        return am ? -1 : 1;
+                    }
+                    if (am)
+                    {
+                        int byYear = Math.Abs(a.Year - car.Year).CompareTo(Math.Abs(b.Year - car.Year));
+                        if (byYear != 0)
+                        {
+                            return byYear;
+                        }
+                    }
+                    return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+                });
+                foreach (Car fm4 in list)
+                {
+                    this.colours.Items.Add(new CarPort.Choice { Value = fm4.MediaName, Label = string.Format(CultureInfo.InvariantCulture, "{0}  ({1}, {2} colour{3})", fm4.Name, fm4.MediaName, fm4.Colours, fm4.Colours == 1 ? "" : "s") });
+                }
+            }
+            this.colours.SelectedIndex = 0;
+        }
+
         private void CarSelected()
         {
             Car car = this.SelectedCar;
@@ -3239,6 +3296,7 @@ namespace ForzaStudio
                 this.sounds.SelectedIndex = 0;
             }
             this.price.Text = "";   // the price too: the car's own unless typed for this car
+            this.FillColours(car);  // and the colours: the source's
             this.caliperColour.SetSource((car != null) ? car.CaliperRgb : null);   // and the calipers' colour: the car's CaliperRGBFront
             if (car == null || !string.Equals(car.MediaName, this.reviewCar, StringComparison.OrdinalIgnoreCase))
             {
@@ -3381,6 +3439,11 @@ namespace ForzaStudio
             if (sound != null && sound.Value != null)
             {
                 port.SoundFrom = (string) sound.Value;
+            }
+            CarPort.Choice colourChoice = this.colours.SelectedItem as CarPort.Choice;
+            if (colourChoice != null && colourChoice.Value != null)
+            {
+                port.ColorsFrom = (string) colourChoice.Value;
             }
             Dictionary<string, object> chosen;
             if (this.fixes.TryGetValue(car.MediaName, out chosen))

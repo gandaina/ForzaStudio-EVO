@@ -458,6 +458,11 @@ namespace ForzaStudio
             }
             this.Line("  brake atlas: {0} _lod0 textures {1}x{2} -> {3}x{2}, {4} pieces of Shared rotor0.xds ({5} disc) in the strip, {6} brake files remapped, {7} other LOD 0 / cockpit parts U x {8:0.###}",
                 textures.Count, width, height, newWidth, pieces.Count, string.IsNullOrEmpty(this.Brakes.Rotor) ? "slotted" : this.Brakes.Rotor, models.Count, scaled, factor);
+
+            // 7. and 8. the same widening on LODs 1-5 and on the livery masks (user 2026-12-05, urgent): the livery is one for
+            // every LOD, so LOD 0 alone at U x 0.8 put it in two places between LOD 0 and LODs 1-5 (Corolla in game).
+            this.WidenMainAtlas(car, prefix, factor, table);
+            this.WidenLiveryMasks(car, factor);
             if (caliperRgb.HasValue)
             {
                 object front = null, rear = null;

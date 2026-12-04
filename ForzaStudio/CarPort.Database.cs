@@ -210,6 +210,8 @@ namespace ForzaStudio
             }
             this.CopyReferences(from, to);
             this.PortMake(from, to);
+            this.FillCarInfo(to);
+            this.PortColours();
             this.PortPartLogos();
             if (this.motorsport3)
             {
@@ -229,6 +231,97 @@ namespace ForzaStudio
             this.GenericUpgrades();
             this.ComputePerformance(true);
             this.ReviewDatabase();
+        }
+
+        // The descriptive columns of Data_Car a source left at -1 (FH2 Presents Fast & Furious: all 49 cars, 2026-12-04), rebuilt
+        // from the rows the port wrote, by the rules every FM4 car follows (checked on FM4's gamedb.slt 2026-12-04):
+        //   EngineConfigID / CylinderID / AspirationTypeId = the stock engine's Data_Engine ConfigID / CylinderID /
+        //     AspirationID_Stock (504/504, 504/504, 501/504: the three hybrids, Prius, CT200h, Volt, are 9 "SPH" over an I engine);
+        //   Displacement = the stock engine's List_UpgradeEngineDisplacement Disp (504/504);
+        //   CountryID = the make's List_CarMake.CountryID, RegionID = that country's List_Country.RegionID (505/505);
+        //   DriveTypeID = from the stock List_UpgradeDrivetrain.PowertrainId: 0 -> 1, 1/2/3 -> 2, 4/5 -> 3 (505/505, FH2 the same).
+        // A column the source filled is never touched (FH1, FH2, FM3 cars are unchanged).
+        private void FillCarInfo(Dictionary<string, List<string>> to)
+        {
+            object engine = this.target.Scalar("SELECT EngineID FROM List_UpgradeEngine WHERE Ordinal = ? AND IsStock = 1 ORDER BY Level LIMIT 1", this.carId);
+            object power = this.target.Scalar("SELECT PowertrainId FROM List_UpgradeDrivetrain WHERE Ordinal = ? AND IsStock = 1 ORDER BY Level LIMIT 1", this.carId);
+            object country = this.target.Scalar("SELECT m.CountryID FROM Data_Car c JOIN List_CarMake m ON m.ID = c.MakeID WHERE c.Id = ?", this.carId);
+            this.FillCarColumn(to, "EngineConfigID", engine == null ? null : this.target.Scalar("SELECT ConfigID FROM Data_Engine WHERE EngineID = ?", engine), "the stock engine's ConfigID");
+            this.FillCarColumn(to, "CylinderID", engine == null ? null : this.target.Scalar("SELECT CylinderID FROM Data_Engine WHERE EngineID = ?", engine), "the stock engine's CylinderID");
+            this.FillCarColumn(to, "AspirationTypeId", engine == null ? null : this.target.Scalar("SELECT AspirationID_Stock FROM Data_Engine WHERE EngineID = ?", engine), "the stock engine's AspirationID_Stock");
+            this.FillCarColumn(to, "Displacement", engine == null ? null : this.target.Scalar("SELECT Disp FROM List_UpgradeEngineDisplacement WHERE EngineID = ? AND IsStock = 1 ORDER BY Level LIMIT 1", engine), "the stock engine's displacement");
+            this.FillCarColumn(to, "CountryID", country, "the make's country");
+            this.FillCarColumn(to, "RegionID", country == null ? null : this.target.Scalar("SELECT RegionID FROM List_Country WHERE CountryID = ?", country), "the make's country's region");
+            object drive = null;
+            if (power != null && power != DBNull.Value)
+            {
+                long p = Convert.ToInt64(power, CultureInfo.InvariantCulture);
+                drive = p == 0 ? 1L : (p >= 1 && p <= 3) ? 2L : (p == 4 || p == 5) ? (object) 3L : null;
+            }
+            this.FillCarColumn(to, "DriveTypeID", drive, "the stock powertrain " + Convert.ToString(power, CultureInfo.InvariantCulture));
+        }
+
+        // The colour list of another FM4 car, chosen in the port window (user 2026-12-04: FH2 Presents Fast & Furious' Ghibli
+        // has one colour, the Maserati GranTurismo S 10 has 17). Tint, metallic and colour class are that car's; the textures
+        // stay nodamage.tga / damage.tga (2803 of FM4's rows: the few nodamage_<colour>.tga are files the ported car lacks);
+        // IDs Ordinal * 1000 + Sequence as FM4's. The source's stripes (Combo_Colors_Exceptions, by sequence) belonged to its
+        // own colours and go.
+        private void PortColours()
+        {
+            if (string.IsNullOrEmpty(this.ColorsFrom))
+            {
+                return;
+            }
+            object from = this.target.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", this.ColorsFrom);
+            SqliteDatabase.Result rows = (from == null) ? null : this.target.Query("SELECT Sequence, Metallic, RGB, ColorClassId FROM Combo_Colors WHERE Ordinal = ? ORDER BY Sequence", from);
+            if (rows == null || rows.Rows.Count == 0)
+            {
+                this.Line("WARNING colours: {0} is not in the FM4 database or has no colours; the source's kept", this.ColorsFrom);
+                return;
+            }
+            object before = this.target.Scalar("SELECT count(*) FROM Combo_Colors WHERE Ordinal = ?", this.carId);
+            this.target.Execute("DELETE FROM Combo_Colors WHERE Ordinal = ?", this.carId);
+            if (this.target.Scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'Combo_Colors_Exceptions'") != null)
+            {
+                object stripes = this.target.Scalar("SELECT count(*) FROM Combo_Colors_Exceptions WHERE Ordinal = ?", this.carId);
+                if (Convert.ToInt64(stripes, CultureInfo.InvariantCulture) > 0)
+                {
+                    this.target.Execute("DELETE FROM Combo_Colors_Exceptions WHERE Ordinal = ?", this.carId);
+                    this.Line("colours: the source's {0} stripe rows (Combo_Colors_Exceptions) removed with its colours", stripes);
+                }
+            }
+            foreach (object[] row in rows.Rows)
+            {
+                long sequence = Convert.ToInt64(row[0], CultureInfo.InvariantCulture);
+                long id = (this.carId * 1000) + sequence;
+                if (this.target.Scalar("SELECT ID FROM Combo_Colors WHERE ID = ?", id) != null)
+                {
+                    id = Convert.ToInt64(this.target.Scalar("SELECT max(ID) FROM Combo_Colors"), CultureInfo.InvariantCulture) + 1;
+                }
+                this.target.Execute("INSERT INTO Combo_Colors (ID, Ordinal, Sequence, Metallic, RGB, BaseTexture, DamageTexture, ColorClassId) VALUES (?, ?, ?, ?, ?, 'nodamage.tga', 'damage.tga', ?)",
+                    id, this.carId, sequence, row[1], row[2], row[3]);
+            }
+            this.Line("colours: {0} of {1} (the port window's choice) instead of the source's {2}", rows.Rows.Count, this.ColorsFrom, before);
+        }
+
+        private void FillCarColumn(Dictionary<string, List<string>> to, string column, object value, string from)
+        {
+            if (!Has(to["Data_Car"], column))
+            {
+                return;
+            }
+            object now = this.target.Scalar("SELECT " + column + " FROM Data_Car WHERE Id = ?", this.carId);
+            if (now != null && now != DBNull.Value && Convert.ToDouble(now, CultureInfo.InvariantCulture) >= 0)
+            {
+                return;
+            }
+            if (value == null || value == DBNull.Value)
+            {
+                this.Line("WARNING Data_Car {0}: {1} is {2} in the source and {3} is missing: left as it is", this.carId, column, now ?? "NULL", from);
+                return;
+            }
+            this.target.Execute("UPDATE Data_Car SET " + column + " = ? WHERE Id = ?", value, this.carId);
+            this.Line("Data_Car {0}: {1} {2} -> {3} ({4}; the source left it empty)", this.carId, column, now ?? "NULL", value, from);
         }
 
         // Upgrade part makers of the ported car (PartLogos): the List_PartManufacturer row must exist in the target, and its

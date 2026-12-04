@@ -55,6 +55,8 @@ namespace ForzaStudio
         public long? MakeId;          // an FM4 make (List_CarMake.ID) to put the car under instead of the source's
         public long? Price;           // Data_Car.BaseCost (credits) chosen in the port window; null = the car's own
         public string SoundFrom;        // an FM4 car whose engine sound setup to use instead of the source's
+        public string ColorsFrom;       // an FM4 car whose colour list (Combo_Colors) the car gets instead of the source's; null = the source's
+        public bool LiveryMasksOn = true;   // false: a car without livery masks keeps none (test: does the game cope without them)
         public string OutputRoot;       // trial run: files written here (same layout) instead of TargetRoot;
                                         // a file already there (an earlier car of the same DLC pack) is
                                         // read instead of the target's, so the cars of a pack chain

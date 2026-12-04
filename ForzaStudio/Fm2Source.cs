@@ -156,33 +156,10 @@ namespace ForzaStudio
                     donorRide = ToDouble(fm4Db.Scalar("SELECT FrontStockRideHeight FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", donor));
                     ride = ToDouble(fm2Db.Scalar("SELECT ModelFrontStockRideHeight FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", car));
                 }
-                // The points come from the car's own exhaust parts: the centre of the rear end of each pipe that reaches the
-                // rear (within 0.25 m of the rearmost one). The donor's are only the fallback for a car without exhaust parts.
-                List<float[]> modelTips = new List<float[]>();
-                float pipesEnd = float.MinValue;
-                foreach (CarbinModel.Section section in main.Sections)
-                {
-                    if (section.Name.ToLowerInvariant().StartsWith("exhaust"))
-                    {
-                        pipesEnd = Math.Max(pipesEnd, section.Bounds[2] + section.Bounds[5]);
-                    }
-                }
-                foreach (CarbinModel.Section section in main.Sections)
-                {
-                    if (section.Name.ToLowerInvariant().StartsWith("exhaust") && section.Bounds[2] + section.Bounds[5] > pipesEnd - 0.25f)
-                    {
-                        float[] tip = { section.Bounds[0], section.Bounds[1], section.Bounds[2] + section.Bounds[5] };
-                        bool same = false;
-                        foreach (float[] other in modelTips)
-                        {
-                            same |= Math.Abs(other[0] - tip[0]) < 0.05f && Math.Abs(other[1] - tip[1]) < 0.05f;
-                        }
-                        if (!same)
-                        {
-                            modelTips.Add(tip);
-                        }
-                    }
-                }
+                // The points come from the car's own exhaust parts (CarbinModel.ExhaustTipsFromParts: rear or side exits;
+                // 2026-12-04 it replaced a rule that took Bounds[5], the pipe's FRONT end). The donor's are only the
+                // fallback for a car without exhaust parts.
+                List<float[]> modelTips = main.ExhaustTipsFromParts();
                 if (modelTips.Count > 0)
                 {
                     StringBuilder tips = new StringBuilder();

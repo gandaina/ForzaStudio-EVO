@@ -161,7 +161,9 @@ namespace ForzaStudio
                 else if (name == "carattribs.xml")
                 {
                     List<string> kept = new List<string>();
-                    data = ConvertCarAttributes(Encoding.UTF8.GetString(data), this.CarAttribsTemplate(donor), animations, this.Report, kept, !this.motorsport3 && !this.fm2Stage);
+                    string source = Encoding.UTF8.GetString(data);
+                    data = ConvertCarAttributes(source, this.CarAttribsTemplate(donor), animations, this.Report, kept, !this.motorsport3 && !this.fm2Stage);
+                    data = this.BackfireDirection(source, data);
                     foreach (string element in kept)
                     {
                         this.donorContent.Add("carattribs.xml " + element);
@@ -191,6 +193,8 @@ namespace ForzaStudio
             }
             this.RebuildCloseUpModels(car, donor, prefix, donorPrefix, materials);
             this.ReplacePlaceholderBrakes(car, donor, prefix, donorPrefix);
+            // The livery masks first, on the car's own UVs; BrakeAtlas then widens them with the atlas and every LOD (user 2026-12-05).
+            this.LiveryMasks(car, prefix);
             this.BrakeAtlas(car, prefix);
             this.ReplacePlaceholderCollision(car, donor, prefix, from);
             this.CockpitRig(car, donor, prefix, donorPrefix);
@@ -202,6 +206,7 @@ namespace ForzaStudio
                 this.NeutralDriverOffsets(car);
                 this.ApplyExhaustFile(car, prefix);
             }
+            this.ExhaustPointsFromParts(car, prefix);
             if (shaderSettings != null)
             {
                 car.Add("shadersettings.xml", ConvertShaderSettings(Encoding.UTF8.GetString(shaderSettings), materials, this.MaterialFixes(), this.Report));
@@ -3361,6 +3366,67 @@ namespace ForzaStudio
             model.SetExhaustTips(tips);
             car.Replace(entry, model.ToBytes());
             this.Line("  {0}: exhaust locators {1} -> {2} from exhaust.txt (backfire points)", entry.Name, old, tips.Count);
+        }
+
+        // A main carbin with no exhaust emitter (FH1 traffic cars like the Z4, Stingray 67, FXX: their source has none)
+        // makes no backfire flames: the points are estimated from the car's own exhaust parts (CarbinModel.
+        // ExhaustTipsFromParts; main model, else the lod0 one). No exhaust part (electric cars): none, as in the source.
+        private void ExhaustPointsFromParts(ForzaZip car, string prefix)
+        {
+            ForzaZip.Entry entry = car.Find(prefix + ".carbin");
+            if (entry == null)
+            {
+                return;
+            }
+            CarbinModel model = new CarbinModel(car.Read(entry));
+            if (!model.HasExhaustLocators || model.ExhaustCount > 0)
+            {
+                return;
+            }
+            List<float[]> tips = model.ExhaustTipsFromParts();
+            ForzaZip.Entry lod0 = car.Find(prefix + "_lod0.carbin");
+            if (tips.Count == 0 && lod0 != null)
+            {
+                tips = new CarbinModel(car.Read(lod0)).ExhaustTipsFromParts();
+            }
+            if (tips.Count == 0)
+            {
+                this.Line("  {0}: no exhaust emitter and no exhaust part: no backfire flames (as in the source)", entry.Name);
+                return;
+            }
+            model.SetExhaustTips(tips);
+            car.Replace(entry, model.ToBytes());
+            List<string> text = new List<string>();
+            foreach (float[] tip in tips)
+            {
+                text.Add(string.Format(CultureInfo.InvariantCulture, "{0:0.###} {1:0.###} {2:0.###}", tip[0], tip[1], tip[2]));
+            }
+            this.Line("  {0}: no exhaust emitter in the source: {1} backfire point(s) estimated from its exhaust parts ({2}; EXHAUST tab to adjust)", entry.Name, tips.Count, string.Join(" | ", text.ToArray()));
+        }
+
+        // The backfire flame direction (carattribs.xml <General> OverrideBackireDirection / BackirePitch / BackfireYaw,
+        // CarAttribsBackfire): the converted file is the donor's, so it would carry the donor's direction (6 FM4 cars have
+        // one). It becomes the source car's own: FH1 / FH2 cars that have it keep it, every other car (FM3, FM2 stage whose
+        // carattribs is the donor's, FH without it) gets the override off = flames to the rear.
+        private byte[] BackfireDirection(string source, byte[] converted)
+        {
+            float pitch = 0f;
+            float yaw = 0f;
+            bool own = !this.fm2Stage && CarAttribsBackfire.Read(source, out pitch, out yaw);
+            string text = Encoding.UTF8.GetString(converted);
+            float donorPitch;
+            float donorYaw;
+            bool donor = CarAttribsBackfire.Read(text, out donorPitch, out donorYaw);
+            string written = CarAttribsBackfire.Write(text, own, pitch, yaw);
+            if (own)
+            {
+                this.Line(string.Format(CultureInfo.InvariantCulture, "  carattribs backfire direction: the car's own (yaw {0:0.###}, pitch {1:0.###} rad)", yaw, pitch));
+            }
+            else if (donor)
+            {
+                this.Line(string.Format(CultureInfo.InvariantCulture, "  carattribs backfire direction: the donor's (yaw {0:0.###}, pitch {1:0.###} rad) switched off, flames to the rear like the source", donorYaw, donorPitch));
+            }
+            return (written == text) ? converted : Encoding.UTF8.GetBytes(written);
         }
 
         // An FM2 stage has no driver data: the Driver element of carattribs is the donor's, whose offsets belong to the

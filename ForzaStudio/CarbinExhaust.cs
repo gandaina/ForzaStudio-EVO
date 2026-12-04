@@ -103,6 +103,80 @@ namespace ForzaStudio
             }
         }
 
+        // Estimated pipe tips from the model's own exhaust* parts, for a car with no emitter (ports). Section.Bounds =
+        // origin, -half, +half; the car's extent comes from every part. A part nearer the car's side than its rear end is
+        // a side exit: tip on its outer X face at its rear end (side pipes run along the body). Otherwise a rear exit: tip on its rear face (origin z + half z), only for
+        // parts reaching within 0.25 m of the rearmost one (mufflers / mid pipes left out); a rear part wider than 0.5 m
+        // centred on the car is one mesh for two pipes: two tips at +-0.65 of its half width (FM4 dual exits, e.g. M3 E92).
+        // Tips closer than 5 cm are one; exhaust parts within 0.3 m of the model origin (x and z) are placeholders and
+        // give none (electric FH1 Leaf, tour bus). An estimate: checked against the real emitters of the FM4 cars (E:\DEV\fm4dev\
+        // Backfire, tipcheck), editable in the EXHAUST tab.
+        public List<float[]> ExhaustTipsFromParts()
+        {
+            float width = 0f;
+            float rear = float.MinValue;
+            List<Section> pipes = new List<Section>();
+            foreach (Section section in this.Sections)
+            {
+                width = Math.Max(width, Math.Abs(section.Bounds[0]) + Math.Abs(section.Bounds[6]));
+                rear = Math.Max(rear, section.Bounds[2] + section.Bounds[8]);
+                // a part at the model origin is a placeholder, not a pipe (FH1 Leaf / tour bus: 0.2 m cubes at 0, 0.1, 0)
+                if (section.Name != null && section.Name.ToLowerInvariant().StartsWith("exhaust") && (Math.Abs(section.Bounds[0]) > 0.3f || Math.Abs(section.Bounds[2]) > 0.3f))
+                {
+                    pipes.Add(section);
+                }
+            }
+            List<float[]> side = new List<float[]>();
+            List<float[]> back = new List<float[]>();
+            float pipesEnd = float.MinValue;
+            foreach (Section pipe in pipes)
+            {
+                float[] b = pipe.Bounds;
+                float outer = Math.Abs(b[0]) + b[6];
+                float end = b[2] + b[8];
+                if (width - outer < rear - end && Math.Abs(b[0]) > 0.3f)
+                {
+                    AddTip(side, new float[] { Math.Sign(b[0]) * outer, b[1], end });
+                }
+                else
+                {
+                    pipesEnd = Math.Max(pipesEnd, end);
+                }
+            }
+            foreach (Section pipe in pipes)
+            {
+                float[] b = pipe.Bounds;
+                float end = b[2] + b[8];
+                if ((width - (Math.Abs(b[0]) + b[6]) < rear - end && Math.Abs(b[0]) > 0.3f) || end < pipesEnd - 0.25f)
+                {
+                    continue;
+                }
+                if (b[6] > 0.25f && Math.Abs(b[0]) < b[6] * 0.5f)
+                {
+                    AddTip(back, new float[] { b[0] - (b[6] * 0.65f), b[1], end });
+                    AddTip(back, new float[] { b[0] + (b[6] * 0.65f), b[1], end });
+                }
+                else
+                {
+                    AddTip(back, new float[] { b[0], b[1], end });
+                }
+            }
+            back.AddRange(side);
+            return back;
+        }
+
+        private static void AddTip(List<float[]> tips, float[] tip)
+        {
+            foreach (float[] other in tips)
+            {
+                if (Math.Abs(other[0] - tip[0]) < 0.05f && Math.Abs(other[1] - tip[1]) < 0.05f && Math.Abs(other[2] - tip[2]) < 0.05f)
+                {
+                    return;
+                }
+            }
+            tips.Add(tip);
+        }
+
         private float ReadHeadFloat(int offset)
         {
             return BitConverter.ToSingle(BitConverter.GetBytes(ReadU32(this.Head, offset)), 0);
