@@ -290,7 +290,8 @@ namespace ForzaStudio
         // like that moves even when nothing installed uses it yet.
         private bool BelowGameLimit(string table, string column, object value)
         {
-            if (!(value is long))
+            // FM2: the global-sequence rule is FM4's (FM2 tables have no unique key and its official packs reuse ids): only a real clash moves a key.
+            if (!(value is long) || this.game == ForzaGame.Motorsport2)
             {
                 return false;
             }
@@ -527,7 +528,8 @@ namespace ForzaStudio
             {
                 long id = (long) car[0];
                 string name = Text(car[1]);
-                bool newId = ids.ContainsKey(id);
+                // FM2: a car above 1024 stays locked in the game, so it moves too (into the free window, below).
+                bool newId = ids.ContainsKey(id) || (this.game == ForzaGame.Motorsport2 && id > DbIds.Fm2LastCarId);
                 bool newName = names.ContainsKey(name);
                 if (!newId && !newName)
                 {
@@ -535,7 +537,31 @@ namespace ForzaStudio
                     continue;
                 }
                 long now = id;
-                if (newId)
+                if (newId && this.game == ForzaGame.Motorsport2)
+                {
+                    // FM2: the first free Id of the window 659-1000 (DbIds.Fm2FreeWindow, as the FM2 pack builder): above 1024 a car stays locked,
+                    // 1001-1024 are the official DLC cars'.
+                    now = DbIds.Fm2FirstFreeCarId;
+                    while (now <= DbIds.Fm2LastFreeCarId && (ids.ContainsKey(now) || this.CarTaken(now)))
+                    {
+                        now++;
+                    }
+                    if (now > DbIds.Fm2LastFreeCarId)
+                    {
+                        this.Unresolved.Add(string.Format(CultureInfo.InvariantCulture, "Data_Car.Id = {0} ({1}): no free FM2 car Id left in {2}-{3}", id, name, DbIds.Fm2FirstFreeCarId, DbIds.Fm2LastFreeCarId));
+                        this.Thumbnail(id, false);
+                        continue;
+                    }
+                    ids[now] = true;
+                    foreach (string line in DbIds.RenumberCar(this.db, id, now))
+                    {
+                        this.Log.Add("  " + line);
+                    }
+                    this.CarIds[id] = now;
+                    this.Log.Add(string.Format(CultureInfo.InvariantCulture, "car {0} ({1}): Id {2} is {3}, now {4} (FM2's free window {5}-{6})", name, id, id,
+                        ids.ContainsKey(id) && id <= DbIds.Fm2LastCarId ? "used by another car" : "above 1024 (locked in FM2)", now, DbIds.Fm2FirstFreeCarId, DbIds.Fm2LastFreeCarId));
+                }
+                else if (newId)
                 {
                     now = top + 1;
                     while (this.CarTaken(now))

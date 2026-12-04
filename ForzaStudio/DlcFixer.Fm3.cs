@@ -24,6 +24,175 @@ namespace ForzaStudio
             get { return this.Game == ForzaGame.Motorsport3; }
         }
 
+        // FM2 (ST-04 step 3, 2026-12-04): laid out as DlcPackage.Fm2.cs says. No offer table: the offer is only in the file names
+        // (db\patch\<offer>0000_merge.slt, <offer>0001_execute.sql, DLC<offer>_pri_<P>.zip and its loose folder of sound banks,
+        // DLC<offer>Overrides1_pri_<P>.zip); the strings are whole tables like FM3's (MoveStringsFm3); the licence masks name the
+        // cars as "Id=<car>" (UPDATE, StockGarage INSERT) and "SELECT <car>, 0" (ArcadeCarList).
+        private bool Fm2
+        {
+            get { return this.Game == ForzaGame.Motorsport2; }
+        }
+
+        // The name of an installed pack with the same merge database (FM2): the package is already installed, nothing to change.
+        public string AlreadyInstalled;
+
+        // The string layers: StringTables_pri_<P>.zip (FM4, FM3); FM2's DLC<offer>Overrides<k>_pri_<P>.zip.
+        private bool IsStringLayer(FLayer layer)
+        {
+            return layer.Name.StartsWith("StringTables", StringComparison.OrdinalIgnoreCase)
+                || (this.Fm2 && layer.Name.IndexOf("Overrides", StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        // FM2: the package's offer from its merge file (70000_merge.slt = 7); 0 when the name is not <offer>0000 (DLCBeta's 70001).
+        private int OfferFm2()
+        {
+            if (this.mergeKey == null)
+            {
+                return 0;
+            }
+            string leaf = this.mergeKey.Substring(this.mergeKey.LastIndexOf('/') + 1);
+            long number;
+            if (!leaf.EndsWith("_merge.slt", StringComparison.OrdinalIgnoreCase)
+                || !long.TryParse(leaf.Substring(0, leaf.Length - "_merge.slt".Length), NumberStyles.None, CultureInfo.InvariantCulture, out number)
+                || number % 10000 != 0 || number == 0)
+            {
+                return 0;
+            }
+            return (int) (number / 10000);
+        }
+
+        // FM2: when another installed pack has the offer, the first free one above the installed packs' (at least 8, above the
+        // official DLC1 - DLC7, as DlcPackage.FreeOfferFm2; DLCBeta's 70 does not count) and every file named after it.
+        private void RenameOfferFm2(DlcRelocate relocate, DlcWorld world)
+        {
+            int was = this.OfferFm2();
+            if (was == 0)
+            {
+                this.Log.AppendLine("offer: the merge file " + this.mergeKey + " is not named <offer>0000_merge.slt, kept");
+                return;
+            }
+            relocate.OldOffer = was;
+            relocate.Offer = was;
+            if (!world.Offers.Contains(was))
+            {
+                this.Log.AppendLine("offer " + was + ": free, kept");
+                return;
+            }
+            int now = 8;
+            foreach (int used in world.Offers)
+            {
+                if (used != 70)
+                {
+                    now = Math.Max(now, used + 1);
+                }
+            }
+            relocate.Offer = now;
+            this.Log.AppendLine("offer " + was + " is used by another package: now " + now);
+            string wasText = was.ToString(CultureInfo.InvariantCulture);
+            string nowText = now.ToString(CultureInfo.InvariantCulture);
+            // db\patch: <offer>0000_merge.slt, <offer>0001_execute.sql... (the numbers of the offer's block <offer>0000 - <offer>9999)
+            Regex patch = new Regex("^" + wasText + @"(\d{4})(_merge\.slt|_execute\.sql)$", RegexOptions.IgnoreCase);
+            foreach (FLayer layer in this.layers)
+            {
+                if (layer.IsFolder)
+                {
+                    continue;
+                }
+                foreach (ForzaZip.Entry entry in new List<ForzaZip.Entry>(layer.Zip.Entries))
+                {
+                    string name = entry.Name.Replace('\\', '/');
+                    string leaf = name.Substring(name.LastIndexOf('/') + 1);
+                    Match m = patch.Match(leaf);
+                    if (!m.Success || name.IndexOf("db/patch/", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        continue;
+                    }
+                    string renamed = name.Substring(0, name.LastIndexOf('/') + 1) + nowText + m.Groups[1].Value + m.Groups[2].Value;
+                    layer.Zip.Rename(entry, renamed);
+                    layer.Dirty = true;
+                    if (layer == this.mergeLayer && string.Equals(m.Groups[2].Value, "_merge.slt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        this.mergeKey = renamed;
+                    }
+                    this.Log.AppendLine("files: " + leaf + " -> " + nowText + m.Groups[1].Value + m.Groups[2].Value);
+                }
+            }
+            // the layers: DLC<offer>_pri_<P>(.zip and its loose folder), DLC<offer>Overrides<k>_pri_<P>.zip
+            Regex layerName = new Regex("^DLC" + wasText + @"(?=_pri_|Overrides)", RegexOptions.IgnoreCase);
+            string zips = Path.Combine(Path.Combine(this.root, "Media"), "DLCZips");
+            string mount = Path.Combine(zips, "zipmount.xml");
+            string mountText = File.Exists(mount) ? File.ReadAllText(mount) : null;
+            foreach (FLayer layer in this.layers)
+            {
+                if (layerName.IsMatch(layer.Name))
+                {
+                    this.RenameLayer(layer, layerName.Replace(layer.Name, "DLC" + nowText), ref mountText);
+                }
+            }
+            if (mountText != null)
+            {
+                File.WriteAllText(mount, mountText);
+            }
+        }
+
+        // FM2: the cars' new Ids in Media\LicenseMasks\*.sql ("Id=<car>", "CarId=<car>", "SELECT <car>, 0", IN lists) and in the
+        // layers' db\patch\*_execute.sql.
+        private void FixCarIdsFm2(DlcRelocate relocate)
+        {
+            if (relocate.CarIds.Count == 0)
+            {
+                return;
+            }
+            string masks = Path.Combine(Path.Combine(this.root, "Media"), "LicenseMasks");
+            if (Directory.Exists(masks))
+            {
+                foreach (string file in Directory.GetFiles(masks, "*.sql"))
+                {
+                    string text = File.ReadAllText(file);
+                    string changed = MapIdsFm2(text, relocate.CarIds);
+                    if (changed != text)
+                    {
+                        File.WriteAllText(file, changed, Encoding.ASCII);
+                        this.Log.AppendLine("files: LicenseMasks\\" + Path.GetFileName(file) + ": car Ids follow the database");
+                    }
+                }
+            }
+            foreach (FLayer layer in this.layers)
+            {
+                foreach (string key in this.Keys(layer))
+                {
+                    if (!key.EndsWith("_execute.sql", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    string text = Encoding.ASCII.GetString(this.ReadKey(layer, key));
+                    string changed = MapIdsFm2(text, relocate.CarIds);
+                    if (changed != text)
+                    {
+                        this.WriteKey(layer, key, Encoding.ASCII.GetBytes(changed));
+                        this.Log.AppendLine("files: " + key + ": car Ids follow the database");
+                    }
+                }
+            }
+        }
+
+        private static string MapIdsFm2(string sql, Dictionary<long, long> ids)
+        {
+            MatchEvaluator map = delegate(Match m)
+            {
+                long id;
+                long now;
+                if (long.TryParse(m.Groups["id"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && ids.TryGetValue(id, out now))
+                {
+                    return m.Groups["head"].Value + now.ToString(CultureInfo.InvariantCulture) + m.Groups["tail"].Value;
+                }
+                return m.Value;
+            };
+            string text = Regex.Replace(sql, @"(?<head>(?<![\w])(?:Data_Car\.)?(?:Id|CarId)\s*=\s*)(?<id>\d+)(?<tail>)(?!\d)", map, RegexOptions.IgnoreCase);
+            text = Regex.Replace(text, @"(?<head>\bSELECT\s+)(?<id>\d+)(?<tail>\s*,\s*0\b)", map, RegexOptions.IgnoreCase);
+            return MapIds(text, ids);
+        }
+
         // Offer 22 -> the files named after it.
         private void RenameOfferFm3(DlcRelocate relocate)
         {
@@ -163,7 +332,7 @@ namespace ForzaStudio
         // The pack's string tables rebuilt on the game's and the installed packs' (see the class comment).
         private void MoveStringsFm3(DlcWorld world)
         {
-            List<FLayer> stringLayers = this.layers.FindAll(delegate(FLayer l) { return l.Name.StartsWith("StringTables", StringComparison.OrdinalIgnoreCase); });
+            List<FLayer> stringLayers = this.layers.FindAll(delegate(FLayer l) { return this.IsStringLayer(l); });
             if (stringLayers.Count == 0)
             {
                 this.Log.AppendLine("strings: the package has no string tables.");

@@ -17,6 +17,9 @@ namespace ForzaStudio
         public readonly List<string> Skipped = new List<string>();
         public readonly List<string> Packages = new List<string>();        // "name (title) offer"
         public readonly Dictionary<string, DlcSource> Files = new Dictionary<string, DlcSource>(StringComparer.OrdinalIgnoreCase);
+        // The installed packs by the hash of their merge database's bytes: a package with the same database is already installed
+        // (FM2's February and March Car Pack are one DLC7 under two names).
+        public readonly Dictionary<string, string> MergeOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public string GameRoot;
         public byte[] GameDb;
         public ForzaGame Game;
@@ -74,6 +77,17 @@ namespace ForzaStudio
                     {
                         candidates.Add(item);
                     }
+                    else if (world.Game == ForzaGame.Motorsport2)
+                    {
+                        // FM2 folder packs (DLC9, DLCBeta) sit one level down, beside the package files: <title>\00000002\DLC9\Media\DLCZips.
+                        foreach (string inner in Directory.GetDirectories(item, "*", SearchOption.TopDirectoryOnly))
+                        {
+                            if (Directory.Exists(Path.Combine(Path.Combine(inner, "Media"), "DLCZips")))
+                            {
+                                candidates.Add(inner);
+                            }
+                        }
+                    }
                 }
                 foreach (string item in candidates)
                 {
@@ -90,7 +104,10 @@ namespace ForzaStudio
                             continue;
                         }
                         DlcSource source = folder ? DlcSource.Open(item) : DlcSource.OpenPackage(item, true);
-                        if (source == null || source.Problem != null)
+                        // FM2: a pack without cars (Motegi DLC4, Road America DLC5) is still installed: its database, offer and files count.
+                        // DlcSource marks it with a "no cars" Problem (ReadTitle, shared with the ports); its layers are read before that.
+                        bool fm2NoCars = world.Game == ForzaGame.Motorsport2 && source != null && source.Problem != null && source.Folder != null && source.LayerPaths().Count > 0;
+                        if (source == null || (source.Problem != null && !fm2NoCars))
                         {
                             continue;
                         }
@@ -121,6 +138,14 @@ namespace ForzaStudio
             return world;
         }
 
+        public static string MergeHash(byte[] merge)
+        {
+            using (System.Security.Cryptography.SHA1 sha = System.Security.Cryptography.SHA1.Create())
+            {
+                return BitConverter.ToString(sha.ComputeHash(merge)).Replace("-", "");
+            }
+        }
+
         private void Add(string name, DlcSource source, byte[] merge)
         {
             DlcRelocate.Other other = new DlcRelocate.Other();
@@ -130,6 +155,11 @@ namespace ForzaStudio
             string file = Path.Combine(this.temp, this.MergeFiles.Count.ToString(CultureInfo.InvariantCulture) + ".slt");
             File.WriteAllBytes(file, merge);
             this.MergeFiles.Add(file);
+            string hash = MergeHash(merge);
+            if (!this.MergeOwners.ContainsKey(hash))
+            {
+                this.MergeOwners[hash] = other.Name;
+            }
             foreach (string car in source.Cars())
             {
                 this.MediaNames.Add(car);
@@ -139,7 +169,7 @@ namespace ForzaStudio
                 this.Files[Normal(path)] = source;
             }
             this.Offers.Add(source.Offer);
-            if (this.Game == ForzaGame.Motorsport3)
+            if (this.Game == ForzaGame.Motorsport3 || this.Game == ForzaGame.Motorsport2)
             {
                 this.AddStringLayer(name, source);
             }
@@ -183,7 +213,10 @@ namespace ForzaStudio
                 string file = Path.GetFileNameWithoutExtension(path);
                 int at = file.LastIndexOf("_pri_", StringComparison.OrdinalIgnoreCase);
                 int priority;
-                if (file.StartsWith("StringTables", StringComparison.OrdinalIgnoreCase) && at > 0 && int.TryParse(file.Substring(at + 5), NumberStyles.None, CultureInfo.InvariantCulture, out priority))
+                // FM2: the strings are DLC<offer>Overrides1_pri_<P>.zip (whole tables, the highest priority wins).
+                bool strings = file.StartsWith("StringTables", StringComparison.OrdinalIgnoreCase)
+                    || (this.Game == ForzaGame.Motorsport2 && file.IndexOf("Overrides", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (strings && at > 0 && int.TryParse(file.Substring(at + 5), NumberStyles.None, CultureInfo.InvariantCulture, out priority))
                 {
                     layer.Priority = priority;
                 }

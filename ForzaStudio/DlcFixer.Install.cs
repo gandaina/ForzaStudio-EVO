@@ -25,6 +25,23 @@ namespace ForzaStudio
                 throw new InvalidOperationException("The package has no merge database (Media\\db\\patch\\*_merge.slt).");
             }
             this.Game = world.Game;
+            if (this.Fm2)
+            {
+                foreach (FLayer layer in this.layers)
+                {
+                    if (!layer.IsFolder)
+                    {
+                        layer.Zip.NoLzx = true;     // entries the steps below add are deflate too
+                    }
+                }
+                string owner;
+                if (world.MergeOwners.TryGetValue(DlcWorld.MergeHash(this.ReadKey(this.mergeLayer, this.mergeKey)), out owner))
+                {
+                    this.AlreadyInstalled = owner;
+                    this.Log.AppendLine("ALREADY INSTALLED: " + owner + " has the same database (the same DLC under another name): nothing to change, installing it again would add its cars twice.");
+                    return;
+                }
+            }
             DlcRelocate relocate = new DlcRelocate(this.merge, world.Others, this.Game);
             relocate.UsedMediaNames = world.MediaNames;
             relocate.UsedOffers = world.Offers;
@@ -47,6 +64,11 @@ namespace ForzaStudio
             {
                 this.RenameOfferFm3(relocate);
                 this.FixCarIdsFm3(relocate);
+            }
+            else if (this.Fm2)
+            {
+                this.RenameOfferFm2(relocate, world);
+                this.FixCarIdsFm2(relocate);
             }
             else
             {
@@ -274,7 +296,11 @@ namespace ForzaStudio
 
         public void MoveStrings(DlcWorld world)
         {
-            if (this.Fm3)
+            if (this.AlreadyInstalled != null)
+            {
+                return;
+            }
+            if (this.Fm3 || this.Fm2)
             {
                 this.MoveStringsFm3(world);
                 return;
@@ -485,9 +511,9 @@ namespace ForzaStudio
         // The same with a world already loaded (the install wizard has one): the game and the other packs it holds count.
         public int RepairMakes(DlcWorld world)
         {
-            if (this.Fm3)
+            if (this.Fm3 || this.Fm2 || this.AlreadyInstalled != null)
             {
-                return 0;   // FM3: DlcRelocate moves a make that clashes; the title rules (BadgesAndTitles) are FM4's
+                return 0;   // FM3, FM2: DlcRelocate moves a make that clashes; the title rules (BadgesAndTitles) are FM4's
             }
             this.OpenMerge();
             if (this.merge == null)
@@ -550,9 +576,9 @@ namespace ForzaStudio
 
         public int RekeyStrings(string content)
         {
-            if (this.Fm3)
+            if (this.Fm3 || this.Fm2 || this.AlreadyInstalled != null)
             {
-                return 0;   // FM3: MoveStringsFm3 moves the keys that clash
+                return 0;   // FM3, FM2: MoveStringsFm3 moves the keys that clash
             }
             string layerTemp = Path.Combine(Path.Combine(Path.GetTempPath(), "ForzaStudio"), "StringLayers_" + DateTime.Now.Ticks.ToString(CultureInfo.InvariantCulture));
             try
@@ -779,7 +805,7 @@ namespace ForzaStudio
         // Returns the number of tables dropped.
         public int DropRedundantTables(string content, string gameRoot)
         {
-            if (this.Fm3)
+            if (this.Fm3 || this.Fm2 || this.AlreadyInstalled != null)
             {
                 return 0;
             }
@@ -1076,6 +1102,10 @@ namespace ForzaStudio
             {
                 throw new InvalidOperationException("Only a package file can be installed this way (not an extracted folder).");
             }
+            if (this.AlreadyInstalled != null)
+            {
+                throw new InvalidOperationException("The package is already installed (" + this.AlreadyInstalled + ").");
+            }
             if (this.mergeDirty && this.merge != null)
             {
                 this.WriteKey(this.mergeLayer, this.mergeKey, this.merge.ToBytes());
@@ -1098,6 +1128,7 @@ namespace ForzaStudio
             {
                 if (!layer.IsFolder && layer.Dirty)
                 {
+                    layer.Zip.NoLzx = this.Fm2;     // FM2 reads deflate only (docs: zip compression per game)
                     layer.Zip.Save(layer.Path);
                     this.Log.AppendLine("saved " + layer.Name);
                 }

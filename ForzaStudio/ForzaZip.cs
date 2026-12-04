@@ -44,6 +44,8 @@ namespace ForzaStudio
         public List<Entry> Entries = new List<Entry>();
         public string FilePath { get; private set; }
         public bool IsFolder { get; private set; }
+        // FM2 (deflate only, an LZX zip of a pack hangs the game): Save keeps stored entries stored and Add gives deflate, never LZX.
+        public bool NoLzx { get; set; }
 
         public ForzaZip(string path)
         {
@@ -445,7 +447,11 @@ namespace ForzaStudio
             else
             {
                 Entry template = this.TemplateFor(name);
-                entry.Method = (template != null) ? template.Method : MethodLzx;
+                entry.Method = (template != null) ? template.Method : (this.NoLzx ? MethodDeflate : MethodLzx);
+                if (this.NoLzx && entry.Method == MethodLzx)
+                {
+                    entry.Method = MethodDeflate;
+                }
                 entry.LocalHeader = BuildLocalHeader(template, name, entry.Method);
                 entry.CentralRecord = BuildCentralRecord(template, name, entry.Method);
             }
@@ -642,7 +648,8 @@ namespace ForzaStudio
                 byte[] lzxNeeded = null;
                 // The game's StringTables archives are stored (M0) and stay so.
                 bool keepStored = Path.GetFileName(path).StartsWith("StringTables", StringComparison.OrdinalIgnoreCase)
-                    || Path.GetFileName(this.FilePath).StartsWith("StringTables", StringComparison.OrdinalIgnoreCase);
+                    || Path.GetFileName(this.FilePath).StartsWith("StringTables", StringComparison.OrdinalIgnoreCase)
+                    || this.NoLzx;
                 foreach (Entry entry in this.Entries)
                 {
                     if (entry.Method == MethodLzx && entry.LocalHeader != null)

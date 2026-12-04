@@ -63,7 +63,7 @@ namespace ForzaStudio
             contentBrowse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             contentBrowse.Click += delegate { this.BrowseContent(); };
 
-            this.game.Text = "The game folder is the package's own game (FM4: the port target, FM3: Tools > Settings > Folders).";
+            this.game.Text = "The game folder is the package's own game (FM4: the port target, FM3 and FM2: Tools > Settings > Folders).";
             this.game.SetBounds(128, 116, 820, 20);
 
             this.check.Text = "Check";
@@ -150,9 +150,9 @@ namespace ForzaStudio
                 return;
             }
             ForzaGame packageGame = GameInfo.FromTitleId(StfsReader.Open(path).TitleId);
-            if (packageGame != ForzaGame.Motorsport4 && packageGame != ForzaGame.Motorsport3)
+            if (packageGame != ForzaGame.Motorsport4 && packageGame != ForzaGame.Motorsport3 && packageGame != ForzaGame.Motorsport2)
             {
-                MessageBox.Show(this, "This package is not for Forza Motorsport 4 or 3.", this.Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "This package is not for Forza Motorsport 4, 3 or 2.", this.Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             string baseFolder = GameInfo.ConfiguredFolder(packageGame);
@@ -163,7 +163,7 @@ namespace ForzaStudio
             }
             this.game.Text = GameInfo.Name(packageGame) + " folder: " + baseFolder;
             // The folder of the packages already installed is the package's own game's: FM4's content folder would be the wrong "world" for an FM3 pack.
-            string title = (packageGame == ForzaGame.Motorsport3) ? "4D53084D" : "4D530910";
+            string title = (packageGame == ForzaGame.Motorsport3) ? "4D53084D" : (packageGame == ForzaGame.Motorsport2) ? DlcPackage.TitleIdFm2 : "4D530910";
             if (folder.Length == 0 || folder.IndexOf(title, StringComparison.OrdinalIgnoreCase) < 0)
             {
                 string xenia = AppSettings.Get(SettingsForm.XeniaKey, "");
@@ -201,7 +201,14 @@ namespace ForzaStudio
                 this.fixer.MoveStrings(this.world);
                 this.fixer.DropRedundantTables(folder, baseFolder);
                 text.Append(this.fixer.Log.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n"));
-                DbIntegrity.Result merged = DbIntegrity.CheckMerge(this.world.GameDb, this.world.MergeFiles, this.fixer.MergeBytes(), packageGame);
+                if (this.fixer.AlreadyInstalled != null)
+                {
+                    this.install.Enabled = false;
+                    this.status.Text = "Already installed: " + this.fixer.AlreadyInstalled;
+                    this.report.Text = text.ToString();
+                    return;
+                }
+                DbIntegrity.Result merged = DbIntegrity.CheckMerge(this.world.GameDb, this.world.MergeFiles, this.fixer.MergeBytes(), packageGame, packageGame == ForzaGame.Motorsport2);
                 text.AppendLine();
                 text.AppendLine(merged.Ok ? "The database of the changed package merges into the game and the installed packages: references and rules OK." : "THE DATABASE STILL HAS PROBLEMS:");
                 foreach (string error in merged.Errors)

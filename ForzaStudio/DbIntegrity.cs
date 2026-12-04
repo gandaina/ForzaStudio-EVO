@@ -72,6 +72,13 @@ namespace ForzaStudio
         // game); a key twice and a broken car stay errors.
         public static Result Compare(SqliteDatabase before, SqliteDatabase after, ForzaGame game, ICollection<string> tables, bool referencesBlock)
         {
+            return Compare(before, after, game, tables, referencesBlock, false);
+        }
+
+        // packIds true (Validate DLC for Installation, FM2): the keys a package already has are not checked against the largest of
+        // the game's DLC (an official FM2 pack's own ids are in that range); an FM2 car above 1024 (locked in the game) still is.
+        private static Result Compare(SqliteDatabase before, SqliteDatabase after, ForzaGame game, ICollection<string> tables, bool referencesBlock, bool packIds)
+        {
             Result result = new Result();
             Dictionary<string, List<string>> schema = DbIds.Schema(after);
             Dictionary<string, List<string>> old = DbIds.Schema(before);
@@ -113,7 +120,7 @@ namespace ForzaStudio
 
             foreach (TableChange change in changes)
             {
-                Keys(result, before, after, change, game, referencesBlock);
+                Keys(result, before, after, change, game, referencesBlock, packIds);
                 result.Summary.Add(Describe(change));
             }
             References(result, before, after, changes, referencesBlock, game);
@@ -125,6 +132,12 @@ namespace ForzaStudio
         // rows are added to the game database, after the merges of the packages installed before it.
         // Returns the rules checked on the result against the game plus those other packages.
         public static Result CheckMerge(byte[] gameDb, ICollection<string> otherMerges, byte[] merge, ForzaGame game)
+        {
+            return CheckMerge(gameDb, otherMerges, merge, game, false);
+        }
+
+        // packIds: see Compare (FM2 install of an existing package).
+        public static Result CheckMerge(byte[] gameDb, ICollection<string> otherMerges, byte[] merge, ForzaGame game, bool packIds)
         {
             Result result = new Result();
             using (SqliteDatabase before = SqliteDatabase.FromBytes(gameDb))
@@ -155,7 +168,7 @@ namespace ForzaStudio
                         result.Errors.Add("the package's database does not merge into the game's: " + ex.Message);
                         return result;
                     }
-                    Result check = Compare(before, after, game, null);
+                    Result check = Compare(before, after, game, null, true, packIds);
                     result.Errors.AddRange(check.Errors);
                     result.Warnings.AddRange(check.Warnings);
                     result.Summary.AddRange(check.Summary);
@@ -294,7 +307,7 @@ namespace ForzaStudio
         }
 
         // Keys: new keys above FM4's largest, and no key twice.
-        private static void Keys(Result result, SqliteDatabase before, SqliteDatabase after, TableChange change, ForzaGame game, bool block)
+        private static void Keys(Result result, SqliteDatabase before, SqliteDatabase after, TableChange change, ForzaGame game, bool block, bool packIds)
         {
             int index = KeyIndex(after, change);
             if (index < 0)
@@ -336,7 +349,14 @@ namespace ForzaStudio
                 if (had == 0)
                 {
                     change.NewKeys.Add(pair.Key);
-                    if (limit >= 0 && !IdFromOffer(change.Table, change.Key) && pair.Key <= limit && !Fm2FreeCarKey(game, change.Table, change.Key, pair.Key) && reported++ < 5)
+                    if (packIds && game == ForzaGame.Motorsport2)
+                    {
+                        if (string.Equals(change.Table, "Data_Car", StringComparison.OrdinalIgnoreCase) && string.Equals(change.Key, "Id", StringComparison.OrdinalIgnoreCase) && pair.Key > DbIds.Fm2LastCarId)
+                        {
+                            result.Errors.Add(string.Format(CultureInfo.InvariantCulture, "Data_Car.Id = {0} is above {1}: FM2 keeps the car locked", pair.Key, DbIds.Fm2LastCarId));
+                        }
+                    }
+                    else if (limit >= 0 &&!IdFromOffer(change.Table, change.Key) && pair.Key <= limit && !Fm2FreeCarKey(game, change.Table, change.Key, pair.Key) && reported++ < 5)
                     {
                         (block ? result.Errors : result.Warnings).Add(string.Format(CultureInfo.InvariantCulture,
                             "{0}.{1} = {2} is not above {6}'s largest ({3}, base game and every DLC): use {4} or more (the next free one is {5})",

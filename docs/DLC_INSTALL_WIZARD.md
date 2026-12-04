@@ -65,3 +65,25 @@ Contesto: il pacchetto offer 104 (Genesis HKS) non si caricava in gioco perché 
 7. Add To Package: aggiungere un'auto a un pacchetto esistente e verificare che le chiavi nuove evitino quelle già nel pacchetto (le sue righe sono nel confronto).
 8. Le chiavi spostate sono verificate solo sul DB: in gioco non è mai stato provato lo spostamento di motori, ruote e colori (vedi anche il punto 1 della sezione sopra).
 9. `docs/*/IdMax* controllato su tutti i pacchetti presenti nella cartella Xenia (2026-10-31): FM2 10 pacchetti (8 con database), FM3 25 (17), FM4 20 (16 con database, gli altri sono i 4 pacchetti base), FH1 21 (16). I pacchetti senza `.slt` portano solo script `_execute.sql` (UPDATE/DELETE su righe esistenti, `INSERT ... SELECT` su auto esistenti, un solo `INSERT INTO CarExceptions` di FM2 per l auto 628) o solo file di auto (FH1: 5 pacchetti di una sola auto): nessun ID nuovo, quindi i massimi non cambiano. FH2: nessun pacchetto sul disco (non esiste la cartella 4D530AA4). Il ColoradoDirt di FH1 ha uno zip danneggiato nel file stesso (traccia, non database). Si rigenera con `tools/IdMax` se arrivano altri pacchetti.
+
+## FM2 packages (ST-04 step 3, 2026-12-04)
+
+The window takes an FM2 package (title 4D5307EA) and compares it with the FM2 game folder (Tools > Settings > Folders) and with
+every package in Xenia's `4D5307EA` content folder. FM4 and FM3 work as before.
+
+| What | FM2 rule | Code |
+|---|---|---|
+| packages read | the package files, the folder packs one level down (`00000002\DLC9`, `DLCBeta`), and the packs without cars (Motegi DLC4, Road America DLC5: their database, offer and files count) | `DlcWorld.Load` |
+| already installed | a package whose merge database has the same bytes as an installed one (February and March Car Pack are one DLC7): nothing is changed, Install stays off | `DlcWorld.MergeOwners`, `DlcFixer.AlreadyInstalled` |
+| car Id | a car whose Id another pack has, or above 1024 (locked in FM2), gets the first free Id of 659-1000 (`DbIds.Fm2FreeWindow`, as the FM2 pack builder) | `DlcRelocate.MoveCars` |
+| other keys | moved only on a real clash; FM4's "not above the largest of every DLC" rule is not used (FM2's official packs reuse ids, its tables have no unique key) | `DlcRelocate.BelowGameLimit`, `DbIntegrity.CheckMerge(..., packIds)` |
+| offer | no offer table: the number is only in the file names. When another pack has it: the first above the installed ones (at least 8; DLCBeta's 70 does not count); `<offer>0000_merge.slt`, `<offer>0001_execute.sql`, `DLC<offer>_pri_<P>` (zip and its loose folder of sound banks), `DLC<offer>Overrides<k>_pri_<P>.zip` and `zipmount.xml` follow | `DlcFixer.RenameOfferFm2` |
+| licence masks | `Id=<car>`, `CarId=<car>`, `SELECT <car>, 0` (ArcadeCarList) and `IN (...)` follow the new car Ids, also in `db\patch\*_execute.sql` | `DlcFixer.FixCarIdsFm2` |
+| strings | as FM3: the pack's tables rebuilt on the game's and the installed packs' (whole tables), clashing keys moved, the `Overrides` zip renamed above the highest installed priority | `DlcFixer.MoveStringsFm3`, `IsStringLayer` |
+| zips | deflate only: a stored entry stays stored, a new one is deflate (an LZX zip hangs FM2); the `.fsb` banks stay loose beside the zip | `ForzaZip.NoLzx` |
+
+Offline checks (harnesses in `E:\DEV\fm4dev\DlcValidate`: `install23.exe` = the window's Check without the window, `zipm23.exe`
+= zip methods and loose files, `mutate23.exe` = a test copy whose database differs): September (DLC2), Eagle Talon (DLC8), pack2
+(DLC11) MERGE OK, saved outside Xenia, every zip deflate, banks loose; March = already installed (February). A changed copy of
+Eagle Talon against the installed one: car 659 -> 683, EAG_Talon_98_2 -> EAG_Talon_98_2_2, offer 8 -> 12 with every file,
+masks to 683, strings on top (pri 1005), MERGE OK. Not tried in game yet (UNTESTED E32).

@@ -404,7 +404,7 @@ namespace ForzaStudio
             this.strings = new Dictionary<string, Dictionary<string, StrRef>>(StringComparer.OrdinalIgnoreCase);
             foreach (FLayer layer in this.layers)
             {
-                if (layer.IsFolder || !layer.Name.StartsWith("StringTables", StringComparison.OrdinalIgnoreCase))
+                if (layer.IsFolder || !this.IsStringLayer(layer))
                 {
                     continue;
                 }
