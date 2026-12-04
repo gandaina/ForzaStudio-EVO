@@ -10,9 +10,31 @@ namespace ForzaStudio
     {
         private const int HeaderSize = 20;
 
+        // FM2's profile thumbnails (ForzaProfile\Thumbnails\Thumbnail_N.xdc, 2026-12-04, all 9 of the profile alike): 15 fixed bytes
+        // 00000007 00000004 62606830 010C00, compressed size (u32 BE at 15), size (u32 BE at 19), raw deflate from 23. Unpacked it is
+        // the car thumbnail file itself (256 x 128 DXT5, 32820 bytes, the same header as an official Thumbnail_<id>.xds).
+        private const int Fm2HeaderSize = 23;
+        private static readonly byte[] Fm2Magic = { 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x04, 0x62, 0x60, 0x68, 0x30, 0x01, 0x0C, 0x00 };
+
         public static bool IsXdc(byte[] data)
         {
-            return data.Length >= HeaderSize && data[0] == 'c' && data[1] == 'x' && data[2] == 'd' && data[3] == 's';
+            return (data.Length >= HeaderSize && data[0] == 'c' && data[1] == 'x' && data[2] == 'd' && data[3] == 's') || IsFm2(data);
+        }
+
+        public static bool IsFm2(byte[] data)
+        {
+            if (data.Length < Fm2HeaderSize)
+            {
+                return false;
+            }
+            for (int i = 0; i < Fm2Magic.Length; i++)
+            {
+                if (data[i] != Fm2Magic[i])
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         public static byte[] Unpack(byte[] data)
@@ -21,9 +43,11 @@ namespace ForzaStudio
             {
                 throw new InvalidDataException("Not an .xdc file (no cxds header).");
             }
-            int size = ReadInt(data, 8);
+            bool fm2 = IsFm2(data);
+            int start = fm2 ? Fm2HeaderSize : HeaderSize;
+            int size = fm2 ? ReadInt(data, 19) : ReadInt(data, 8);
             byte[] output = new byte[size];
-            using (DeflateStream stream = new DeflateStream(new MemoryStream(data, HeaderSize, data.Length - HeaderSize), CompressionMode.Decompress))
+            using (DeflateStream stream = new DeflateStream(new MemoryStream(data, start, data.Length - start), CompressionMode.Decompress))
             {
                 int total = 0;
                 int read;
@@ -50,6 +74,15 @@ namespace ForzaStudio
                     stream.Write(xds, 0, xds.Length);
                 }
                 compressed = output.ToArray();
+            }
+            if (original != null && IsFm2(original))
+            {
+                byte[] fm2 = new byte[Fm2HeaderSize + compressed.Length];
+                Buffer.BlockCopy(Fm2Magic, 0, fm2, 0, Fm2Magic.Length);
+                WriteInt(fm2, 15, compressed.Length);
+                WriteInt(fm2, 19, xds.Length);
+                Buffer.BlockCopy(compressed, 0, fm2, Fm2HeaderSize, compressed.Length);
+                return fm2;
             }
             byte[] file = new byte[HeaderSize + compressed.Length];
             Buffer.BlockCopy(original, 0, file, 0, 8);

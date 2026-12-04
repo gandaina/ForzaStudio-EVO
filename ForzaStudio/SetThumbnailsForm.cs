@@ -68,24 +68,47 @@ namespace ForzaStudio
         // The game of the DLC or folder being edited: FM4 thumbnails are 768 x 288, FM3's 512 x 256 (same A8R8G8B8 xds, same .xdc), each in its own profile folder.
         private ForzaGame thumbGame = ForzaGame.Motorsport4;
 
+        // FM2 (ST-04 step 4, 2026-12-04): 256 x 128 DXT5, its own .xdc header (XdcFile.IsFm2), title 4D5307EA; its zips are deflate only.
         private int ThumbWidth
         {
-            get { return (this.thumbGame == ForzaGame.Motorsport3) ? 512 : 768; }
+            get { return (this.thumbGame == ForzaGame.Motorsport2) ? 256 : (this.thumbGame == ForzaGame.Motorsport3) ? 512 : 768; }
         }
 
         private int ThumbHeight
         {
-            get { return (this.thumbGame == ForzaGame.Motorsport3) ? 256 : 288; }
+            get { return (this.thumbGame == ForzaGame.Motorsport2) ? 128 : (this.thumbGame == ForzaGame.Motorsport3) ? 256 : 288; }
+        }
+
+        private string ThumbCodec
+        {
+            get { return (this.thumbGame == ForzaGame.Motorsport2) ? "Dxt5" : "A8R8G8B8"; }
         }
 
         private string ThumbTitle
         {
-            get { return (this.thumbGame == ForzaGame.Motorsport3) ? "4D53084D" : "4D530910"; }
+            get { return (this.thumbGame == ForzaGame.Motorsport2) ? DlcPackage.TitleIdFm2 : (this.thumbGame == ForzaGame.Motorsport3) ? "4D53084D" : "4D530910"; }
+        }
+
+        // A zip of the DLC or game: FM2 reads deflate only (an LZX zip hangs it).
+        private ForzaZip OpenZip(string path)
+        {
+            ForzaZip zip = new ForzaZip(path);
+            zip.NoLzx = this.thumbGame == ForzaGame.Motorsport2;
+            return zip;
+        }
+
+        private static ForzaGame GameOfPath(string path)
+        {
+            if (path.IndexOf(DlcPackage.TitleIdFm2, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return ForzaGame.Motorsport2;
+            }
+            return path.IndexOf("4D53084D", StringComparison.OrdinalIgnoreCase) >= 0 ? ForzaGame.Motorsport3 : ForzaGame.Motorsport4;
         }
 
         private void SetGame(ForzaGame game)
         {
-            if ((game != ForzaGame.Motorsport3 && game != ForzaGame.Motorsport4) || game == this.thumbGame)
+            if ((game != ForzaGame.Motorsport3 && game != ForzaGame.Motorsport4 && game != ForzaGame.Motorsport2) || game == this.thumbGame)
             {
                 return;
             }
@@ -304,7 +327,7 @@ namespace ForzaStudio
                 }
                 this.package = null;
                 this.dlcBox.Text = dialog.SelectedPath;
-                this.SetGame(dialog.SelectedPath.IndexOf("4D53084D", StringComparison.OrdinalIgnoreCase) >= 0 ? ForzaGame.Motorsport3 : ForzaGame.Motorsport4);
+                this.SetGame(GameOfPath(dialog.SelectedPath));
                 try
                 {
                     Cursor.Current = Cursors.WaitCursor;
@@ -413,7 +436,7 @@ namespace ForzaStudio
         {
             using (FolderBrowserDialog dialog = new FolderBrowserDialog())
             {
-                dialog.Description = "The FM4 or FM3 game folder (the one that contains Media): the test copies FM4_Extracted_DEV, FM3_Extracted_DEV.";
+                dialog.Description = "The FM4, FM3 or FM2 game folder (the one that contains Media): the test copies FM4_Extracted_DEV, FM3_Extracted_DEV, FM2_Extracted_DEV.";
                 if (dialog.ShowDialog(this) != DialogResult.OK)
                 {
                     return;
@@ -439,10 +462,11 @@ namespace ForzaStudio
             string db = Path.Combine(Path.Combine(Path.Combine(folder, "Media"), "db"), "gamedb.slt");
             if (!File.Exists(db))
             {
-                throw new FileNotFoundException("Media\\db\\gamedb.slt not found: choose the FM4 or FM3 game folder (the one that contains Media).");
+                throw new FileNotFoundException("Media\\db\\gamedb.slt not found: choose the FM4, FM3 or FM2 game folder (the one that contains Media).");
             }
             string clean = Path.GetFullPath(folder).TrimEnd('\\');
-            if (clean.EndsWith("\\FM4_Extracted", StringComparison.OrdinalIgnoreCase) || clean.EndsWith("\\FM3_Extracted", StringComparison.OrdinalIgnoreCase))
+            if (clean.EndsWith("\\FM4_Extracted", StringComparison.OrdinalIgnoreCase) || clean.EndsWith("\\FM3_Extracted", StringComparison.OrdinalIgnoreCase)
+                || clean.EndsWith("\\FM2_Extracted", StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException(Path.GetFileName(clean) + " is the clean game and is never written: use the test copy " + Path.GetFileName(clean) + "_DEV.");
             }
@@ -546,7 +570,7 @@ namespace ForzaStudio
                         ForzaZip zip;
                         if (!this.readZips.TryGetValue(car.File, out zip))
                         {
-                            zip = new ForzaZip(car.File);
+                            zip = this.OpenZip(car.File);
                             this.readZips[car.File] = zip;
                         }
                         data = zip.Read(zip.Find(car.Entry));
@@ -636,7 +660,7 @@ namespace ForzaStudio
             Cursor.Current = Cursors.WaitCursor;
             try
             {
-                foreach (XeniaThumbnails.Item item in XeniaThumbnails.Load(folder, this.ThumbWidth, this.ThumbHeight, "A8R8G8B8"))
+                foreach (XeniaThumbnails.Item item in XeniaThumbnails.Load(folder, this.ThumbWidth, this.ThumbHeight, this.ThumbCodec))
                 {
                     this.pickImages.Images.Add(XeniaThumbnails.Preview(item.Texture, PickWidth, PickHeight));
                     this.picks.Add(item);
@@ -737,7 +761,7 @@ namespace ForzaStudio
                             ForzaZip packZip;
                             if (!zips.TryGetValue(car.DbFile, out packZip))
                             {
-                                packZip = new ForzaZip(car.DbFile);
+                                packZip = this.OpenZip(car.DbFile);
                                 zips[car.DbFile] = packZip;
                             }
                             int media = car.DbEntry.IndexOf("Media/", StringComparison.OrdinalIgnoreCase);
@@ -778,7 +802,7 @@ namespace ForzaStudio
                         ForzaZip zip;
                         if (!zips.TryGetValue(car.File, out zip))
                         {
-                            zip = new ForzaZip(car.File);
+                            zip = this.OpenZip(car.File);
                             zips[car.File] = zip;
                         }
                         zip.Replace(zip.Find(car.Entry), car.Assigned.Xds);
@@ -801,7 +825,7 @@ namespace ForzaStudio
                     {
                         if (!zips.TryGetValue(slt, out dbZip))
                         {
-                            dbZip = new ForzaZip(slt);
+                            dbZip = this.OpenZip(slt);
                             zips[slt] = dbZip;
                         }
                         dbEntry = dbZip.Find(entryName);

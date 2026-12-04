@@ -708,7 +708,10 @@ folder and on a DLC pack, and the database is updated with it.
 ### Settings and thumbnails
 
 - **Tools > Settings...** sets the folders (the games, Xenia) and the options.
-- **Tools > Set Generated Thumbnail...** puts a car's Xenia thumbnail on the picture the game generated.
+- **Tools > Set Generated Thumbnail...** puts a car's Xenia thumbnail on the picture the game generated. It takes FM4
+  (768 x 288), FM3 (512 x 256) and FM2 (256 x 128 DXT5) packages and test game folders: the game is read from the package
+  or the folder, and the photos are taken from that game's Xenia profile (`ForzaProfile\Thumbnails\Thumbnail_N.xdc`; FM2's
+  have their own header, unpacked by `XdcFile`). FM2 zips are written deflate only.
 - **Tools > Database SQL...** runs one SELECT / INSERT / UPDATE / DELETE statement. A write is checked first
   (keys, references, cars) and refused when it would break the database; nothing else (DROP, ALTER...) is allowed.
 
