@@ -25,12 +25,14 @@ namespace ForzaStudio
 
         private readonly List<string> gameRoots = new List<string>();
         private readonly List<ForzaZip> packZips = new List<ForzaZip>();
+        private readonly string packFolder;        // FM2 packs keep their .fsb banks loose beside the layer zip
 
         // packFolder: the work folder of a DLC pack (its zips are searched first); gameRoots: FM4 folders (the Media folder inside).
         public EnginePreview(string packFolder, params string[] roots)
         {
             if (!string.IsNullOrEmpty(packFolder) && Directory.Exists(packFolder))
             {
+                this.packFolder = packFolder;
                 foreach (string file in Directory.GetFiles(packFolder, "*.zip", SearchOption.AllDirectories))
                 {
                     if (Path.GetFileName(file).StartsWith("StringTables", StringComparison.OrdinalIgnoreCase))
@@ -127,9 +129,18 @@ namespace ForzaStudio
                     return file;
                 }
             }
+            if (this.packFolder != null)
+            {
+                string[] loose = Directory.GetFiles(this.packFolder, bankName, SearchOption.AllDirectories);
+                if (loose.Length > 0)
+                {
+                    Array.Sort(loose, StringComparer.OrdinalIgnoreCase);     // LOD1 before LOD2
+                    return loose[0];
+                }
+            }
             foreach (string root in this.gameRoots)
             {
-                string banks = Path.Combine(Path.Combine(Path.Combine(Path.Combine(Path.Combine(root, "Media"), "audio"), "cars"), "Engines"), "soundbanks");
+                string banks =Path.Combine(Path.Combine(Path.Combine(Path.Combine(Path.Combine(root, "Media"), "audio"), "cars"), "Engines"), "soundbanks");
                 if (Directory.Exists(banks))
                 {
                     string[] found = Directory.GetFiles(banks, bankName, SearchOption.AllDirectories);
@@ -165,6 +176,11 @@ namespace ForzaStudio
         {
             List<string> problems = new List<string>();
             byte[] tuning = this.FindData(engineMedia + "_ET.xml", "enginetuning.zip", "enginetuning");
+            byte[] dsp = (tuning == null) ? this.FindDspTuning(engineMedia) : null;
+            if (dsp != null)
+            {
+                return this.DiagnoseFm2(engineMedia, dsp);
+            }
             if (tuning == null)
             {
                 problems.Add("engine tuning " + engineMedia + "_ET.xml is in neither the pack nor the game");
@@ -231,11 +247,117 @@ namespace ForzaStudio
             throw first ?? new InvalidOperationException(media + " has no engine sound.");
         }
 
+        // FM2 (ST-04 step 5, 2026-12-04): Data_Engine.MediaName names DSPTuning.zip\<name>_DSPTuning.xml; its <Exhaust> level 0
+        // names ONE harmonic tuning whose groups EngineA (intake), EngineB (engine ambience) and ExhaustL (exhaust) address one bank,
+        // Soundbanks\LOD1\<Soundbank name>.fsb (the name has no extension). See Fm2SoundPort.
+        public byte[] FindDspTuning(string engineMedia)
+        {
+            return this.FindData(engineMedia + "_DSPTuning.xml", "DSPTuning.zip", "DSPTuning");
+        }
+
+        private static string Fm2Group(string part)
+        {
+            return part == "EngineIntake" ? "EngineA" : part == "EngineAmbient" ? "EngineB" : "ExhaustL";
+        }
+
+        private static string BankFile(string name)
+        {
+            return name.EndsWith(".fsb", StringComparison.OrdinalIgnoreCase) ? name : name + ".fsb";
+        }
+
+        // The harmonic tuning of an FM2 DSPTuning (exhaust level 0), or null.
+        private static string Fm2Harmonic(byte[] dsp)
+        {
+            Match m = Regex.Match(Encoding.GetEncoding(28591).GetString(dsp), "<Exhaust\\s*>\\s*<Upgrade[^>]*\\bTuning=\"([^\"]+)\"", RegexOptions.Singleline);
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
+        private string PlayPartFm2(string media, byte[] dsp, string part, double position)
+        {
+            string ht = Fm2Harmonic(dsp);
+            if (ht == null || ht.StartsWith("NA.", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(media + " has no exhaust tuning in its DSPTuning.");
+            }
+            byte[] harmonic = this.FindData(ht, "harmonictuning.zip", "harmonictuning");
+            if (harmonic == null)
+            {
+                throw new FileNotFoundException("The harmonic tuning " + ht + " was not found.");
+            }
+            string text = Encoding.GetEncoding(28591).GetString(harmonic);
+            Match bank = Bank.Match(text);
+            if (!bank.Success)
+            {
+                throw new InvalidDataException(ht + " names no sound bank.");
+            }
+            string group = Fm2Group(part);
+            Match block = Regex.Match(text, "<" + group + "\\s*>(.*?)</" + group + "\\s*>", RegexOptions.Singleline);
+            if (!block.Success)
+            {
+                throw new InvalidOperationException(media + " has no " + part + " sound (" + group + ").");
+            }
+            SortedDictionary<int, int> byRpm = new SortedDictionary<int, int>();
+            foreach (Match loop in Loop.Matches(block.Groups[1].Value))
+            {
+                byRpm[int.Parse(loop.Groups[3].Value, CultureInfo.InvariantCulture)] = int.Parse(loop.Groups[1].Value, CultureInfo.InvariantCulture);
+            }
+            if (byRpm.Count == 0)
+            {
+                throw new InvalidOperationException(ht + " has no " + group + " loops.");
+            }
+            List<KeyValuePair<int, int>> loops = new List<KeyValuePair<int, int>>(byRpm);
+            KeyValuePair<int, int> chosen = loops[(int) Math.Round(Math.Max(0, Math.Min(1, position)) * (loops.Count - 1))];
+            string bankName = BankFile(bank.Groups[1].Value);
+            string file = this.FindBank(bankName, true);
+            if (file == null)
+            {
+                throw new FileNotFoundException("The sound bank " + bankName + " was not found.");
+            }
+            string wav = Decode(file, chosen.Value + 1);
+            Stop();
+            player = new SoundPlayer(wav);
+            player.PlayLooping();
+            return bankName + " (" + group + "), loop at " + chosen.Key.ToString(CultureInfo.InvariantCulture) + " rpm";
+        }
+
+        // What is missing of an FM2 engine's sound (DSPTuning, its harmonic tuning, the bank), one text each.
+        private List<string> DiagnoseFm2(string engineMedia, byte[] dsp)
+        {
+            List<string> problems = new List<string>();
+            string ht = Fm2Harmonic(dsp);
+            if (ht == null)
+            {
+                problems.Add(engineMedia + "_DSPTuning.xml names no exhaust harmonic tuning");
+                return problems;
+            }
+            byte[] harmonic = this.FindData(ht, "harmonictuning.zip", "harmonictuning");
+            if (harmonic == null)
+            {
+                problems.Add("harmonic tuning " + ht + " (of " + engineMedia + ") is missing: the engine is silent");
+                return problems;
+            }
+            Match bank = Bank.Match(Encoding.GetEncoding(28591).GetString(harmonic));
+            if (!bank.Success)
+            {
+                problems.Add(ht + " names no sound bank");
+            }
+            else if (this.FindBank(BankFile(bank.Groups[1].Value), false) == null)
+            {
+                problems.Add("sound bank " + BankFile(bank.Groups[1].Value) + " (of " + ht + ") is missing: the engine is silent");
+            }
+            return problems;
+        }
+
         private string PlayPart(string media, string part, double position)
         {
             byte[] tuning = this.FindData(media + "_ET.xml", "enginetuning.zip", "enginetuning");
             if (tuning == null)
             {
+                byte[] dsp = this.FindDspTuning(media);
+                if (dsp != null)
+                {
+                    return this.PlayPartFm2(media, dsp, part, position);
+                }
                 throw new FileNotFoundException("The engine tuning " + media + "_ET.xml was not found in the game or the pack.");
             }
             Match upgrade = Regex.Match(Encoding.GetEncoding(28591).GetString(tuning), "<" + part + ">\\s*<Upgrade([^>]*)/?>", RegexOptions.Singleline);

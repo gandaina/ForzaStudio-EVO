@@ -702,8 +702,17 @@ It works on the open database: the game's, or a DLC pack's.
 
 ### Change Car Sound (Tools > Change Car Sound...)
 
-Gives a car the engine sound of another FM4 car. The list can be filtered by engine type. It works on the game
-folder and on a DLC pack, and the database is updated with it.
+Gives a car the engine sound of another car of the same game: FM4, FM3 or FM2. The list can be filtered by engine type.
+It works on the game folder and on a DLC pack, and the database is updated with it. The game is read from the folder or
+the package (**Game folder...**, **DLC package...**, **DLC folder...**) and shown in the title.
+
+- In the three games the sound is the stock engine's `Data_Engine.MediaName`: FM4 and FM3 read `<name>_ET.xml`,
+  FM2 reads `DSPTuning.zip\<name>_DSPTuning.xml`.
+- FM3 and FM2 list only the cars whose sound file is in the game or the pack.
+- **Current sound** / **New sound** play a loop in the three games (FM2: the bank its DSPTuning names; a pack's loose
+  `.fsb` banks are found too).
+- Convert to n cylinders, the engine position and **Check sounds** write FM4 sound model files: FM4 only.
+  **Sound details**: FM4 and FM3.
 
 ### Settings and thumbnails
 

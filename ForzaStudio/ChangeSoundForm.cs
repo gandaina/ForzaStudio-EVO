@@ -41,7 +41,17 @@ namespace ForzaStudio
 
         private GameDatabase db;
         private GameDatabase reference;            // the game's own gamedb.slt when the open database is a partial one (a DLC pack's)
-        private readonly string gameRoot;          // the FM4 folder of the ini (the reference database, the strings, the sounds)
+        private string gameRoot;                   // the game folder of the source's game (the reference database, the strings, the sounds)
+        private readonly string fm4Root;           // the FM4 folder of the ini (CarPort.Target)
+        // ST-04 step 5 (2026-12-04): FM3 and FM2 too. The sound is Data_Engine.MediaName in the three games: FM4 / FM3 <name>_ET.xml,
+        // FM2 DSPTuning.zip\<name>_DSPTuning.xml. FM2 / FM3: donors only with that file (game or pack), the reference database
+        // from Settings > Folders, no Convert / engine position / Check sounds (they write FM4 model files); Sound details FM4 / FM3.
+        private ForzaGame game = ForzaGame.Motorsport4;
+        private HashSet<string> withSound;         // FM2 / FM3: the MediaNames whose sound file exists (game + pack); null = no filter (FM4)
+        private Button checkButton;
+        private Button detailsButton;
+        private Label cylinderWord;
+        private Label engineWord;
         private bool standalone;                   // opens its own source (game folder, package, DLC folder) and saves it
         private readonly List<CarRow> cars = new List<CarRow>();
         private readonly TextBox sourceBox = new TextBox();
@@ -75,20 +85,154 @@ namespace ForzaStudio
         public ChangeSoundForm(GameDatabase db, string gameRoot, string openRoot, string packFolder)
         {
             this.db = db;
+            this.fm4Root = gameRoot;
             this.gameRoot = gameRoot;
             this.openRoot = openRoot;
             this.packRoot = packFolder;
-            this.reference = db.Reference ?? OpenGameDb(gameRoot, db);
+            // the game of the folder open in the editor (FM3 / FM2 folders too); a pack of the editor: its path's title id
+            ForzaGame found = (!string.IsNullOrEmpty(openRoot) && Directory.Exists(openRoot)) ? GameInfo.Detect(openRoot) : GameOfPath(packFolder);
+            this.SelectGame(found, null);
+            this.reference = db.Reference ?? OpenGameDb(this.gameRoot, db);
             this.LoadCars();
             this.Build();
+            this.ShowGame();
         }
 
         // Alone (Tools > Change Car Sound without anything open): the source is chosen here and saved here.
         public ChangeSoundForm(string gameRoot)
         {
             this.standalone = true;
+            this.fm4Root = gameRoot;
             this.gameRoot = gameRoot;
             this.Build();
+            this.ShowGame();
+        }
+
+        private static ForzaGame GameOfPath(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return ForzaGame.Motorsport4;
+            }
+            if (path.IndexOf(DlcPackage.TitleIdFm2, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return ForzaGame.Motorsport2;
+            }
+            return path.IndexOf("4D53084D", StringComparison.OrdinalIgnoreCase) >= 0 ? ForzaGame.Motorsport3 : ForzaGame.Motorsport4;
+        }
+
+        private bool OtherGame
+        {
+            get { return this.game == ForzaGame.Motorsport2 || this.game == ForzaGame.Motorsport3; }
+        }
+
+        // The source's game and its folder: FM4 the ini's port target (as before), FM3 / FM2 Settings > Folders (or the folder opened).
+        private void SelectGame(ForzaGame found, string openedFolder)
+        {
+            if (found != ForzaGame.Motorsport2 && found != ForzaGame.Motorsport3)
+            {
+                found = ForzaGame.Motorsport4;
+            }
+            this.game = found;
+            if (found == ForzaGame.Motorsport4)
+            {
+                this.gameRoot = this.fm4Root;
+            }
+            else
+            {
+                this.gameRoot = openedFolder ?? GameInfo.ConfiguredFolder(found) ?? "";
+            }
+        }
+
+        // Title and the FM4-only options for the game of the source.
+        private void ShowGame()
+        {
+            this.Text = this.OtherGame ? "Change car sound - " + GameInfo.Name(this.game) : "Change car sound";
+            bool fm4 = !this.OtherGame;
+            foreach (Control control in new Control[] { this.convert, this.convertTo, this.cylinderWord, this.engineWord, this.placement, this.checkButton })
+            {
+                if (control != null)
+                {
+                    control.Visible = fm4;
+                }
+            }
+            if (!fm4)
+            {
+                this.convert.Checked = false;
+                this.placement.SelectedIndex = 0;
+            }
+            if (this.detailsButton != null)
+            {
+                this.detailsButton.Visible = this.game != ForzaGame.Motorsport2;
+            }
+            this.withSound = this.OtherGame ? this.SoundNames() : null;
+            this.FillDonors();
+        }
+
+        // FM3: <name>_ET.xml, FM2: <name>_DSPTuning.xml, in the game's zip / loose folder and in the open pack.
+        private HashSet<string> SoundNames()
+        {
+            HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string suffix = (this.game == ForzaGame.Motorsport2) ? "_DSPTuning.xml" : "_ET.xml";
+            string kind = (this.game == ForzaGame.Motorsport2) ? "DSPTuning" : "EngineTuning";
+            List<string> zips = new List<string>();
+            List<string> folders = new List<string>();
+            foreach (string root in new string[] { this.openRoot, this.gameRoot })
+            {
+                if (string.IsNullOrEmpty(root))
+                {
+                    continue;
+                }
+                string engines = Path.Combine(Path.Combine(Path.Combine(Path.Combine(root, "Media"), "audio"), "cars"), "Engines");
+                zips.Add(Path.Combine(engines, kind + ".zip"));
+                folders.Add(Path.Combine(engines, kind));
+            }
+            if (!string.IsNullOrEmpty(this.packRoot) && Directory.Exists(this.packRoot))
+            {
+                zips.AddRange(Directory.GetFiles(this.packRoot, "*.zip", SearchOption.AllDirectories));
+                folders.Add(this.packRoot);
+            }
+            foreach (string zipPath in zips)
+            {
+                if (!File.Exists(zipPath))
+                {
+                    continue;
+                }
+                try
+                {
+                    foreach (ForzaZip.Entry entry in new ForzaZip(zipPath).Entries)
+                    {
+                        string leaf = Path.GetFileName(entry.Name.Replace('\\', '/'));
+                        if (leaf.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            names.Add(leaf.Substring(0, leaf.Length - suffix.Length));
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+            foreach (string folder in folders)
+            {
+                if (Directory.Exists(folder))
+                {
+                    foreach (string file in Directory.GetFiles(folder, "*" + suffix, SearchOption.AllDirectories))
+                    {
+                        string leaf = Path.GetFileName(file);
+                        names.Add(leaf.Substring(0, leaf.Length - suffix.Length));
+                    }
+                }
+            }
+            return names;
+        }
+
+        // A zip of the source: FM2 reads deflate only.
+        private ForzaZip OpenZip(string path)
+        {
+            ForzaZip zip = new ForzaZip(path);
+            zip.NoLzx = this.game == ForzaGame.Motorsport2;
+            return zip;
         }
 
         private static string WorkRoot
@@ -181,9 +325,11 @@ namespace ForzaStudio
             this.convertTo.Maximum = 16;
             this.convertTo.Value = 4;
             Label cylinderWord = new Label();
+            this.cylinderWord = cylinderWord;
             cylinderWord.Text = "cylinders";
             cylinderWord.SetBounds(152, 603, 70, 20);
             Label engineWord = new Label();
+            this.engineWord = engineWord;
             engineWord.Text = "Engine:";
             engineWord.SetBounds(228, 603, 52, 20);
             this.placement.SetBounds(282, 600, 160, 24);
@@ -203,11 +349,13 @@ namespace ForzaStudio
             this.change.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
             this.change.Click += delegate { this.Apply(); };
             Button check = new Button();
+            this.checkButton = check;
             check.Text = "Check sounds";
             check.SetBounds(672, 596, 112, 32);
             check.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
             check.Click += delegate { this.CheckSounds(); };
             Button details = new Button();
+            this.detailsButton = details;
             details.Text = "Sound details";
             details.SetBounds(552, 596, 112, 32);
             details.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
@@ -239,7 +387,7 @@ namespace ForzaStudio
                 this.sourceBox.SetBounds(54, 10, 470, 24);
                 this.sourceBox.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
                 Button game = new Button();
-                game.Text = "FM4 game folder...";
+                game.Text = "Game folder...";
                 game.SetBounds(534, 8, 150, 28);
                 game.Anchor = AnchorStyles.Top | AnchorStyles.Right;
                 game.Click += delegate { this.OpenGameFolder(); };
@@ -300,7 +448,7 @@ namespace ForzaStudio
         {
             using (FolderBrowserDialog dialog = new FolderBrowserDialog())
             {
-                dialog.Description = "The FM4 game folder (the one that contains Media): the Xenia test copy FM4_Extracted_DEV.";
+                dialog.Description = "The FM4, FM3 or FM2 game folder (the one that contains Media): the Xenia test copies FM4_Extracted_DEV, FM3_Extracted_DEV, FM2_Extracted_DEV.";
                 if (dialog.ShowDialog(this) != DialogResult.OK)
                 {
                     return;
@@ -311,11 +459,24 @@ namespace ForzaStudio
                     string file = Path.Combine(Path.Combine(Path.Combine(folder, "Media"), "db"), "gamedb.slt");
                     if (!File.Exists(file))
                     {
-                        throw new FileNotFoundException("Media\\db\\gamedb.slt not found: choose the FM4 game folder (the one that contains Media).");
+                        throw new FileNotFoundException("Media\\db\\gamedb.slt not found: choose the FM4, FM3 or FM2 game folder (the one that contains Media).");
                     }
-                    if (folder.EndsWith("\\FM4_Extracted", StringComparison.OrdinalIgnoreCase))
+                    foreach (string clean in new string[] { "FM4_Extracted", "FM3_Extracted", "FM2_Extracted" })
                     {
-                        throw new InvalidOperationException("FM4_Extracted is the clean game and is never written: use the test copy FM4_Extracted_DEV.");
+                        if (folder.EndsWith("\\" + clean, StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidOperationException(clean + " is the clean game and is never written: use the test copy " + clean + "_DEV.");
+                        }
+                    }
+                    ForzaGame found = GameInfo.Detect(folder);
+                    if (found != ForzaGame.Motorsport4 && found != ForzaGame.Motorsport3 && found != ForzaGame.Motorsport2)
+                    {
+                        throw new InvalidOperationException("Change Car Sound works on Forza Motorsport 4, 3 and 2 folders only.");
+                    }
+                    this.SelectGame(found, folder);
+                    if (found == ForzaGame.Motorsport4)
+                    {
+                        this.gameRoot = this.fm4Root;     // FM4 as before: the ini's folder stays the reference / sounds
                     }
                     this.package = null;
                     this.packRoot = null;
@@ -334,7 +495,7 @@ namespace ForzaStudio
             {
                 dialog.Title = "DLC package";
                 dialog.Filter = "Xbox 360 package (CON, LIVE, PIRS)|*.*";
-                string installed = InstalledDlc.ContentFolder(ForzaGame.Motorsport4);
+                string installed = InstalledDlc.ContentFolder(this.game);
                 if (installed != null)
                 {
                     dialog.InitialDirectory = installed;
@@ -346,6 +507,7 @@ namespace ForzaStudio
                 this.Open(delegate
                 {
                     StfsReader opened = StfsReader.Open(dialog.FileName);
+                    this.SelectGame(GameInfo.FromTitleId(opened.TitleId), null);
                     string work = Path.Combine(WorkRoot, Path.GetFileName(dialog.FileName));
                     if (Directory.Exists(work))
                     {
@@ -380,6 +542,7 @@ namespace ForzaStudio
                 }
                 this.Open(delegate
                 {
+                    this.SelectGame(GameOfPath(dialog.SelectedPath), null);
                     this.LoadPack(dialog.SelectedPath, dialog.SelectedPath);
                     this.package = null;
                 });
@@ -389,6 +552,8 @@ namespace ForzaStudio
         private void Open(MethodInvoker load)
         {
             string was = this.sourceBox.Text;
+            ForzaGame wasGame = this.game;
+            string wasRoot = this.gameRoot;
             try
             {
                 Cursor.Current = Cursors.WaitCursor;
@@ -400,6 +565,8 @@ namespace ForzaStudio
             {
                 MessageBox.Show(this, exception.Message, this.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 this.sourceBox.Text = was;
+                this.game = wasGame;
+                this.gameRoot = wasRoot;
             }
             finally
             {
@@ -470,7 +637,7 @@ namespace ForzaStudio
                 catch (Exception)
                 {
                 }
-                foreach (string path in Directory.GetFiles(this.packRoot, "StringTables*.zip", SearchOption.AllDirectories))
+                foreach (string path in Directory.GetFiles(this.packRoot, (this.game == ForzaGame.Motorsport2) ? "*Overrides*_pri_*.zip" : "StringTables*.zip", SearchOption.AllDirectories))   // FM2: DLC<offer>Overrides1_pri_<P>.zip
                 {
                     table = table ?? new StringTable();
                     ForzaZip strings = new ForzaZip(path);
@@ -508,6 +675,7 @@ namespace ForzaStudio
             this.FillTargets();
             this.FillDonors();
             this.UpdateInfo();
+            this.ShowGame();
         }
 
         private void Listen(CarRow car)
@@ -557,7 +725,7 @@ namespace ForzaStudio
             }
             else
             {
-                ForzaZip zip = new ForzaZip(this.dbFile);
+                ForzaZip zip = this.OpenZip(this.dbFile);
                 zip.Replace(zip.Find(this.dbEntry), bytes);
                 zip.Save(this.dbFile);
             }
@@ -611,7 +779,7 @@ namespace ForzaStudio
             {
                 Cursor.Current = Cursors.WaitCursor;
                 string root = !string.IsNullOrEmpty(this.gameRoot) ? this.gameRoot : this.openRoot;
-                SoundIndex index = SoundIndex.Get(ForzaGame.Motorsport4, root, this.packRoot, null);
+                SoundIndex index = SoundIndex.Get(this.game, root, this.packRoot, null);
                 StringBuilder builder = new StringBuilder();
                 builder.AppendLine(index.Summary());
                 builder.AppendLine();
@@ -1063,7 +1231,8 @@ namespace ForzaStudio
                 if ((target != null && car.Id == target.Id) || !Contains(car, text)
                     || (layoutName != null && !string.Equals(car.Layout, layoutName, StringComparison.OrdinalIgnoreCase))
                     || (count >= 0 && car.Cylinders != count)
-                    || (group > 0 && car.Group != group))
+                    || (group > 0 && car.Group != group)
+                    || (this.withSound != null && !this.withSound.Contains(car.Sound)))
                 {
                     continue;
                 }
