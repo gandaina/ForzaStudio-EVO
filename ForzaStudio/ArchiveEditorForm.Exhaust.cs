@@ -100,7 +100,7 @@ namespace ForzaStudio
             side.Controls.Add(SideHeading("Write", false));
             side.Controls.Add(this.btnExhApply);
             side.Controls.Add(SideNote("The exhaust emitters of the car (CCarEmitterData in the model header): the backfire flames (Media\\Effects\\Backfire.xml) start at these points. Yellow: the selected one, orange: the others, the arrow is the flame direction. Z is the model axis (positive to the rear). Add copies the selected point, Mirror copies it to the other side (X negated)."));
-            side.Controls.Add(SideNote("Flame direction: one for the whole car, in carattribs.xml (<General Version=\"3\"> OverrideBackireDirection, BackfireYaw, BackirePitch). Off: every flame goes to the rear. Yaw 90 turns it to the car's right, -90 to the left. Apply writes the points into the car file and the direction into carattribs.xml, pending until File > Save."));
+            side.Controls.Add(SideNote("Flame direction: one for the whole car, in carattribs.xml (<General Version=\"3\"> OverrideBackireDirection, BackfireYaw, BackirePitch). Off: every flame goes to the rear. Yaw 90 turns it to the car's right, -90 to the left; positive Pitch points it up. Apply writes the points into the car file and the direction into carattribs.xml, pending until File > Save."));
             this.EnableExhaustEdit();
         }
 

@@ -87,7 +87,7 @@ namespace ForzaStudio
         }
 
         // The flame direction in model axes (Z to the rear, X to the car's right, Y up) for the view's arrow.
-        // Yaw turns +Z towards +X (checked in game). Pitch is drawn as up for positive values (in-game check pending).
+        // Yaw turns +Z towards +X (checked in game). Positive pitch = up (checked in game: DEV Supra pitch +45 deg, 2026-12-08).
         public static float[] Direction(bool on, float pitch, float yaw)
         {
             if (!on)
