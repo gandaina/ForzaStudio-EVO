@@ -460,6 +460,7 @@ namespace ForzaStudio
                 }
             }
             int outside = 0;
+            List<Island> strips = new List<Island>();
             foreach (Island island in kept)
             {
                 float cu = (island.U0 + island.U1) * Size / 2, cv = (island.V0 + island.V1) * Size / 2;
@@ -474,9 +475,17 @@ namespace ForzaStudio
                 }
                 if (holders.Count == 0)
                 {
+                    // A thin strip (box 4:1 or longer) outside every core waits for the views' final boxes, below.
+                    island.View = -1;
+                    int[] b = Grow(null, island);
+                    int w = b[1] - b[0] + 1, h = b[3] - b[2] + 1;
+                    if (Math.Max(w, h) >= 4 * Math.Min(w, h))
+                    {
+                        strips.Add(island);
+                        continue;
+                    }
                     // Outside every core: the nearest core within 64 pixels (the upper rear of TOY_CorollaDX_95 sits just
                     // above its thin back core), else left out.
-                    island.View = -1;
                     int nearest = 64;
                     for (int v = 0; v < Views.Length; v++)
                     {
@@ -485,7 +494,6 @@ namespace ForzaStudio
                         {
                             continue;
                         }
-                        int[] b = Grow(null, island);
                         int dx = Math.Max(0, Math.Max(r[0] - b[1], b[0] - r[1]));
                         int dy = Math.Max(0, Math.Max(r[2] - b[3], b[2] - r[3]));
                         int d = Math.Max(dx, dy);
@@ -504,6 +512,61 @@ namespace ForzaStudio
                 {
                     island.View = holders.Count == 1 ? holders[0] : BestOf(island, holders);
                 }
+            }
+            // Thin strips outside every core: the nearest core within 64 pixels as above, but left out when they would
+            // overhang that view's final box (core and the islands placed above) by more than 64 pixels along their length
+            // (across it is a strip lying along the box, BMW_M6_10's sills on the sides): a long strip touching a core at
+            // one end (TOY_CorollaDX_95's hood front strip, VOL_XC70_12's u 0.96 strip) had stretched the Right rectangle
+            // to twice the Left's height. Strips along a big island placed above still join it (DEL_DMC12_82's louvre
+            // frame on Top).
+            int[][] box = new int[Views.Length][];
+            foreach (Island island in kept)
+            {
+                if (island.View >= 0 && !strips.Contains(island))
+                {
+                    box[island.View] = Grow(box[island.View], island);
+                }
+            }
+            int vetoed = 0;
+            foreach (Island island in strips)
+            {
+                int[] b = Grow(null, island);
+                int nearest = 64;
+                for (int v = 0; v < Views.Length; v++)
+                {
+                    int[] r = core[v];
+                    if (r == null)
+                    {
+                        continue;
+                    }
+                    int dx = Math.Max(0, Math.Max(r[0] - b[1], b[0] - r[1]));
+                    int dy = Math.Max(0, Math.Max(r[2] - b[3], b[2] - r[3]));
+                    int d = Math.Max(dx, dy);
+                    if (d <= nearest)
+                    {
+                        nearest = d;
+                        island.View = v;
+                    }
+                }
+                // Not moved to another view when its nearest one is refused (AUD_Q7_09's wing ends would land on Top).
+                int[] f = island.View >= 0 ? box[island.View] : null;
+                if (f != null && (b[1] - b[0] >= b[3] - b[2] ? Math.Max(f[0] - b[0], b[1] - f[1]) : Math.Max(f[2] - b[2], b[3] - f[3])) > 64)
+                {
+                    if (Verbose)
+                    {
+                        result.Log.Add(string.Format(CultureInfo.InvariantCulture, "strip {0} ({1} tris, u {2:0.000}..{3:0.000} v {4:0.000}..{5:0.000}) would stretch {6}, left out", island.Section, island.Uvs.Count, island.U0, island.U1, island.V0, island.V1, Views[island.View]));
+                    }
+                    island.View = -1;
+                    vetoed++;
+                }
+                else if (island.View < 0)
+                {
+                    outside++;
+                }
+            }
+            if (vetoed > 0)
+            {
+                result.Log.Add(vetoed + " long strips that would stretch a view, left out");
             }
             if (outside > 0)
             {
