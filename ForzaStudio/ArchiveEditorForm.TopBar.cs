@@ -216,6 +216,8 @@ namespace ForzaStudio
             wide("Check and Validate DLC...", delegate { using (DlcValidatorForm form = new DlcValidatorForm()) { form.ShowDialog(this); } });
             wide("Validate DLC for Installation...", delegate { using (DlcInstallForm form = new DlcInstallForm()) { form.ShowDialog(this); } });
             wide("Set Generated Thumbnail...", delegate { using (SetThumbnailsForm form = new SetThumbnailsForm()) { form.ShowDialog(this); } });
+            heading("Savegame");
+            wide("Savegame Editor...", delegate { using (SaveGameForm form = new SaveGameForm()) { form.ShowDialog(this); } });
             heading("Settings");
             wide("Settings...", delegate { this.ShowSettings(); });
 

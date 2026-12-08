@@ -185,6 +185,7 @@ namespace ForzaStudio
         private readonly ToolTip showInFm2Tip = new ToolTip();
         private readonly ComboBox sounds;        // Engine sound, one list as the FM4 window: "the source's" or an FM2 car
         private readonly CheckBox arcade;        // shown ticked, not changeable: FM2 added cars are ALWAYS in Arcade (user rule)
+        private readonly CheckBox garage;        // after Install: the car goes into the career garage of the Xenia profile (SaveGame)
         private readonly TextBox targetBox;
         private readonly Button load;
         private readonly TextBox search;
@@ -434,6 +435,15 @@ namespace ForzaStudio
             this.install.Size = new Size(120, 28);
             this.install.Location = new Point(114, 94);
             this.install.Click += delegate { this.Install(); };
+            // user 2026-12-08: a car installed in FM2 (not as DLC) is already unlocked = put in the career garage
+            this.garage = new CheckBox();
+            this.garage.Text = "Also add it to my career garage (Xenia profile)";
+            this.garage.Checked = AppSettings.Get("CarPort.Fm2Garage", "1") != "0";
+            this.garage.Location = new Point(246, 99);
+            this.garage.AutoSize = true;
+            this.garage.CheckedChanged += delegate { AppSettings.Set("CarPort.Fm2Garage", this.garage.Checked ? "1" : "0"); };
+            new ToolTip().SetToolTip(this.garage, "After Install the car is put in the FM2 career garage of the Xenia profile (Tools > Savegame Editor), so it is owned at once. The savegame is backed up first.");
+            options.Controls.Add(this.garage);
             options.Controls.Add(templateLabel);
             options.Controls.Add(this.templates);
             options.Controls.Add(this.arcade);
@@ -2290,8 +2300,40 @@ namespace ForzaStudio
                     this.Filter();
                     this.ShowTrial();
                     this.status.Text = car.Name + " installed in FM2 as car " + chain.CarId + (chain.SoundDone ? "." : ", but the engine sound step failed (see the report).");
+                    if (this.garage.Checked)
+                    {
+                        string garageLine = AddToGarage(target, chain.CarId);
+                        this.report.Text = garageLine + Environment.NewLine + Environment.NewLine + this.report.Text;
+                        this.status.Text += "  " + garageLine;
+                    }
                 };
             });
+        }
+
+        // The installed car into the FM2 career garage of the Xenia profile (the Savegame Editor's one, else the first
+        // found next to CarPort.Xenia). Never fails the install: the line says what happened.
+        private static string AddToGarage(string target, long carId)
+        {
+            try
+            {
+                string profile = SaveGame.DefaultProfile();
+                if (profile == null)
+                {
+                    return "GARAGE: not added, no Xenia profile found (Tools > Savegame Editor > Folder...).";
+                }
+                SaveGame save = new SaveGame(profile, "FM2");
+                if (save.Cars().Exists(delegate(SaveGame.Car c) { return c.CarId == carId; }))
+                {
+                    return "GARAGE: car " + carId.ToString(CultureInfo.InvariantCulture) + " is already in the career garage of " + save.Xuid + ".";
+                }
+                string backup;
+                long slot = save.Add(Path.Combine(Path.Combine(Path.Combine(target, "Media"), "db"), "gamedb.slt"), carId, out backup);
+                return "GARAGE: car " + carId.ToString(CultureInfo.InvariantCulture) + " added to the career garage of " + save.Xuid + " (slot " + slot.ToString(CultureInfo.InvariantCulture) + "). Backup: " + backup;
+            }
+            catch (Exception e)
+            {
+                return "GARAGE: not added: " + e.Message;
+            }
         }
 
         private void Background(Func<MethodInvoker> work)
