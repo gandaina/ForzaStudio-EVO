@@ -237,6 +237,7 @@
     <Compile Include="ForzaStudio\XeniaThumbnails.cs" />
     <Compile Include="ForzaStudio\FolderBrowserDialog.cs" />
     <Compile Include="ForzaStudio\SaveGame.cs" />
+    <Compile Include="ForzaStudio\ScreenFit.cs" />
     <Compile Include="ForzaStudio\SaveGameForm.cs" />
     <Compile Include="ForzaStudio\SetThumbnailsForm.cs" />
     <Compile Include="ForzaStudio\CarModelFbx.cs" />

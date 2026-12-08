@@ -237,11 +237,11 @@ namespace ForzaStudio
             this.packOfferBox = new TextBox();
             this.packFirstCarBox = new TextBox();
             this.Text = (mode == PortMode.Dlc) ? "Create DLC Package" : "Import Car From Another Forza";
-            this.MinimumSize = new Size(1100, 720);
+            this.MinimumSize = new Size(1100, 680);   // 680: a 720p screen without the taskbar (2026-12-08)
             // Most of the screen (user 2026-11-13: at 1360 x 900 the car list's columns, ~1090 px, and the pack's
             // scrolled sideways); never below the minimum, never above the screen's working area.
             Rectangle work = Screen.FromPoint(Cursor.Position).WorkingArea;
-            this.Size = new Size(Math.Max(1100, Math.Min(1900, work.Width - 40)), Math.Max(720, Math.Min(1080, work.Height - 40)));
+            this.Size = new Size(Math.Max(1100, Math.Min(1900, work.Width - 40)), Math.Max(680, Math.Min(1080, work.Height - 40)));
             this.StartPosition = FormStartPosition.CenterScreen;
             this.Font = ForzaTheme.Regular;
             try
@@ -546,6 +546,7 @@ namespace ForzaStudio
             carsArea.Controls.Add(this.cars);
             carsArea.Controls.Add(selectedCar);
             carsArea.Controls.Add(filter);
+            ScreenFit.ShareWithList(selectedCar, carsArea, selectedCar.Height);   // 720p: the car list keeps room
             Control carsHeader = SectionHeader("Cars");
             // The colours of the car list, at the right of the header (user 2026-11-08).
             carsHeader.Paint += delegate(object sender, PaintEventArgs e)
@@ -857,7 +858,7 @@ namespace ForzaStudio
             }
             this.Load += delegate
             {
-                body.SplitterDistance = Math.Max(200, body.Height - 230);
+                body.SplitterDistance = Math.Max(200, body.Height - ((body.Height < 600) ? 150 : 230));   // 720p screens: a lower report pane
                 if (mode == PortMode.Dlc)
                 {
                     // The pack panel wide enough for its three columns (Car, Donor, Review) without a side scroll bar,

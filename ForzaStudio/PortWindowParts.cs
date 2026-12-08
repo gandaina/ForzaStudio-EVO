@@ -15,9 +15,9 @@ namespace ForzaStudio
         // scrolled sideways, user 2026-11-13), never below the minimum, never above the screen's working area.
         public static void SizeToScreen(Form form)
         {
-            form.MinimumSize = new Size(1100, 720);
+            form.MinimumSize = new Size(1100, 680);   // 680: a 720p screen without the taskbar (2026-12-08)
             Rectangle work = Screen.FromPoint(Cursor.Position).WorkingArea;
-            form.Size = new Size(Math.Max(1100, Math.Min(1900, work.Width - 40)), Math.Max(720, Math.Min(1080, work.Height - 40)));
+            form.Size = new Size(Math.Max(1100, Math.Min(1900, work.Width - 40)), Math.Max(680, Math.Min(1080, work.Height - 40)));
             form.StartPosition = FormStartPosition.CenterScreen;
         }
 

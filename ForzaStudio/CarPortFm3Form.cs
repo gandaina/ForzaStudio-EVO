@@ -275,6 +275,7 @@ namespace ForzaStudio
             carsArea.Controls.Add(this.cars);
             carsArea.Controls.Add(selectedCar);
             carsArea.Controls.Add(filter);
+            ScreenFit.ShareWithList(selectedCar, carsArea, selectedCar.Height);   // 720p: the car list keeps room
             Control carsHeader = CarPortForm.SectionHeader("Cars");
             // The colours of the car list at the right of the header, as the FM4 window draws them (user 2026-11-22; the dim
             // rows named too, 2026-11-28). This list has no blue rows (FM4's "FM2 car"), so the legend has none.
@@ -318,7 +319,7 @@ namespace ForzaStudio
             body.Panel2.Controls.Add(CarPortForm.TabHost(bottomTabs));
             this.Load += delegate
             {
-                body.SplitterDistance = Math.Max(200, body.Height - 230);
+                body.SplitterDistance = Math.Max(200, body.Height - ((body.Height < 600) ? 150 : 230));   // 720p screens: a lower report pane
                 if (mode == PortMode.Dlc)
                 {
                     // The pack panel wide by default (user 2026-11-29): 45% of the room, at least 380.

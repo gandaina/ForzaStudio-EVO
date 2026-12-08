@@ -91,6 +91,10 @@ namespace ForzaStudio
             {
                 form.Icon = AppIcon;
             }
+            if (form != null)
+            {
+                ScreenFit.Hook(form);    // fits the screen (720p and up), scroll bars instead of hidden commands
+            }
             Style(root);
             DarkChrome(root);
             foreach (Control child in root.Controls)

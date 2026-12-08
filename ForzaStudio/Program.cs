@@ -11,6 +11,7 @@
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             ForzaTheme.UseAppIconForAllForms();
+            ScreenFit.Install();
             TempCleanup.RunInBackground();
             // The version that last ran, in [App] of ForzaStudio.ini (release 0.0.1).
             if (AppIni.GetApp("Version", "") != Application.ProductVersion)

@@ -472,6 +472,7 @@ namespace ForzaStudio
             carsArea.Controls.Add(this.cars);
             carsArea.Controls.Add(selectedCar);
             carsArea.Controls.Add(filter);
+            ScreenFit.ShareWithList(selectedCar, carsArea, selectedCar.Height);   // 720p: the car list keeps room
             Control carsHeader = CarPortForm.SectionHeader("Cars");
             // the colours of the car list at the right of the header, as the FM4 window draws them (user 2026-11-25; the dim
             // rows named too, 2026-11-28). FM2 has no close-up model, so "Traffic car" says no more.
@@ -634,7 +635,7 @@ namespace ForzaStudio
                 body.Panel1.Controls.Add(carsArea);
             }
             body.Panel2.Controls.Add(CarPortForm.TabHost(this.tabs));
-            this.Load += delegate { body.SplitterDistance = Math.Max(200, body.Height - 280); };
+            this.Load += delegate { body.SplitterDistance = Math.Max(200, body.Height - ((body.Height < 600) ? 150 : 280)); };   // 720p screens: a lower report pane
 
             this.Controls.Add(body);
             this.Controls.Add(folders);
