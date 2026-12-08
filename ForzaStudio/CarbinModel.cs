@@ -2281,15 +2281,36 @@ namespace ForzaStudio
         // part. Returns a report.
         public string ReplaceGeometry(string sectionName, ObjMesh mesh, Dictionary<string, string> materialMap, bool fitUv)
         {
+            return this.ReplaceGeometry(sectionName, mesh, materialMap, fitUv, null, false);
+        }
+
+        // The same on the LODs in 'only' (null = every LOD; user 2026-12-08, a lighter OBJ per LOD for console parity).
+        // The other LODs stay as they are, or go when dropOthers (a new part, copied from a template, exists only at the
+        // chosen LODs). Null when none of the part's LODs in this file is chosen.
+        public string ReplaceGeometry(string sectionName, ObjMesh mesh, Dictionary<string, string> materialMap, bool fitUv, ICollection<uint> only, bool dropOthers)
+        {
             Section section = this.Find(sectionName);
             if (section == null || section.SubSections.Count == 0)
             {
                 return null;
             }
             Dictionary<uint, ObjMesh> meshes = new Dictionary<uint, ObjMesh>();
+            bool any = false;
             foreach (SubSection sub in section.SubSections)
             {
-                meshes[sub.Lod] = mesh;
+                if (only == null || only.Contains(sub.Lod))
+                {
+                    meshes[sub.Lod] = mesh;
+                    any = true;
+                }
+                else if (!dropOthers)
+                {
+                    meshes[sub.Lod] = null;     // kept as it is
+                }
+            }
+            if (!any)
+            {
+                return null;
             }
             return this.RebuildLods(sectionName, meshes, materialMap, fitUv);
         }

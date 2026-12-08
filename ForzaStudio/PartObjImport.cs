@@ -27,6 +27,7 @@ namespace ForzaStudio
             public bool FitUv;
             public ObjMesh Mesh;
             public Dictionary<string, string> Map;   // OBJ material -> car material (null / empty = skipped)
+            public ICollection<uint> Lods;      // the LODs that take the OBJ (null = all); the others stay (a new part: only these)
         }
 
         public static bool Handles(byte[] data)
@@ -72,6 +73,11 @@ namespace ForzaStudio
             changed = false;
             foreach (uint lod in lods)
             {
+                if (request.Lods != null && !request.Lods.Contains(lod))
+                {
+                    meshes[lod] = null;     // not chosen: kept as it is
+                    continue;
+                }
                 ObjMesh mesh = current(lod);
                 if (request.ReplaceMaterial != null)
                 {
@@ -155,7 +161,7 @@ namespace ForzaStudio
             }
             else
             {
-                done = model.ReplaceGeometry(request.Target, request.Mesh, request.Map, request.FitUv);
+                done = model.ReplaceGeometry(request.Target, request.Mesh, request.Map, request.FitUv, request.Lods, request.NewPart);
             }
             if (done == null)
             {
@@ -304,7 +310,10 @@ namespace ForzaStudio
                 }
                 foreach (uint lod in lods)
                 {
-                    rebuild[lod] = mapped;
+                    if (request.Lods == null || request.Lods.Contains(lod))
+                    {
+                        rebuild[lod] = mapped;      // the others stay (a new part has only these)
+                    }
                 }
                 if (request.NewPart && model.Find(request.Target) != null)
                 {

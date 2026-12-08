@@ -450,6 +450,42 @@ namespace ForzaStudio
             fit.AutoSize = true;
             fit.Location = new System.Drawing.Point(0, y + 4);
             extra.Controls.Add(fit);
+            y += 30;
+
+            // The LODs that take the OBJ (user 2026-12-08, from BlackBirdOsaka: "whenever i import an OBJ, it applys to every
+            // LOD of the car"): one OBJ per LOD for console parity. All ticked = as before. An unticked LOD keeps its
+            // geometry; a new part exists only at the ticked LODs.
+            SortedDictionary<uint, CheckBox> lodBoxes = new SortedDictionary<uint, CheckBox>();
+            foreach (uint lod in this.ImportLods(section))
+            {
+                CheckBox box = new CheckBox();
+                box.Text = "LOD " + lod.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                box.Checked = true;
+                box.AutoSize = true;
+                lodBoxes[lod] = box;
+            }
+            if (lodBoxes.Count > 1)
+            {
+                Label lodLabel = new Label();
+                lodLabel.Text = "Into:";
+                lodLabel.AutoSize = true;
+                lodLabel.Location = new System.Drawing.Point(0, y + 4);
+                extra.Controls.Add(lodLabel);
+                int x = 40;
+                foreach (CheckBox box in lodBoxes.Values)
+                {
+                    box.Location = new System.Drawing.Point(x, y + 2);
+                    extra.Controls.Add(box);
+                    x += 70;
+                }
+                Label lodNote = new Label();
+                lodNote.Text = "(unticked LODs keep their geometry)";
+                lodNote.AutoSize = true;
+                lodNote.ForeColor = ForzaTheme.TextDim;
+                lodNote.Location = new System.Drawing.Point(x + 4, y + 4);
+                extra.Controls.Add(lodNote);
+                extra.Height += 30;
+            }
 
             if (!this.ShowOptions("Import OBJ" + (existingPart ? " Into " + section : ""), extra))
             {
@@ -473,6 +509,27 @@ namespace ForzaStudio
             {
                 string text = pair.Value.Text.Trim();
                 map[pair.Key] = (text.Length == 0 || text == "(skip)") ? null : text;
+            }
+            List<uint> lodsChosen = null;      // null = every LOD (all ticked, or one LOD only)
+            if (lodBoxes.Count > 1)
+            {
+                List<uint> ticked = new List<uint>();
+                foreach (KeyValuePair<uint, CheckBox> pair in lodBoxes)
+                {
+                    if (pair.Value.Checked)
+                    {
+                        ticked.Add(pair.Key);
+                    }
+                }
+                if (ticked.Count == 0)
+                {
+                    MessageBox.Show(this, "Tick at least one LOD.", "Import OBJ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                if (ticked.Count < lodBoxes.Count)
+                {
+                    lodsChosen = ticked;
+                }
             }
             bool replaceMaterial = materialScope && !newPart && replaceTarget.Checked;
             // One material (or the added materials) changes inside the part: the part's own LODs are
@@ -501,6 +558,7 @@ namespace ForzaStudio
                         request.FitUv = fit.Checked;
                         request.Mesh = mesh;
                         request.Map = map;
+                        request.Lods = lodsChosen;
                         byte[] built = PartObjImport.Run(entryData, request, gameNotes);
                         if (built != null)
                         {
@@ -533,11 +591,11 @@ namespace ForzaStudio
                     string done;
                     if (merge)
                     {
-                        done = this.MergeObjIntoPart(model, section, replaceMaterial ? material : null, mesh, map, fit.Checked);
+                        done = this.MergeObjIntoPart(model, section, replaceMaterial ? material : null, mesh, map, fit.Checked, lodsChosen);
                     }
                     else
                     {
-                        done = model.ReplaceGeometry(target, mesh, map, fit.Checked);
+                        done = model.ReplaceGeometry(target, mesh, map, fit.Checked, lodsChosen, newPart);
                     }
                     if (done == null)
                     {
@@ -567,11 +625,46 @@ namespace ForzaStudio
                 + ((gameNotes.Count > 0) ? " | " + ShortNotes(gameNotes) : ""));
         }
 
+        // The LODs an OBJ import can go into: the part's LODs in the model files an import may edit (every LOD the
+        // files have when no part is selected, i.e. a new part). Sorted; empty when unreadable.
+        private List<uint> ImportLods(string section)
+        {
+            List<uint> lods = new List<uint>();
+            try
+            {
+                foreach (ForzaZip.Entry entry in this.PartEditTargets(true))
+                {
+                    CarbinModel names = PartObjImport.Names(this.zip.Read(entry));
+                    foreach (CarbinModel.Section part in names.Sections)
+                    {
+                        if (section != null && part.Name != section)
+                        {
+                            continue;
+                        }
+                        foreach (CarbinModel.SubSection sub in part.SubSections)
+                        {
+                            if (!lods.Contains(sub.Lod))
+                            {
+                                lods.Add(sub.Lod);
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                lods.Clear();
+            }
+            lods.Sort();
+            return lods;
+        }
+
         // Puts an OBJ into an existing part of the model without touching its other materials: each LOD
         // is rebuilt from its own triangles, minus 'replace' (a material name, null = keep all) plus the
         // OBJ's triangles under the chosen car materials. When replacing, only the LODs that had that
         // material take the OBJ. Returns null when no LOD changes (this file lacks the material).
-        private string MergeObjIntoPart(CarbinModel model, string partName, string replace, ObjMesh obj, Dictionary<string, string> map, bool fitUv)
+        // only: the LODs that take the OBJ (null = all); the others stay as they are.
+        private string MergeObjIntoPart(CarbinModel model, string partName, string replace, ObjMesh obj, Dictionary<string, string> map, bool fitUv, ICollection<uint> only)
         {
             CarbinModel.Section part = model.Find(partName);
             if (part == null)
@@ -590,6 +683,11 @@ namespace ForzaStudio
             bool changed = false;
             foreach (uint lod in lods)
             {
+                if (only != null && !only.Contains(lod))
+                {
+                    meshes[lod] = null;              // not chosen: kept as it is
+                    continue;
+                }
                 ObjMesh current = ObjMesh.FromLod(part, lod);
                 bool had = false;
                 if (replace != null)
