@@ -439,7 +439,7 @@ namespace ForzaStudio
             this.garage = new CheckBox();
             this.garage.Text = "Also add it to my career garage (Xenia profile)";
             this.garage.Checked = AppSettings.Get("CarPort.Fm2Garage", "1") != "0";
-            this.garage.Location = new Point(246, 99);
+            this.garage.Location = new Point(350, 99);     // right of Uninstall... (240, 100 wide); 246 sat on it (user 2026-12-08, E40)
             this.garage.AutoSize = true;
             this.garage.CheckedChanged += delegate { AppSettings.Set("CarPort.Fm2Garage", this.garage.Checked ? "1" : "0"); };
             new ToolTip().SetToolTip(this.garage, "After Install the car is put in the FM2 career garage of the Xenia profile (Tools > Savegame Editor), so it is owned at once. The savegame is backed up first.");
@@ -460,6 +460,9 @@ namespace ForzaStudio
                 // the two lists as in the FM4 window; Trial Run stays, an FM2 pack car carries its trial's choices)
                 this.install.Visible = false;
                 this.uninstall.Visible = false;
+                // a DLC car is never put in the garage (user 2026-12-08: "su crea pacchetto non deve esserci add to garage,
+                // è una scappatoia per le auto installate nella path del gioco"): only cars installed in the game folder
+                this.garage.Visible = false;
             }
             Panel selectedCar = new Panel();
             selectedCar.Dock = DockStyle.Bottom;
@@ -2301,7 +2304,7 @@ namespace ForzaStudio
                     this.Filter();
                     this.ShowTrial();
                     this.status.Text = car.Name + " installed in FM2 as car " + chain.CarId + (chain.SoundDone ? "." : ", but the engine sound step failed (see the report).");
-                    if (this.garage.Checked)
+                    if (this.garage.Checked && this.mode != PortMode.Dlc)
                     {
                         string garageLine = AddToGarage(target, chain.CarId);
                         this.report.Text = garageLine + Environment.NewLine + Environment.NewLine + this.report.Text;
