@@ -30,6 +30,7 @@ namespace ForzaStudio
             public string AspirationName;
             public bool Own;           // the engine row is in the database that is edited (not in the reference one)
             public long Placement;     // Data_Car.EnginePlacementID: 1 front, 2 mid, 3 rear
+            public string Pack;        // a car of a DLC installed in Xenia (a donor only): the package's name; null = game / source
 
             public int Group
             {
@@ -54,6 +55,46 @@ namespace ForzaStudio
         private Label engineWord;
         private bool standalone;                   // opens its own source (game folder, package, DLC folder) and saves it
         private readonly List<CarRow> cars = new List<CarRow>();
+        // FM3 / FM2: the game's DLC installed in Xenia (2026-12-08, user: "sembra che i suoni del DLC non siano presenti"):
+        // their cars are donors (marked [DLC]), their sound files are listened to and counted. Read once per game.
+        private static readonly Dictionary<ForzaGame, List<KeyValuePair<InstalledDlc, Dictionary<string, Func<byte[]>>>>> InstalledCache =
+            new Dictionary<ForzaGame, List<KeyValuePair<InstalledDlc, Dictionary<string, Func<byte[]>>>>>();
+        private List<KeyValuePair<InstalledDlc, Dictionary<string, Func<byte[]>>>> installed = new List<KeyValuePair<InstalledDlc, Dictionary<string, Func<byte[]>>>>();
+
+        // The installed DLC of the source's game (FM3 / FM2; FM4's reference database already holds its expansions).
+        private void LoadInstalled()
+        {
+            this.installed = new List<KeyValuePair<InstalledDlc, Dictionary<string, Func<byte[]>>>>();
+            if (!this.OtherGame)
+            {
+                return;
+            }
+            List<KeyValuePair<InstalledDlc, Dictionary<string, Func<byte[]>>>> cached;
+            if (InstalledCache.TryGetValue(this.game, out cached))
+            {
+                this.installed = cached;
+                return;
+            }
+            string content = InstalledDlc.ContentFolder(this.game);
+            if (content != null)
+            {
+                try
+                {
+                    foreach (InstalledDlc dlc in InstalledDlc.Scan(this.game, content, null))
+                    {
+                        if (dlc.Source != null && dlc.Problem == null)
+                        {
+                            this.installed.Add(new KeyValuePair<InstalledDlc, Dictionary<string, Func<byte[]>>>(dlc, dlc.Source.GameFiles()));
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // the DLC folder unreadable: the game's cars only
+                }
+            }
+            InstalledCache[this.game] = this.installed;
+        }
         private readonly TextBox sourceBox = new TextBox();
         private readonly ComboBox part = new ComboBox();
         private readonly ComboBox revs = new ComboBox();
@@ -220,6 +261,17 @@ namespace ForzaStudio
                     foreach (string file in Directory.GetFiles(folder, "*" + suffix, SearchOption.AllDirectories))
                     {
                         string leaf = Path.GetFileName(file);
+                        names.Add(leaf.Substring(0, leaf.Length - suffix.Length));
+                    }
+                }
+            }
+            foreach (KeyValuePair<InstalledDlc, Dictionary<string, Func<byte[]>>> dlc in this.installed)
+            {
+                foreach (string path in dlc.Value.Keys)
+                {
+                    string leaf = path.Substring(path.LastIndexOf('/') + 1);
+                    if (leaf.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                    {
                         names.Add(leaf.Substring(0, leaf.Length - suffix.Length));
                     }
                 }
@@ -831,7 +883,12 @@ namespace ForzaStudio
 
         private EnginePreview Preview()
         {
-            return new EnginePreview(this.packRoot, this.openRoot, this.gameRoot);
+            EnginePreview preview = new EnginePreview(this.packRoot, this.openRoot, this.gameRoot);
+            foreach (KeyValuePair<InstalledDlc, Dictionary<string, Func<byte[]>>> dlc in this.installed)
+            {
+                preview.AddInstalled(dlc.Value);
+            }
+            return preview;
         }
 
         // The car whose model tuning stands in for a car's own: one with the same engine sound that has a model tuning, else the donor picked.
@@ -1077,7 +1134,43 @@ namespace ForzaStudio
             Dictionary<long, long> cylinderCounts = new Dictionary<long, long>();
             Dictionary<long, string> aspirations = new Dictionary<long, string>();
             Dictionary<long, bool> seen = new Dictionary<long, bool>();
-            foreach (GameDatabase source in new GameDatabase[] { this.db, this.reference })
+            // the open database, the game's, then (FM3 / FM2) each installed DLC's merge database: donors only, marked [DLC]
+            List<GameDatabase> sources = new List<GameDatabase>();
+            Dictionary<GameDatabase, string> packOf = new Dictionary<GameDatabase, string>();
+            sources.Add(this.db);
+            sources.Add(this.reference);
+            this.LoadInstalled();
+            if (this.installed.Count > 0)
+            {
+                StringTable dlcStrings = null;
+                try
+                {
+                    dlcStrings = StringTable.Load(this.gameRoot, "EN");
+                    List<InstalledDlc> list = this.installed.ConvertAll<InstalledDlc>(delegate(KeyValuePair<InstalledDlc, Dictionary<string, Func<byte[]>>> p) { return p.Key; });
+                    InstalledDlc.ApplyStrings(dlcStrings, list, "EN");
+                }
+                catch (Exception)
+                {
+                }
+                foreach (KeyValuePair<InstalledDlc, Dictionary<string, Func<byte[]>>> dlc in this.installed)
+                {
+                    if (dlc.Key.Merge == null)
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        GameDatabase merge = new GameDatabase(dlc.Key.Merge);
+                        merge.Strings = dlcStrings;
+                        sources.Add(merge);
+                        packOf[merge] = dlc.Key.Name;
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+            }
+            foreach (GameDatabase source in sources)
             {
                 if (source == null)
                 {
@@ -1105,7 +1198,7 @@ namespace ForzaStudio
                     }
                 }
             }
-            foreach (GameDatabase source in new GameDatabase[] { this.db, this.reference })
+            foreach (GameDatabase source in sources)
             {
                 if (source == null || !source.HasTable("Data_Car") || !source.HasTable("Data_Engine") || !source.HasTable("List_UpgradeEngine"))
                 {
@@ -1136,6 +1229,12 @@ namespace ForzaStudio
                     car.AspirationName = aspirations.ContainsKey(car.Aspiration) ? aspirations[car.Aspiration] : car.Aspiration.ToString(CultureInfo.InvariantCulture);
                     car.Own = (source == this.db);
                     car.Placement = Number(row[7]);
+                    string pack;
+                    if (packOf.TryGetValue(source, out pack))
+                    {
+                        car.Pack = pack;
+                        car.Name += " [DLC]";
+                    }
                     this.cars.Add(car);
                 }
             }
@@ -1344,6 +1443,10 @@ namespace ForzaStudio
             else if (donor != null)
             {
                 text += string.Format(CultureInfo.InvariantCulture, "\nIt will play the sound {0} of {1}. {2}", donor.Sound, donor.Name, string.Equals(donor.Sound, target.Sound, StringComparison.OrdinalIgnoreCase) ? "(it is the same sound already)" : "");
+                if (donor.Pack != null)
+                {
+                    text += "\nThis sound's files are in the installed DLC \"" + donor.Pack + "\": the car keeps the sound only while that pack is installed (without it the game plays the null car's sound).";
+                }
                 if (files && this.convert.Checked)
                 {
                     text += string.Format(CultureInfo.InvariantCulture, " Turned into a {0}-cylinder sound ({1}_ET.xml + <bank>_{0}cyl_HT.xml in the pack, same banks).", this.convertTo.Value, target.Media);

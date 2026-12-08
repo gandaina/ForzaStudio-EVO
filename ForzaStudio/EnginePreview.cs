@@ -26,6 +26,41 @@ namespace ForzaStudio
         private readonly List<string> gameRoots = new List<string>();
         private readonly List<ForzaZip> packZips = new List<ForzaZip>();
         private readonly string packFolder;        // FM2 packs keep their .fsb banks loose beside the layer zip
+        // The game's DLC installed in Xenia (DlcSource.GameFiles: path from the game root -> reader), searched after the
+        // game (2026-12-08, user: FM3's Change Car Sound lacked the DLC cars' sounds).
+        private readonly List<Dictionary<string, Func<byte[]>>> installed = new List<Dictionary<string, Func<byte[]>>>();
+
+        public void AddInstalled(Dictionary<string, Func<byte[]>> files)
+        {
+            if (files != null)
+            {
+                this.installed.Add(files);
+            }
+        }
+
+        // A file of an installed DLC by its name (the first package, LOD1 before LOD2), or null.
+        private byte[] FindInstalled(string fileName, out string key)
+        {
+            key = null;
+            foreach (Dictionary<string, Func<byte[]>> files in this.installed)
+            {
+                List<string> hits = new List<string>();
+                foreach (string path in files.Keys)
+                {
+                    if (path.EndsWith("/" + fileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        hits.Add(path);
+                    }
+                }
+                if (hits.Count > 0)
+                {
+                    hits.Sort(StringComparer.OrdinalIgnoreCase);
+                    key = hits[0];
+                    return files[hits[0]]();
+                }
+            }
+            return null;
+        }
 
         // packFolder: the work folder of a DLC pack (its zips are searched first); gameRoots: FM4 folders (the Media folder inside).
         public EnginePreview(string packFolder, params string[] roots)
@@ -91,7 +126,8 @@ namespace ForzaStudio
                     }
                 }
             }
-            return null;
+            string key;
+            return this.FindInstalled(fileName, out key);
         }
 
         private static byte[] ReadEntry(ForzaZip zip, string fileName)
@@ -149,6 +185,20 @@ namespace ForzaStudio
                         return found[0];
                     }
                 }
+            }
+            string installedKey;
+            byte[] installedBank = this.FindInstalled(bankName, out installedKey);
+            if (installedBank != null)
+            {
+                // an installed DLC's bank: written to the temp folder (vgmstream reads a file)
+                string folder = Path.Combine(Path.Combine(Path.GetTempPath(), "ForzaStudioEngine"), "banks");
+                Directory.CreateDirectory(folder);
+                string file = Path.Combine(folder, Math.Abs((installedKey + "|" + installedBank.Length).GetHashCode()).ToString("x8", CultureInfo.InvariantCulture) + "_" + bankName);
+                if (!File.Exists(file) || new FileInfo(file).Length != installedBank.Length)
+                {
+                    File.WriteAllBytes(file, installedBank);
+                }
+                return file;
             }
             return null;
         }
