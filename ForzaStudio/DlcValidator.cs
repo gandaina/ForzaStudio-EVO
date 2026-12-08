@@ -1585,6 +1585,14 @@ namespace ForzaStudio
             byte[] data = ReadTuning(cx, file, cx.BaseEngineTuning);
             if (data == null)
             {
+                // FM3 Pre-Order pack's AUD_R8Community_10 (car 1206): its _ET.xml is in no package and not in the game, and
+                // in game it plays the null car's sound (VW Bora V6), no crash (user 2026-12-08, E31): a defect of the
+                // official pack, a warning for this car only (user rule: "this case only").
+                if (cx.Source.Game == ForzaGame.Motorsport3 && string.Equals(media, "AUD_R8Community_10", StringComparison.OrdinalIgnoreCase))
+                {
+                    Absent(cx, cx.BaseEngineTuning == null ? Info : Warning, car, file, "engine tuning " + file + " is in neither the package nor the game: FM3 plays the null car's sound (VW Bora V6) for it (official Pre-Order pack, checked in game 2026-12-08).");
+                    return;
+                }
                 Absent(cx, cx.BaseEngineTuning == null ? Info : Error, car, file, "engine tuning " + file + " is in neither the package nor the game: the engine is silent.");
                 return;
             }
