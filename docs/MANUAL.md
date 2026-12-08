@@ -3,7 +3,7 @@
 ForzaStudio EVO is a modding tool for the Xbox 360 Forza games. It works directly on the game's
 files: you open a game folder or one of its `.zip` archives, change what you need, and save.
 
-> **Version 0.0.8 (beta).** Some features are experimental or not fully tested in game (see
+> **Version 0.0.9 (beta).** Some features are experimental or not fully tested in game (see
 > [Known limitations](#13-known-limitations)). Always work on a copy of your game folder.
 
 ## Contents
@@ -31,11 +31,13 @@ files: you open a game folder or one of its `.zip` archives, change what you nee
 
 | Game | What works |
 |---|---|
-| Forza Motorsport 4 | Everything: models, textures, XML, database, dash view, music. Target of car ports. |
-| Forza Horizon 2 | Models, textures, XML, database, music. Source for car ports. |
-| Forza Horizon (1) | Textures, XML, database, music. Source for car ports. |
-| Forza Motorsport 3 | Models (edited in place: parts, meshes, UVs, OBJ / FBX / glTF), textures, database, music. Source and target of car ports, DLC packages. |
-| Forza Motorsport 2 | Models (edited in place: parts, meshes, UVs, OBJ / FBX / glTF; one file, LODs 1 to 5), archives, textures, music. Source and target of car ports, DLC packages. |
+| Forza Motorsport 4 | Everything: models, textures, XML, database, dash view, music, career savegame. Target of car ports. |
+| Forza Horizon 2 | Models, textures, XML, database, music, career savegame. Source for car ports. |
+| Forza Horizon (1) | Textures, XML, database, music, career savegame. Source for car ports. |
+| Forza Motorsport 3 | Models (edited in place: parts, meshes, UVs, OBJ / FBX / glTF), textures, database, music, career savegame. Source and target of car ports, DLC packages; the DLC tools (check, install, thumbnails, car sound, mod packs). |
+| Forza Motorsport 2 | Models (edited in place: parts, meshes, UVs, OBJ / FBX / glTF; one file, LODs 1 to 5), archives, textures, music, career savegame. Source and target of car ports, DLC packages; the DLC tools (check, install, thumbnails, car sound, mod packs). |
+
+The career savegame is edited in Xenia's profile folders (see [Savegame Editor](#savegame-editor-tools--savegame-editor)).
 
 The game is detected from its `default.xex`. You need the game **extracted** to a folder, the one
 that holds `default.xex` and `Media`.
@@ -45,6 +47,9 @@ that holds `default.xex` and `Media`.
 **Requirements**
 
 - Windows 10 or 11.
+- A screen of at least **1280 x 720**. Since 0.0.9 every window fits the screen it opens on: a window larger than
+  the screen opens inside it and scrolls, and a panel whose buttons do not fit scrolls too. Nothing is scaled
+  down, so text and buttons keep their size.
 - **.NET Framework 4.8**, already part of Windows 10 and 11.
 - **Microsoft XNA Framework Redistributable 3.1**, used by the 3D view. If its installer asks for
   .NET Framework 3.5, enable it in Control Panel > Programs > *Turn Windows features on or off*.
@@ -60,6 +65,8 @@ Put them exactly here (paths from the folder of `ForzaStudioEVO.exe`):
 | `xma2encode.exe` (Xbox 360 SDK, `bin\win32`) | `xma2encode\` | Add Song ([section 12](#12-music)) |
 | `TireAOffroad.zip`, `TireBOffroad.zip`, `TireCOffroad.zip` | `Service\OffroadTires\` | the *Offroad* tire choice of the car port |
 | `TireASmall.zip`, `TireBSmall.zip`, `TireCSmall.zip` (FM4's `TireA/B/CCIT_C1_11.zip` renamed) | `Service\SmallTires\` | the *Small* tire choice of the car port |
+| `TireAOffroadBig.zip`, `TireBOffroadBig.zip`, `TireCOffroadBig.zip` (FM4's H1 tires renamed) | `Service\OffroadBigTires\` | the *Offroad Big* tire choice of the car port (bigger than the normal tires) |
+| `DigitalGauge.zip` (FM4's Bertone Mantide: its `<car>_cockpit.carbin` and its `digitalgauge\` folder, in one zip) | `Service\DigitalGauge\` | the *Digital gauge (Bertone)* box of the port windows (FM2 and traffic cars) |
 
 Without one of them, the features in its row do not work.
 
@@ -100,7 +107,11 @@ The **top bar** holds:
   - **Database**: Database SQL.
   - **Texture**: New Texture from Image.
   - **Checks**: Check Model Format, Check and Validate DLC, Validate DLC for Installation, Set Generated Thumbnail.
+  - **Savegame**: Savegame Editor (FM2, FM3, FM4, FH1, FH2; see [section 14](#savegame-editor-tools--savegame-editor)).
   - **Settings**.
+
+  The Cars and Checks tools take the game from the folder or package you choose (FM4, FM3 or FM2) and show it in
+  their title; each lists only that game's cars and names.
 - **◀ Back**, **Undo** and **Redo**.
 - **?**: Commands and Help (F1), About.
 
@@ -197,8 +208,15 @@ that Xenia loads on top of the original. Delete the mod pack and the original ca
 
 **Managing mod packs**
 
-- **Tools ▾ > Mod packs (list, uninstall) of: FM4** lists the installed mod packs (car, offer, standalone, date) and
-  uninstalls the ones you pick (Xenia closed): the original car comes back.
+- **Tools ▾ > Mod packs (list, uninstall) of: FM4 / FM3 / FM2** lists the installed mod packs of that game (car,
+  offer, standalone, date) and uninstalls the ones you pick (Xenia closed): the original car comes back. FM3 and FM2
+  cars get mod packs the same way since 0.0.9 (checked in game on a disc 1 car of each).
+- **FM3 paint colours**: FM3's `Combo_Colors` table has no key, so a mod pack cannot replace a game colour (the
+  swatch would change but the paint would stay the game's). A colour you change is therefore **added as a new
+  colour** of the car (its first free `Sequence`), and the game's colour stays. The save report says so.
+- When **Save** has to write a mod pack instead of the car's own files, it tells you why, once per car: the car
+  comes from an installed package (never written), its database was opened (database rows only go into a mod pack),
+  or its zip is not in the game folder.
 - One mod pack per car. Saving the car again replaces its mod pack and keeps its offer number. Several mod
   packs work together: each has its own offer number, so their zips never share a name.
 - `ForzaStudio.ini`, section `[App]`: `ModPack.GameCars = 0` makes Open Car Model open and save a disc 1
@@ -406,6 +424,16 @@ values, not checked in game.
   writes them into the car file, pending until Save.
 - **Exhaust**: the points the backfire flames start from (`Media\Effects\Backfire.xml` draws them).
   Add, Mirror and **Apply to Model** as above.
+  - **Custom flame direction** (0.0.9): tick it and set **Yaw** and **Pitch** in degrees. An arrow in the view shows
+    the direction. Yaw 0 = to the rear, **Yaw +90 = to the car's right** (seen from behind), Pitch **positive = up**
+    (both checked in game). **Apply** writes the points into the model and the direction into the car's
+    `carattribs.xml` (`<General Version="3" OverrideBackireDirection="1" BackirePitch=".." BackfireYaw=".." />`, in
+    radians, with the game's own spelling); pending until Save.
+  - The game reads **one direction per car**: on a car with two or more pipes every flame turns the same way. The
+    rotation of each point in the model is ignored by the game (tested), so a direction per pipe is not possible.
+  - Unticking it on a car that had a direction (FM4's R15 TDI, B09, D-Type, Firebird 69 / 77, ARX-01b) writes
+    `OverrideBackireDirection="0"` and keeps the rest of the file; a car that never had the attributes is left
+    untouched.
 
 ### Editing parts (PART tab)
 
@@ -453,7 +481,13 @@ one of its materials to edit only that material.
 - **Export OBJ...** and **Import OBJ...** (one part):
   - import an OBJ to replace a part, or to add a new part based on a template;
   - choose which car material each OBJ material becomes;
-  - optionally fit the UVs into this car's material regions.
+  - optionally fit the UVs into this car's material regions;
+  - **Into: LOD 1 ... LOD 5** (0.0.9): the LODs that take the OBJ. The row lists the LODs the part has in the model
+    files the import may edit and shows when there are two or more. All ticked (the default) works as before; an
+    **unticked LOD keeps its geometry**. So a part can get a detailed OBJ for LOD 1-2 and a lighter one for LOD 3-5,
+    one import each, as the game's own cars are made. A **new part** exists only at the ticked LODs. With none ticked
+    the import stops. Works on FM4, Forza Horizon, FM3 and FM2 models. The OBJ work folder below does the same file
+    by file (`lod1\part.obj`, `lod2\part.obj`...).
 
 ### Whole model as an OBJ work folder
 
@@ -709,6 +743,12 @@ the package (**Game folder...**, **DLC package...**, **DLC folder...**) and show
 - In the three games the sound is the stock engine's `Data_Engine.MediaName`: FM4 and FM3 read `<name>_ET.xml`,
   FM2 reads `DSPTuning.zip\<name>_DSPTuning.xml`.
 - FM3 and FM2 list only the cars whose sound file is in the game or the pack.
+- **DLC cars as donors** (FM3 and FM2, 0.0.9): the cars of the DLC installed in Xenia for that game (Tools > Settings >
+  Folders, Xenia) are in the donor list too, marked **[DLC]**, with their names from the packs. They are read once
+  when the window opens a game (FM3: 19 official packs, about 200 sounds). **Listen** plays them and **Change** gives
+  their sound to your car. Their sound files stay in the DLC: the info line says so, and the car keeps that sound
+  only **while the pack is installed** (without it the game plays its "null car" sound). DLC cars are never in the
+  left list (their engines live in their package: open that package to change them).
 - **Current sound** / **New sound** play a loop in the three games (FM2: the bank its DSPTuning names; a pack's loose
   `.fsb` banks are found too).
 - Convert to n cylinders, the engine position and **Check sounds** write FM4 sound model files: FM4 only.
@@ -739,6 +779,13 @@ Select a dash file (`.fbf`, `.bgf` or `.bsg`) to see the car's digital dash:
 
 On the preview, the wheel zooms, a drag pans, a click selects an element and a double-click fits
 the dash to the view. **Outlines** shows the element borders.
+
+**Export Atlas...** writes the dash as a picture (TGA or PNG) on the **1280 x 720 page** that the cockpit's
+`digital_gauge` screen shows through its second UV set (u = 0.5 + x / 1280, v = 0.5 - y / 720, found on FM4's own
+cars), with every element's border drawn in cyan. Use it to UV-map a new dash screen in the UV mapper
+(`docs/DASH_MAPPING.md`). **FM3 dashes** (0.0.9) open too: an FM3 car zip shows a node *Dash
+(Media\DigitalGauges\Dash_<car>.zip)*; double-click it to open the dash, **◀ Back** returns to the car. Their
+pictures come from the game's `Media\UI\Textures.zip`.
 
 Select an element to edit it in the property list (on the right, grouped as Element, Transform,
 Appearance and Graph properties): numbers for positions and sizes, drop-down lists for choices
@@ -839,9 +886,32 @@ from there only (its **Settings...** button opens that tab).
    The Report shows what was used, e.g. `generic brake 13_caliper_4_LOD0 (4 piston from the car's stock brakes)`
    and `brake atlas: calipers coloured D20014 (port window)`.
 
+6. **Colours:** the paint colours of the new car. *the source's (N)* (the default) keeps the source car's; or pick
+   an FM4 car (same make first, nearest year): its colours are copied. Useful for cars whose source has few or
+   placeholder colours (the FH2 Fast & Furious cars).
+7. **Price**: a purchase price (`Data_Car.BaseCost`) to use instead of the source's. Empty = the source's.
+
 Everything the port needs from the source stays the source's (names, sound, values), and the donor only
 supplies what the source lacks. The window also lists the problems it found, with a choice for each, in the
-**Review** tab.
+**Review** tab. A double-click on a row of the Review or Materials tab opens the **Fix material** window: the part
+alone with its texture and shader, a preview of the fix, and a model picker.
+
+What the port also does by itself (0.0.9):
+
+- **Livery masks**: a car whose source has no valid livery masks (the Forza Horizon traffic cars, the FH2 Fast &
+  Furious Cuda, Road Runner, Ghibli, Charger) gets masks generated from its paint UVs: one view per side (Top, Left,
+  Right, Front, Back), 1024 x 1024 tga files and `Masks.xml`, laid out as FM4's own (compared with the masks of 313
+  FM4 cars). FM4 **crashes** on a car without masks, so this is needed. A car that has its own masks keeps them.
+- **Brake atlas on every LOD**: the strip of brake pieces is added to the main model's textures too, and every part
+  reading them is moved to match, so the livery sits in the same place near and far.
+- **Backfire**: the flame direction (`carattribs.xml`, see the EXHAUST tab in [section 5](#5-3d-models-carbin)) is the
+  source car's own, never the donor's (six FM4 donors force one). A source car without exhaust points (some Forza
+  Horizon cars, e.g. the Z4, Delta S4, 205 T16, FR-S) gets points **estimated from its exhaust parts** (the rear end
+  of each pipe; a wide centred part = two pipes). The Report says `N backfire point(s) estimated ... (EXHAUST tab to
+  adjust)`. Look at them in the EXHAUST tab: a car with many exhaust parts can get several points.
+- **Fast & Furious cars** (FH2): the database fields they leave at -1 (engine layout, cylinders, aspiration,
+  displacement, country, region, drive type) are filled from their stock engine, drivetrain and make.
+- Forza Horizon traffic cars: the placeholder LOD cubes are left out. `IsUnicorn` is always 0 in a ported car.
 
 ### Way 1: DLC package for Xenia (recommended)
 
@@ -877,7 +947,25 @@ The other buttons:
 - A car can also be taken out of a built package later: **DLC ▾ > Delete Car from DLC Package...** (section 3).
 - **Tools > Check and Validate DLC...** checks a built package (installed in Xenia, a package file or a folder)
   and lists the problems it finds without writing anything: structure, database, files of each car, engine
-  sounds and string tables.
+  sounds and string tables. FM4, FM3 and FM2 packages are listed; each game has its own rules (0.0.9):
+  - **FM4**: a package row whose key the game already has, with other values, is a **warning** ("the package
+    replaces the game's row"), because FM4 mounts a pack's rows over the game's and replaces the row (checked in
+    game). An identical row is only information. The integrity rules (keys, references, cars) are then checked on
+    the game's database with the package's rows in place.
+  - **FM2**: official packs repeat, row for row, the engines and upgrades they share with the game (FM2's tables
+    have no unique key): an identical row is information, another value a warning ("the game gets both rows").
+  - **FM3**: a row with a key the game has replaces the game's row (the official track packs replace grids and
+    pits): a warning, not an error. The FM3 Pre-Order **Audi R8 Community** has no engine tuning in any package or
+    in the game: in game it plays the null car's sound (VW Bora V6), so for this car it is a warning.
+  - FM2 / FM3: a key twice inside the package is an error; an engine or row that only another installed pack has is
+    information ("that package must stay installed"); unlock, track and strings-only packs are recognised as such;
+    a harmonic loop whose minimum rpm is above its maximum is a warning.
+- **Tools > Validate DLC for Installation...** makes a package fit the packs already installed in Xenia, then
+  installs it. **FM2 packages** too since 0.0.9: car ids go into FM2's free range **659-1000** (a car above 1024
+  stays locked in FM2), the offer number (only in FM2's file names) is changed in every file name when it is taken,
+  the licence masks follow the new car ids, the FM2 string zips (`Overrides`) are rebuilt on top, the zips are
+  written deflate only (FM2 hangs on LZX). A package whose database is identical to an installed one is **Already
+  installed** and Install stays off.
 
 A make or a country FM4 does not have (the Porsches, Bowler...) can be added with the pack: the **+** next to
 the make asks for the name and the logo, and for the country's flag when FM4 lacks the country too.
@@ -1026,6 +1114,13 @@ More in the FM2 window:
 - **Port again**: tick **Also show cars already in target**, pick a car you ported before and run the trial. It is
   ported over itself with the template, variants, materials and sound chosen the first time.
 - **Uninstall...** takes a ported car out of the FM2 folder, with the make, part makers and cylinders the port added.
+- **Also add it to my career garage (Xenia profile)** (0.0.9, ticked by default, remembered): after a successful
+  Install the car is put straight into the FM2 career garage of your Xenia profile, so you own it without buying
+  it. The first line of the report says `GARAGE: car N added ... (slot, backup)`, or that it was already there, or
+  why it was not added; it never stops the install. It uses the [Savegame Editor](#savegame-editor-tools--savegame-editor)'s
+  profile. It is not in **Create DLC package**: a DLC car is never put in the garage this way.
+- **Digital gauge (Bertone)**: an FM2 car or a traffic car can get the Bertone Mantide's digital screen and dash
+  behind the steering wheel (`Service\DigitalGauge`, not in the zip).
 
 **A DLC package for FM2** (**Tools ▾ > Create DLC package for: FM2**) uses the same window, with the pack on the right.
 
@@ -1069,13 +1164,13 @@ converted with `xma2encode` from the Xbox 360 SDK, which is Microsoft's and **no
 - **Model editing**: OBJ import onto a **wheel** zip, a whole model rebuilt from an OBJ work folder, edited
   parts and **Merge Into**. FBX export and import was checked with 3ds Max, Blender and in game; glTF with
   ZModeler 2 (glTF filter) and in game. Textures in an FBX were not checked in 3ds Max.
-- **Generic brakes** for cars with a placeholder caliper: disc and caliper colour checked in game in FM4 and
-  FM3. Updating an earlier FM3 port (Install In FM3 of the same car) is not yet checked in game.
 - **A new country** added with a new make in a DLC pack: tested on a trial, not in game. Uninstalling a car
   does not remove the country.
 - **Add song**: tested in game with stereo 44.1 kHz input; mono or 48 kHz input is not.
-- **The new layout of the FM3 and FM2 port windows** (0.0.8): checked on pictures of the windows and on one FM2 DLC
-  run, not yet used by hand for a whole port. The code behind the buttons is the same as before.
+- **The FM3 and FM2 port windows** (layout of 0.0.8): Import was used by hand for whole ports in 0.0.9 (FM3 update of
+  an earlier port, FM2 install into the garage); building a DLC pack by hand in these two windows is not yet done.
+- **Import OBJ into LOD 0 only** for a new part in a file that holds LOD 0 and LODs 1 to 5 together (wheels): the new
+  part keeps the template part's LODs 1 to 5.
 - **Ports into FM3**: the names of a ported car against the DLC packs installed in Xenia (0.0.8) were checked on the
   files, not in game.
 - **Ports into FM2**: a source car whose first sound level is empty ("NA", e.g. the Forza Horizon Audi R8 GT) takes
@@ -1083,9 +1178,13 @@ converted with `xma2encode` from the Xbox 360 SDK, which is Microsoft's and **no
 
 **Known problems**
 
-- A turbo car ported into FM2 can get a PI that is too low (seen on the BMW 1M Coupé, about 260 hp counted instead
-  of 340). The cause is being looked into.
 - Cars from Forza Motorsport 2 cannot use a car of a DLC pack as donor.
+- **Backfire**: one flame direction per car, not per pipe (the game's own rule).
+- **Change Car Sound** with a [DLC] donor: the car keeps the sound only while that DLC is installed.
+- **Savegame Editor**: Xenia profile folders only. A save copied from a real Xbox 360 is a signed package that would
+  have to be signed again: not done. A car bought in a save before a port was installed over it can crash: sell it
+  and buy it again (or remove it with the Savegame Editor and add it again).
+- **Small screens**: the windows scroll on a 720p screen; text and buttons are not scaled down.
 - Engine swaps whose sound is on FM4's second disc may crash the race with an I/O error: only the first
   disc's files are known.
 
@@ -1097,7 +1196,8 @@ converted with `xma2encode` from the Xbox 360 SDK, which is Microsoft's and **no
 - **Gauges, Driver and Exhaust tabs on FM2 / FM3 cars** (FM4 header data).
 - **Parts from a lod0, cockpit or brake file into a main model** (LOD 0 into LODs 1 to 5).
 - **Automatic LODs.**
-- **Profile saves** are signed and encrypted, so they cannot be edited in the main window.
+- **Profile saves** are signed and encrypted, so they cannot be edited in the main window: use the
+  [Savegame Editor](#savegame-editor-tools--savegame-editor) (credits and career garage) for Xenia profiles.
 
 ## 14. Other tools
 
@@ -1108,18 +1208,52 @@ All in the **Tools ▾** panel of the top bar.
 | **Import car from another Forza, into: FM4 / FM3 / FM2** | Port a car into that game's files. See [Porting cars](#11-porting-cars-from-forza-horizon-or-forza-motorsport-3-to-fm4). |
 | **Create DLC package for: FM4 / FM3 / FM2** | Port cars into a DLC package for that game. Same section. |
 | **Copy Dash From Another Car...** | Copy another car's digital dash into the open car zip (experimental). |
-| **Mod packs (list, uninstall) of: FM4** | The installed mod packs. See [section 3](#game-and-dlc-cars-mod-packs-fm4). |
+| **Mod packs (list, uninstall) of: FM4 / FM3 / FM2** | The installed mod packs of that game. See [section 3](#game-and-dlc-cars-mod-packs-fm4). |
 | **New Texture from Image...** | A standalone `.xds` from a picture. See [section 7](#7-adding-files-and-new-textures). |
 | **Check Model Format...** | Check an FM4 car model file against the format. |
 | **Duplicate Car...** | See [section 9](#duplicating-a-car-tools--duplicate-car). |
 | **Database SQL...** | One checked SQL statement on the open database. |
 | **Car Performance From Game...** | Type the PI and bars the garage shows for a car. |
-| **Change Car Sound...** | Give a car another FM4 car's engine sound. |
-| **Check and Validate DLC...** | Check a DLC package without changing it. |
-| **Validate DLC for Installation...** | Make a pack fit the packs already installed in Xenia (ids, names, thumbnails, offer, strings), then install it. Use it when a pack was built against other installed packs. |
-| **Set Generated Thumbnail...** | Replace a car's Xenia thumbnail. |
+| **Change Car Sound...** | Give a car another car's engine sound, in FM4, FM3 or FM2 (FM3 / FM2: DLC cars as donors). See [section 9](#change-car-sound-tools--change-car-sound). |
+| **Check and Validate DLC...** | Check an FM4, FM3 or FM2 DLC package without changing it. See [section 11](#way-1-dlc-package-for-xenia-recommended). |
+| **Validate DLC for Installation...** | Make an FM4 or FM2 pack fit the packs already installed in Xenia (ids, names, thumbnails, offer, strings), then install it. Use it when a pack was built against other installed packs. |
+| **Set Generated Thumbnail...** | Replace a car's Xenia thumbnail with a photo you took in the game (FM4, FM3, FM2). See [section 9](#settings-and-thumbnails). |
+| **Savegame Editor...** | Credits and career garage of FM2, FM3, FM4, FH1 and FH2 in a Xenia profile. See below. |
 | **Settings...** | Folders and options. |
 | **Pay Respects** (on the top bar, at the right) | The original Forza Studio 4.6 window, kept as a tribute. |
+
+### Savegame Editor (Tools > Savegame Editor...)
+
+Edits the **career savegame** of Forza Motorsport 2, 3, 4 and Forza Horizon 1, 2 as Xenia keeps it: plain files in
+`content\<profile>\<title id>\00000001\ForzaProfile\` (`ForzaProfile` = the profile, `PlayerDatabase` = the garage).
+Each game encrypts and signs them with its own keys mixed with the profile's id; the editor reads them, checks the
+signature, and writes them back the same way.
+
+**The window**
+
+- **Game**: FM2, FM3, FM4, FH1 or FH2. **Xenia profile**: the profile folders found next to the Xenia folder of
+  Tools > Settings > Folders (the folder name is 16 hex digits, e.g. `E0300000446B4F63`); **Folder...** picks one by
+  hand. Both are remembered.
+- **CREDITS**: the balance; type a new one (0 to 999,999,999) and press **Save Credits**.
+- **Cars of <game>** (left): the game's cars, from the `gamedb.slt` of the game folder set in Settings (the `_DEV`
+  copy). Type in the box to filter by id or name. Cars you already own are dimmed. **Add to Garage** (**Ins**, or a
+  double-click) adds the selected car as a new stock car: its stock parts, stats and colour, no tuning, no history.
+- **Career garage** (right): slot, id and name of each car. **Move Slot...** (**Ctrl+M**) moves the car to an empty
+  slot, or swaps it with the car in that slot; its thumbnail and livery files move with it and the profile's car in
+  use follows. **Remove** (**Del**) takes the car out with its bought parts: not the car in use, not the last car.
+- **Reload** (**F5**) reads the files again. **Open Backups** opens the backup folder.
+
+**Safety**
+
+- Close the game in Xenia first: the program asks when Xenia is open.
+- Every write asks first, copies the files it changes to `<profile>\Backup-Forza-Editor\<game>\<date-time>\`, writes
+  a temporary file, reads it back and only then replaces the save. If the game saved in the meantime, nothing is
+  written ("reload and try again").
+- A slot move changes several files together. If it stops half way, the next time the editor (or any tool that
+  shares its journal, `spostamento.pending`) opens the profile it puts every file back.
+
+**From the FM2 port window**: **Also add it to my career garage** puts a car you install into FM2 straight into the
+garage (see [Porting a car into Forza Motorsport 2](#porting-a-car-into-forza-motorsport-2)).
 
 ## 15. Files ForzaStudio EVO writes
 
@@ -1132,6 +1266,7 @@ ForzaStudio EVO writes only these files:
 | `%TEMP%\ForzaStudio\` | Work folders of the port, of opened DLC packages and of previews; cleaned up by the program, safe to delete |
 | The files you save | In the game folder you opened |
 | `Xenia\content\...` | DLC packages you build |
+| `Xenia\content\<profile>\<title id>\00000001\ForzaProfile\` | The career savegame, with the Savegame Editor or the FM2 port's garage box; backups in `<profile>\Backup-Forza-Editor\` |
 
 ## 16. Credits and license
 

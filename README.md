@@ -16,7 +16,9 @@ or a modded Xbox 360: see [docs/DLC_PACKAGES.md](docs/DLC_PACKAGES.md). Cars can
 into Forza Motorsport 3 and Forza Motorsport 2, with DLC packages for those games too; the three
 port windows look and work the same. Other tools: Duplicate
 Car with an engine and gearbox of its own, new car makes, change a car's engine sound, car
-performance from the garage's numbers, DLC package validation, and adding your own songs.
+performance from the garage's numbers, DLC package validation and installation (FM4, FM3, FM2),
+generated thumbnails, a **Savegame Editor** for the career save of FM2, FM3, FM4, FH1 and FH2
+in Xenia (credits, garage), and adding your own songs. Every window fits a 720p screen.
 
 Some features are experimental (digital dash structure edits, OBJ onto wheels, a new country):
 the list is in [Known limitations](docs/MANUAL.md#13-known-limitations).
