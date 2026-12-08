@@ -682,9 +682,13 @@ namespace ForzaStudio
                     }
                 }
             }
+            // FM4 mounts a pack's rows over the game's (R34, in game 2026-11-11): the checks below run on the game's
+            // database without the rows the package replaces
+            byte[] baseDb = cx.BaseDb;
             if (cx.Source.Game == ForzaGame.Motorsport4)
             {
-                DbIntegrity.Result check = DbIntegrity.CheckMerge(cx.BaseDb, new List<string>(), cx.Source.Merge(), ForzaGame.Motorsport4);
+                baseDb = WithoutReplacedRows(cx, own);
+                DbIntegrity.Result check = DbIntegrity.CheckMerge(baseDb, new List<string>(), cx.Source.Merge(), ForzaGame.Motorsport4);
                 // the per-row lists below replace the integrity check's counts of dangling ids
                 Lines(cx, Error, "database", check.Errors.FindAll(delegate(string s) { return s.IndexOf("that do not exist", StringComparison.Ordinal) < 0 && s.IndexOf("is not above FM4", StringComparison.Ordinal) < 0 && !s.StartsWith("the package's database does not merge", StringComparison.Ordinal); }));
                 Lines(cx, Warning, "database", check.Warnings.FindAll(delegate(string s) { return s.IndexOf("that do not exist", StringComparison.Ordinal) < 0 && s.IndexOf("is not above FM4", StringComparison.Ordinal) < 0 && !s.StartsWith("the package's database does not merge", StringComparison.Ordinal); }));
@@ -713,7 +717,7 @@ namespace ForzaStudio
             }
             try
             {
-                using (SqliteDatabase merged = SqliteDatabase.FromBytes(cx.BaseDb))
+                using (SqliteDatabase merged = SqliteDatabase.FromBytes(baseDb))
                 {
                     DbIntegrity.AddRows(merged, merge);
                     Keys(cx, merged, own);
@@ -724,7 +728,10 @@ namespace ForzaStudio
             {
                 // the same failure is reported by the integrity check above; find the rows that collide
                 cx.Add(Info, "database", "the package's rows do not merge into the game's database (" + e.Message + "): the colliding rows are listed under keys.");
-                KeysAgainstGame(cx, own, e.Message);
+                using (SqliteDatabase gameDb = SqliteDatabase.FromBytes(baseDb))
+                {
+                    KeysAgainstGame(cx, gameDb, own, e.Message);
+                }
             }
             if (cx.Source.Game == ForzaGame.Motorsport4)
             {
@@ -761,12 +768,13 @@ namespace ForzaStudio
         // (the package would replace or double a game row), and a key at or below FM4's largest.
         // When the merge fails: the package's rows whose key is already in the game's table, for the column the
         // failure names ("UNIQUE constraint failed: Table.Column") and for each table's key column.
-        private static void KeysAgainstGame(Context cx, Dictionary<string, List<string>> own, string failure)
+        // gameDb: the game's database the package is checked against (FM4: without the rows the package replaces).
+        private static void KeysAgainstGame(Context cx, SqliteDatabase gameDb, Dictionary<string, List<string>> own, string failure)
         {
             Match named = Regex.Match(failure, "failed: (\\w+)\\.(\\w+)");
             foreach (KeyValuePair<string, List<string>> table in own)
             {
-                if (table.Key.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase) || !DbIds.HasTable(cx.Base, table.Key))
+                if (table.Key.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase) || !DbIds.HasTable(gameDb, table.Key))
                 {
                     continue;
                 }
@@ -782,12 +790,12 @@ namespace ForzaStudio
                 try
                 {
                     // the columns both tables have, compared row against row: an identical row is a harmless repeat
-                    List<string> gameColumns = DbIds.Schema(cx.Base)[table.Key];
+                    List<string> gameColumns = DbIds.Schema(gameDb)[table.Key];
                     List<string> shared = table.Value.FindAll(delegate(string c) { return gameColumns.Exists(delegate(string g) { return string.Equals(g, c, StringComparison.OrdinalIgnoreCase); }); });
                     string select = string.Join(", ", shared.ConvertAll<string>(delegate(string c) { return SqliteDatabase.Quote(c); }).ToArray());
                     int at = shared.FindIndex(delegate(string c) { return string.Equals(c, key, StringComparison.OrdinalIgnoreCase); });
                     Dictionary<string, string> inGame = new Dictionary<string, string>();
-                    foreach (object[] row in cx.Base.Query("SELECT " + select + " FROM " + SqliteDatabase.Quote(table.Key)).Rows)
+                    foreach (object[] row in gameDb.Query("SELECT " + select + " FROM " + SqliteDatabase.Quote(table.Key)).Rows)
                     {
                         inGame[Str(row[at])] = DbIntegrity.RowText(row);
                     }
@@ -820,6 +828,80 @@ namespace ForzaStudio
                 }
             }
         }
+        // FM4 mounts a pack's rows over the game's: a row whose key the game has REPLACES the game's row (R34, checked in
+        // game 2026-11-11; SourceDatabaseMerge does the same). Returns the game's database without the rows the package
+        // replaces, keyed by each table's key column (DbIds.KeyColumn, as KeysAgainstGame, else the game's UNIQUE
+        // column). A replaced row with other
+        // values is a warning (the package changes a game row on purpose or by mistake), an identical one information.
+        private static byte[] WithoutReplacedRows(Context cx, Dictionary<string, List<string>> own)
+        {
+            using (SqliteDatabase db = SqliteDatabase.FromBytes(cx.BaseDb))
+            {
+                Dictionary<string, List<string>> game = DbIds.Schema(db);
+                foreach (KeyValuePair<string, List<string>> table in own)
+                {
+                    List<string> gameColumns;
+                    if (table.Key.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase) || !game.TryGetValue(table.Key, out gameColumns))
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        // the key column, else the column the game's table declares UNIQUE (ArcadeCarList.CarId)
+                        string key = DbIds.KeyColumn(cx.Merge, table.Key, table.Value) ?? UniqueColumn(db, table.Key);
+                        if (key == null)
+                        {
+                            continue;
+                        }
+                        List<string> shared = table.Value.FindAll(delegate(string c) { return gameColumns.Exists(delegate(string g) { return string.Equals(g, c, StringComparison.OrdinalIgnoreCase); }); });
+                        int at = shared.FindIndex(delegate(string c) { return string.Equals(c, key, StringComparison.OrdinalIgnoreCase); });
+                        if (at < 0)
+                        {
+                            continue;
+                        }
+                        string select = "SELECT " + string.Join(", ", shared.ConvertAll<string>(delegate(string c) { return SqliteDatabase.Quote(c); }).ToArray()) + " FROM " + SqliteDatabase.Quote(table.Key);
+                        Dictionary<string, string> inGame = new Dictionary<string, string>();
+                        foreach (object[] row in db.Query(select).Rows)
+                        {
+                            inGame[Str(row[at])] = DbIntegrity.RowText(row);
+                        }
+                        int identical = 0;
+                        int other = 0;
+                        foreach (object[] row in cx.Merge.Query(select).Rows)
+                        {
+                            string was;
+                            if (!inGame.TryGetValue(Str(row[at]), out was))
+                            {
+                                continue;
+                            }
+                            if (was == DbIntegrity.RowText(row))
+                            {
+                                identical++;
+                            }
+                            else if (other++ < 40)
+                            {
+                                cx.Add(Warning, "keys", table.Key + "." + key + " = " + Str(row[at]) + ": the package replaces the game's row (package: " + DbIntegrity.RowText(row) + "; game: " + was + ").");
+                            }
+                            db.Execute("DELETE FROM " + SqliteDatabase.Quote(table.Key) + " WHERE " + SqliteDatabase.Quote(key) + " = ?", row[at]);
+                        }
+                        if (other > 40)
+                        {
+                            cx.Add(Warning, "keys", table.Key + ": " + (other - 40).ToString(CultureInfo.InvariantCulture) + " more row(s) that replace the game's row.");
+                        }
+                        if (identical > 0)
+                        {
+                            cx.Add(Info, "keys", table.Key + ": " + identical.ToString(CultureInfo.InvariantCulture) + " row(s) repeat the game's row exactly (same " + key + ", same values): the game keeps one.");
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // a column the game's table lacks: reported under database
+                    }
+                }
+                return db.ToBytes();
+            }
+        }
+
         // A file the package lacks: found in another package of the same folder it is only information, else the
         // given level. The other packages are read once, by file name. What is missing and what another package
         // has is kept in the report for the fixer.
