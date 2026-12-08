@@ -220,7 +220,7 @@ Please send:
 - for a car port: the car, the donor, and port_log.txt (inside the
   converted car zip, or in the Report tab of the port window).
 
-Send reports to: https://github.com/FMdangaina/ForzaStudio-EVO/issues
+Send reports to: https://github.com/gandaina/ForzaStudio-EVO/issues
 (one issue per problem; attach screenshots and port_log.txt there).
 
 

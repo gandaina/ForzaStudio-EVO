@@ -1001,7 +1001,7 @@ Every file is backed up to `bak\` first. Use this only if you want the car in th
   2026-11-30, port it again. The port now fits FM2's wheels to the round tires of FM4 and FM3: the rim no longer shows past the
   tyre's seat, and the tyre covers the rim's edge on every LOD. A rim that goes more than 8 mm past FM2's
   tyre is left as it is (the report says so): look at it close up.
-- Report bugs at https://github.com/FMdangaina/ForzaStudio-EVO/issues, with the car, the donor and `port_log.txt`.
+- Report bugs at https://github.com/gandaina/ForzaStudio-EVO/issues, with the car, the donor and `port_log.txt`.
 
 ### Cockpit mirrors on FM2 cars and Forza Horizon traffic cars (by hand)
 
