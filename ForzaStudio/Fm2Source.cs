@@ -232,12 +232,17 @@ namespace ForzaStudio
                     }
                 }
 
+                // --- the car's own livery masks (user 2026-12-10: "assolutamente devi portare i mask dal source"; the donor's
+                // put the Lingenfelter's front bumper layer on its left side): FM2's Masks.xml as it is, its A8R8G8B8 .xds as
+                // the game's tga. Only when the FM2 car has none that read are the donor's taken.
+                bool ownMasks = OwnLiveryMasks(source, carFolder, log);
+
                 // --- the donor's files
                 foreach (ForzaZip.Entry entry in donorZip.Entries)
                 {
                     string name = entry.Name.ToLowerInvariant();
                     bool brake = name.Contains("_caliper") || name.Contains("_rotor");
-                    if (!(brake || name == "carattribs.xml" || name == "shadersettings.xml" || name.StartsWith("physics/") || name.StartsWith("liverymasks/") || name == "versiondata.xml"))
+                    if (!(brake || name == "carattribs.xml" || name == "shadersettings.xml" || name.StartsWith("physics/") || (name.StartsWith("liverymasks/") && !ownMasks) || name == "versiondata.xml"))
                     {
                         continue;
                     }
@@ -310,6 +315,70 @@ namespace ForzaStudio
         // The car's own wheel: FM2 StockWheelID -> List_Wheels.MediaName, rebuilt on the FM4 donor's wheel (its LOD 0 is
         // dropped, the port rebuilds it from LOD 1), a List_Wheels row (the id of the same wheel in the target, else the
         // next free one) and its WheelNormOffsets. A car without a findable wheel keeps the donor's.
+        // The FM2 car's LiveryMasks (Masks.xml + front / back / top / left / right / wing .xds, A8R8G8B8 Size x Size) written
+        // into the staged car folder as FM4 keeps them (Masks.xml + lowercase .tga). False, nothing written, when the car has
+        // no Masks.xml or a mask its Masks.xml calls valid is missing or does not read: the donor's are taken then.
+        private static bool OwnLiveryMasks(ForzaZip source, string carFolder, List<string> log)
+        {
+            ForzaZip.Entry xml = null;
+            foreach (ForzaZip.Entry entry in source.Entries)
+            {
+                if (string.Equals(entry.Name.Replace('\\', '/'), "LiveryMasks/Masks.xml", StringComparison.OrdinalIgnoreCase))
+                {
+                    xml = entry;
+                }
+            }
+            if (xml == null)
+            {
+                log.Add("  livery masks: the FM2 car has none, the donor's taken");
+                return false;
+            }
+            byte[] xmlBytes = source.Read(xml);
+            Dictionary<string, byte[]> tgas = new Dictionary<string, byte[]>();
+            try
+            {
+                System.Xml.XmlDocument doc = new System.Xml.XmlDocument();
+                doc.LoadXml(System.Text.Encoding.UTF8.GetString(xmlBytes).Trim('﻿', ' ', '\r', '\n', '\t', '\0'));
+                foreach (string view in LiveryMaskGenerator.Views)
+                {
+                    System.Xml.XmlElement element = doc.DocumentElement.SelectSingleNode(view) as System.Xml.XmlElement;
+                    if (element == null || !string.Equals(element.GetAttribute("valid"), "true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    ForzaZip.Entry file = null;
+                    foreach (ForzaZip.Entry entry in source.Entries)
+                    {
+                        if (string.Equals(entry.Name.Replace('\\', '/'), "LiveryMasks/" + view + ".xds", StringComparison.OrdinalIgnoreCase))
+                        {
+                            file = entry;
+                        }
+                    }
+                    XdsTexture texture = (file == null) ? null : new XdsTexture(source.Read(file));
+                    if (texture == null || texture.Codec != DxtFormat.A8R8G8B8 || texture.Width != LiveryMaskGenerator.Size || texture.Height != LiveryMaskGenerator.Size)
+                    {
+                        log.Add("  livery masks: the FM2 car's " + view + " is missing or not " + LiveryMaskGenerator.Size + " x " + LiveryMaskGenerator.Size + " A8R8G8B8, the donor's taken");
+                        return false;
+                    }
+                    tgas[view.ToLowerInvariant()] = LiveryMaskGenerator.GameTga(texture.ReadLevelBlocks(0));
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Add("  livery masks: the FM2 car's do not read (" + ex.Message + "), the donor's taken");
+                return false;
+            }
+            string folder = Path.Combine(carFolder, "LiveryMasks");
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, "Masks.xml"), xmlBytes);
+            foreach (KeyValuePair<string, byte[]> tga in tgas)
+            {
+                File.WriteAllBytes(Path.Combine(folder, tga.Key + ".tga"), tga.Value);
+            }
+            log.Add("  livery masks: the FM2 car's own (" + string.Join(", ", new List<string>(tgas.Keys).ToArray()) + ")");
+            return true;
+        }
+
         private static void StageWheel(string overlay, string fm2Root, string fm4Root, SqliteDatabase fm2Db, SqliteDatabase stageDb, string media, string work, string car, string donor, object stockWheel, List<string> log, string donorRoot)
         {
             SqliteDatabase.Result wheel = fm2Db.Query("SELECT MediaName, Mass FROM List_Wheels WHERE ID = ?", stockWheel);

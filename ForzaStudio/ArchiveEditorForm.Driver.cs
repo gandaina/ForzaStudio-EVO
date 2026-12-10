@@ -25,7 +25,9 @@ namespace ForzaStudio
     //    = where the body sits, the hand, shifter and hand brake offsets; seat and hands have a LOD0 twin), plus BodyLean
     //    and BodyScale.
     // The header points are drawn as crosses in the view while the DRIVER tab is open. The carattribs offsets are
-    // relative to something the game adds (seat / hands anchors), so they are only listed. Apply writes both files
+    // relative to the anchors the game adds them to: since 2026-12-10 (D5b) the seat, hand and shifter offsets are drawn
+    // as cyan crosses at anchor + offset with a line from the anchor (OffsetAnchor, by the names, not checked in game);
+    // the selected value is a large yellow star. Apply writes both files
     // into the archive, pending until File > Save. The header names are the game's; what each point does in game
     // follows from the names, not all checked by hand.
     public partial class ArchiveEditorForm
@@ -38,6 +40,7 @@ namespace ForzaStudio
             public string Attribute;        // carattribs: "Driver:ButtOffset" (x / y / z), "Hands" (DriverHandsOffset), or a scalar "Driver:BodyLean"
             public bool Scalar;
             public bool Direction;          // drawn as a line, not a cross
+            public int Anchor = -1;         // carattribs offset: the header vector it is added to (drawn there + offset), or -1 = not drawn
             public float[] Value = new float[3];
             public float[] Original = new float[3];
             public bool Changed
@@ -289,6 +292,7 @@ namespace ForzaStudio
                     string lod = vector.EndsWith("LOD0") ? ", LOD 0" : ((Array.IndexOf(DriverVectors, vector + "LOD0") >= 0) ? ", LOD 1..5" : "");
                     item.Name = vector + " (carattribs" + lod + ")";
                     item.Attribute = "Driver:" + vector;
+                    item.Anchor = OffsetAnchor(vector, this.drvCloseUp);
                     item.Value[0] = ParseFloat(x.Groups[1].Value);
                     item.Value[1] = ParseFloat(y.Groups[1].Value);
                     item.Value[2] = ParseFloat(z.Groups[1].Value);
@@ -310,6 +314,26 @@ namespace ForzaStudio
                     items.Add(item);
                 }
             }
+        }
+
+        // The header point a carattribs offset is drawn from (user 2026-12-10, D5b: "voglio editor che visualizzi punto"),
+        // by the names: the seat, hand and shifter offsets of the rig listed (the plain ones with the main model, the LOD0
+        // twins with the cockpit; the close-up hands from the grips' tube middle). Not checked in game: the cross is where
+        // the offset lands if the game adds it to that anchor. The hand brake and IK guide have no anchor: listed only.
+        private static int OffsetAnchor(string vector, bool closeUp)
+        {
+            string anchor = null;
+            switch (vector)
+            {
+                case "ButtOffset": anchor = closeUp ? null : "ButtAnchor"; break;
+                case "LeftHandOffset": anchor = closeUp ? null : "LeftHandAnchor"; break;
+                case "RightHandOffset": anchor = closeUp ? null : "RightHandAnchor"; break;
+                case "ButtOffsetLOD0": anchor = closeUp ? "ButtAnchorPositionLOD0" : null; break;
+                case "LeftHandOffsetLOD0": anchor = closeUp ? "LeftHandCenter" : null; break;
+                case "RightHandOffsetLOD0": anchor = closeUp ? "RightHandCenter" : null; break;
+                case "ShifterOffset": anchor = closeUp ? "ShifterAnchorPositionLOD0" : "ShifterAnchor"; break;
+            }
+            return (anchor == null) ? -1 : Array.IndexOf(CarbinModel.DriverControlNames, anchor);
         }
 
         private static float ParseFloat(string text)
@@ -358,7 +382,8 @@ namespace ForzaStudio
             string value = item.Scalar
                 ? item.Value[0].ToString("0.###", CultureInfo.InvariantCulture)
                 : string.Format(CultureInfo.InvariantCulture, "{0:0.###}, {1:0.###}, {2:0.###}", item.Value[0], item.Value[1], item.Value[2]);
-            return (item.Changed ? "* " : "") + item.Name + ": " + value;
+            bool drawn = item.Offset >= 0 || item.Anchor >= 0 || item.Scalar;
+            return (item.Changed ? "* " : "") + item.Name + ": " + value + (drawn ? "" : "  (not drawn)");
         }
 
         private void FillDriverControls()
@@ -523,13 +548,29 @@ namespace ForzaStudio
             DriverItem selected = this.SelectedDriver;
             Microsoft.Xna.Framework.Graphics.Color orange = new Microsoft.Xna.Framework.Graphics.Color(255, 150, 40, 255);
             Microsoft.Xna.Framework.Graphics.Color yellow = new Microsoft.Xna.Framework.Graphics.Color(255, 230, 40, 255);
+            Microsoft.Xna.Framework.Graphics.Color cyan = new Microsoft.Xna.Framework.Graphics.Color(60, 210, 255, 255);
             for (int pass = 0; pass < 2; pass++)
             {
                 for (int i = 0; i < this.drvItems.Count; i++)
                 {
                     DriverItem item = this.drvItems[i];
-                    if (item.Offset < 0 || (item == selected) != (pass == 1))
+                    if ((item == selected) != (pass == 1))
                     {
+                        continue;
+                    }
+                    if (item.Offset < 0)
+                    {
+                        // A carattribs offset: a cross at anchor + offset and a thin line from its anchor (D5b).
+                        DriverItem anchor = (item.Anchor < 0) ? null : this.drvItems.Find(delegate(DriverItem a) { return a.Vector == item.Anchor; });
+                        if (anchor != null)
+                        {
+                            Vector3 from = new Vector3(anchor.Value[0], anchor.Value[1], anchor.Value[2]);
+                            Vector3 to = from + new Vector3(item.Value[0], item.Value[1], item.Value[2]);
+                            Microsoft.Xna.Framework.Graphics.Color c = (pass == 1) ? yellow : cyan;
+                            lines.Add(new VertexPositionColor(from, c));
+                            lines.Add(new VertexPositionColor(to, c));
+                            AddCross(lines, to, c, pass == 1);
+                        }
                         continue;
                     }
                     Microsoft.Xna.Framework.Graphics.Color color = (pass == 1) ? yellow : orange;
@@ -550,16 +591,31 @@ namespace ForzaStudio
                         }
                         continue;
                     }
-                    Vector3 point = new Vector3(item.Value[0], item.Value[1], item.Value[2]);
-                    const float arm = 0.025f;
-                    foreach (Vector3 axis in new Vector3[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ })
-                    {
-                        lines.Add(new VertexPositionColor(point - (axis * arm), color));
-                        lines.Add(new VertexPositionColor(point + (axis * arm), color));
-                    }
+                    AddCross(lines, new Vector3(item.Value[0], item.Value[1], item.Value[2]), color, pass == 1);
                 }
             }
             return lines;
+        }
+
+        // A 3-axis cross; the selected point (drawn last, yellow) is three times larger and gets a diagonal star too, so
+        // it stands out among the others (D5b: "evidenziarli").
+        private static void AddCross(List<VertexPositionColor> lines, Vector3 point, Microsoft.Xna.Framework.Graphics.Color color, bool selected)
+        {
+            float arm = selected ? 0.075f : 0.025f;
+            foreach (Vector3 axis in new Vector3[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ })
+            {
+                lines.Add(new VertexPositionColor(point - (axis * arm), color));
+                lines.Add(new VertexPositionColor(point + (axis * arm), color));
+            }
+            if (selected)
+            {
+                float d = arm * 0.6f;
+                foreach (Vector3 axis in new Vector3[] { new Vector3(1, 1, 1), new Vector3(1, -1, 1), new Vector3(-1, 1, 1), new Vector3(1, 1, -1) })
+                {
+                    lines.Add(new VertexPositionColor(point - (axis * d), color));
+                    lines.Add(new VertexPositionColor(point + (axis * d), color));
+                }
+            }
         }
     }
 }

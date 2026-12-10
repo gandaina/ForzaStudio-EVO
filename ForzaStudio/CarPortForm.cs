@@ -2885,15 +2885,19 @@ namespace ForzaStudio
         {
             List<Car> cars = new List<Car>();
             Dictionary<string, bool> known = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-            Dictionary<string, bool> inDb = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, Car> inDb = new Dictionary<string, Car>(StringComparer.OrdinalIgnoreCase);
             foreach (Car car in inDatabase)
             {
-                inDb[car.MediaName] = true;
+                inDb[car.MediaName] = car;
             }
             foreach (Fm4CarList.Entry e in Fm4CarList.Cars)
             {
                 known[e.MediaName] = true;
-                cars.Add(new Car { Id = e.Id, MediaName = e.MediaName, Name = e.Name, Year = e.Year, Make = e.Make, Placement = e.Placement, Drive = e.Drive, Type = e.Type, Weight = e.Weight, Pi = e.Pi, Dlc = e.Dlc, InFm4Database = inDb.ContainsKey(e.MediaName) });
+                // Colours and calipers come from the target's database row (2026-12-10: the internal list has neither, so the
+                // colour list of the port window offered only the cars ported before, never FM4's own).
+                Car row;
+                inDb.TryGetValue(e.MediaName, out row);
+                cars.Add(new Car { Id = e.Id, MediaName = e.MediaName, Name = e.Name, Year = e.Year, Make = e.Make, Placement = e.Placement, Drive = e.Drive, Type = e.Type, Weight = e.Weight, Pi = e.Pi, Dlc = e.Dlc, InFm4Database = row != null, Colours = (row != null) ? row.Colours : -1, CaliperRgb = (row != null) ? row.CaliperRgb : null });
             }
             foreach (Car car in inDatabase)
             {

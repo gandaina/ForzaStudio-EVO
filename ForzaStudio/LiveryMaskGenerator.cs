@@ -105,6 +105,15 @@ namespace ForzaStudio
             }
         }
 
+        // A mask's pixels (BGRA rows from the top, Size x Size) as the game's own tga files are written: FM2's masks are
+        // A8R8G8B8 .xds of these same pixels (2026-12-10, the FM2 Lingenfelter's own masks ported to FM4).
+        public static byte[] GameTga(byte[] bgra)
+        {
+            TgaImage image = new TgaImage(EmptyTga());
+            image.SetPixels(bgra);
+            return image.ToBytes();
+        }
+
         // A 1024 x 1024 32 bit RLE TGA of zeros, bottom-left origin, no alpha bits declared: the header of the game's masks.
         private static byte[] EmptyTga()
         {

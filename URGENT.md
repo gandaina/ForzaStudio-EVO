@@ -1,11 +1,11 @@
 # URGENT
 
-What has to be tested or fixed **now**. One section is open: the driver points of 2026-11-17, right below. Everything
+What has to be tested or fixed **now**. Nothing is open (2026-12-10): the driver points section below was closed in the consolidation. Everything
 from "State after the string-key / make clash work" down is the chat of 2026-10-31, **closed and kept for history**
 (2026-11-05: its open points live in `TODO.md`; the DLC pack items were closed in game on 2026-11-04,
 `PRERELEASE_TESTING.md` point 3). The big picture is in `ROADMAP.md` section 2.
 
-## TO TEST: driver points, LOD 0 and LOD 1..5 (2026-11-17)
+## CLOSED 2026-12-10: driver points, LOD 0 and LOD 1..5 (2026-11-17; all seven checks OK in the consolidation, `UNTESTED.md` D5b / D5c)
 
 Compile-checked only (no FM2 / FM3 / FH files and no running program on the machine it was written on). Details: `docs/DRIVER_POSITION.md`, `UNTESTED.md` D5b / D5c.
 
