@@ -559,6 +559,9 @@
     <EmbeddedResource Include="docs\FM4\Fm4Cars.tsv">
       <LogicalName>Fm4Cars.tsv</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="docs\FM4\SameCarsFhToFm4.tsv">
+      <LogicalName>SameCarsFhToFm4.tsv</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="docs\DlcCatalog.tsv">
       <LogicalName>DlcCatalog.tsv</LogicalName>
     </EmbeddedResource>

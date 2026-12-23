@@ -61,7 +61,9 @@ namespace ForzaStudio
             }
             List<string> similar = new List<string>();   // most similar first, as in the table
             Dictionary<string, int> scores = Scores(material, similar);
-            // no hand-made table or name rule (user 2026-10-25): what FM4 cars give the part(s), by count, then the similar shaders
+            // no hand-made table or name rule (user 2026-10-25): what the same cars have in FM4 (measured), what FM4 cars give
+            // the part(s), by count, then the similar shaders
+            AddSameCars(entries, material, fileName);
             AddPartUse(entries, material, fileName, parts);
             int shown = 0;
             foreach (string name in similar)
@@ -128,6 +130,66 @@ namespace ForzaStudio
                 }
             }
             return entries;
+        }
+
+        // "Same cars" (user 2026-12-12: only green suggestions, nothing applied): the FM4 materials the same triangles have on
+        // the cars both FM4 and FH1 / FH2 have (base disc and DLC, 285 car comparisons, models that differ left out), per kind
+        // of file, as a share of the matched area. Measured, not chosen by hand: E:\DEV\fm4dev\Materiali\fm4fh1 (matcmp +
+        // samecars, FINDINGS.md) -> docs/FM4/SameCarsFhToFm4.tsv (embedded). Targets under 15% or on fewer than 3 cars are not in it.
+        private static Dictionary<string, List<KeyValuePair<string, string>>> sameCars;
+
+        private static void AddSameCars(List<Entry> entries, string material, string fileName)
+        {
+            if (sameCars == null)
+            {
+                sameCars = LoadSameCars();
+            }
+            string file = (fileName ?? "").ToLowerInvariant();
+            string kind = file.EndsWith("_cockpit.carbin") ? "cockpit" : (file.EndsWith("_lod0.carbin") ? "lod0" : "main");
+            List<KeyValuePair<string, string>> targets;
+            if (material == null || !sameCars.TryGetValue(material + "\t" + kind, out targets))
+            {
+                return;
+            }
+            foreach (KeyValuePair<string, string> target in targets)
+            {
+                if (target.Key != material)
+                {
+                    Add(entries, target.Key, Group.Recommended, target.Value, fileName);
+                }
+            }
+        }
+
+        private static Dictionary<string, List<KeyValuePair<string, string>>> LoadSameCars()
+        {
+            Dictionary<string, List<KeyValuePair<string, string>>> table = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.Ordinal);
+            using (System.IO.Stream stream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("SameCarsFhToFm4.tsv"))
+            {
+                if (stream == null)
+                {
+                    return table;
+                }
+                using (System.IO.StreamReader reader = new System.IO.StreamReader(stream))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        string[] f = line.Split('\t');
+                        if (f.Length < 5 || line.StartsWith("#") || f[0] == "from")
+                        {
+                            continue;   // comment, header
+                        }
+                        string key = f[0] + "\t" + f[1];
+                        List<KeyValuePair<string, string>> list;
+                        if (!table.TryGetValue(key, out list))
+                        {
+                            table[key] = list = new List<KeyValuePair<string, string>>();
+                        }
+                        list.Add(new KeyValuePair<string, string>(f[2], "same cars in FM4: " + f[3] + "%, " + f[4] + " cars"));   // file order: most area first
+                    }
+                }
+            }
+            return table;
         }
 
         // The materials FM4 car models give the part(s) in this kind of file (Fm4MaterialUse.PartMaterials), most used
