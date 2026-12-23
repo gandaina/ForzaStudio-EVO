@@ -30,7 +30,7 @@ namespace ForzaStudio
     using Microsoft.Xna.Framework;
     using Microsoft.Xna.Framework.Graphics;
     using System;
-    using System.Collections;
+    using System.Collections.Generic;
 
     public static class Utilities
     {
@@ -60,7 +60,10 @@ namespace ForzaStudio
 
         public static Vector3 CalculateBoundTargetValue(Vector3 actualValue, Vector3 actualMin, Vector3 actualMax, Vector3 targetMin, Vector3 targetMax)
         {
-            return (targetMin + (((actualValue - actualMin) / (actualMax - actualMin)) * (targetMax - targetMin)));
+            // A flat part (the rear calipers of FH1's BMW_2002Turbo_73): 0 / 0 along that axis.
+            Vector3 size = actualMax - actualMin;
+            size = new Vector3((size.X == 0f) ? 1f : size.X, (size.Y == 0f) ? 1f : size.Y, (size.Z == 0f) ? 1f : size.Z);
+            return (targetMin + (((actualValue - actualMin) / size) * (targetMax - targetMin)));
         }
 
         public static float CalculateBoundTargetValue(float actualValue, float actualMin, float actualMax, float targetMin, float targetMax)
@@ -105,15 +108,34 @@ namespace ForzaStudio
 
         public static int CalculateVertexCount(int[] indices)
         {
-            Hashtable hashtable = new Hashtable();
+            int max = -1;
             foreach (int num in indices)
             {
-                if (num != -1)
+                if (num > max)
                 {
-                    hashtable[num] = 0;
+                    max = num;
                 }
             }
-            return hashtable.Count;
+            bool[] used = new bool[max + 1];
+            int count = 0;
+            HashSet<int> negative = null;   // damaged files only
+            foreach (int num in indices)
+            {
+                if (num >= 0)
+                {
+                    if (!used[num])
+                    {
+                        used[num] = true;
+                        count++;
+                    }
+                }
+                else if (num != -1)
+                {
+                    negative = negative ?? new HashSet<int>();
+                    negative.Add(num);
+                }
+            }
+            return count + (negative == null ? 0 : negative.Count);
         }
 
         public static int[] GenerateTriangleList(int[] indices, int faceCount)
@@ -157,28 +179,35 @@ namespace ForzaStudio
             return numArray;
         }
 
+        // The vertices the sub section uses, numbered in the order its indices meet them.
         public static ForzaVertex[] GenerateVertices(ForzaVertex[] sectionVertices, ref int[] subSectionIndices)
         {
             int num = 0;
-            Hashtable hashtable = new Hashtable();
             int length = subSectionIndices.Length;
+            int[] newIndex = null;                      // section index -> new index + 1, 0 = not met yet
+            int[] source = new int[length];             // new index -> section index
             for (int i = 0; i < length; i++)
             {
                 int num4 = subSectionIndices[i];
                 if (num4 != -1)
                 {
-                    if (hashtable[num4] == null)
+                    if (newIndex == null)
                     {
-                        hashtable[num4] = num;
-                        num++;
+                        newIndex = new int[sectionVertices.Length];
                     }
-                    subSectionIndices[i] = (int) hashtable[num4];
+                    if (newIndex[num4] == 0)
+                    {
+                        source[num] = num4;
+                        num++;
+                        newIndex[num4] = num;
+                    }
+                    subSectionIndices[i] = newIndex[num4] - 1;
                 }
             }
             ForzaVertex[] vertexArray = new ForzaVertex[num];
-            foreach (DictionaryEntry entry in hashtable)
+            for (int i = 0; i < num; i++)
             {
-                vertexArray[(int) entry.Value] = sectionVertices[(int) entry.Key];
+                vertexArray[i] = sectionVertices[source[i]];
             }
             return vertexArray;
         }

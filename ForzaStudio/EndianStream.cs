@@ -37,6 +37,43 @@ namespace ForzaStudio
         private EndianType endian;
         private BinaryReader reader;
         private BinaryWriter writer;
+        // Big-endian reads go through this buffer, no array per value (was ReadBytes + Array.Reverse + BitConverter:
+        // 4.8x slower, benchmark E:\DEV\fm4dev\Perf). One buffer per instance: an EndianStream is not shared between threads.
+        private readonly byte[] scratch = new byte[8];
+
+        // Reads n bytes into scratch. At the end of the stream it consumes what is left and throws the same exception type
+        // the old ReadBytes + BitConverter path threw (ArgumentOutOfRange with no byte left, Argument with a few).
+        private void Fill(int n)
+        {
+            int got = 0;
+            while (got < n)
+            {
+                int k = this.reader.Read(this.scratch, got, n - got);
+                if (k <= 0)
+                {
+                    if (got == 0)
+                    {
+                        throw new ArgumentOutOfRangeException("startIndex", "Index was out of range. Must be non-negative and less than the size of the collection.");
+                    }
+                    throw new ArgumentException("Destination array is not long enough to copy all the items in the collection. Check array index and length.");
+                }
+                got += k;
+            }
+        }
+
+        private uint BigUInt32()
+        {
+            this.Fill(4);
+            return (uint) ((this.scratch[0] << 24) | (this.scratch[1] << 16) | (this.scratch[2] << 8) | this.scratch[3]);
+        }
+
+        private ulong BigUInt64()
+        {
+            this.Fill(8);
+            uint hi = (uint) ((this.scratch[0] << 24) | (this.scratch[1] << 16) | (this.scratch[2] << 8) | this.scratch[3]);
+            uint lo = (uint) ((this.scratch[4] << 24) | (this.scratch[5] << 16) | (this.scratch[6] << 8) | this.scratch[7]);
+            return ((ulong) hi << 32) | lo;
+        }
 
         public EndianStream(Stream stream, EndianType endian)
         {
@@ -133,9 +170,11 @@ namespace ForzaStudio
         {
             if (this.endian == EndianType.BigEndian)
             {
-                byte[] array = this.reader.ReadBytes(8);
-                Array.Reverse(array);
-                return BitConverter.ToDouble(array, 0);
+                unsafe
+                {
+                    ulong bits = this.BigUInt64();
+                    return *(double*) &bits;
+                }
             }
             return this.reader.ReadDouble();
         }
@@ -144,9 +183,8 @@ namespace ForzaStudio
         {
             if (this.endian == EndianType.BigEndian)
             {
-                byte[] array = this.reader.ReadBytes(2);
-                Array.Reverse(array);
-                return BitConverter.ToInt16(array, 0);
+                this.Fill(2);
+                return (short) ((this.scratch[0] << 8) | this.scratch[1]);
             }
             return this.reader.ReadInt16();
         }
@@ -155,9 +193,7 @@ namespace ForzaStudio
         {
             if (this.endian == EndianType.BigEndian)
             {
-                byte[] array = this.reader.ReadBytes(4);
-                Array.Reverse(array);
-                return BitConverter.ToInt32(array, 0);
+                return (int) this.BigUInt32();
             }
             return this.reader.ReadInt32();
         }
@@ -166,9 +202,7 @@ namespace ForzaStudio
         {
             if (this.endian == EndianType.BigEndian)
             {
-                byte[] array = this.reader.ReadBytes(8);
-                Array.Reverse(array);
-                return BitConverter.ToInt64(array, 0);
+                return (long) this.BigUInt64();
             }
             return this.reader.ReadInt64();
         }
@@ -177,9 +211,11 @@ namespace ForzaStudio
         {
             if (this.endian == EndianType.BigEndian)
             {
-                byte[] array = this.reader.ReadBytes(4);
-                Array.Reverse(array);
-                return BitConverter.ToSingle(array, 0);
+                unsafe
+                {
+                    uint bits = this.BigUInt32();
+                    return *(float*) &bits;
+                }
             }
             return this.reader.ReadSingle();
         }
@@ -193,9 +229,8 @@ namespace ForzaStudio
         {
             if (this.endian == EndianType.BigEndian)
             {
-                byte[] array = this.reader.ReadBytes(2);
-                Array.Reverse(array);
-                return BitConverter.ToUInt16(array, 0);
+                this.Fill(2);
+                return (ushort) ((this.scratch[0] << 8) | this.scratch[1]);
             }
             return this.reader.ReadUInt16();
         }
@@ -204,9 +239,7 @@ namespace ForzaStudio
         {
             if (this.endian == EndianType.BigEndian)
             {
-                byte[] array = this.reader.ReadBytes(4);
-                Array.Reverse(array);
-                return BitConverter.ToUInt32(array, 0);
+                return this.BigUInt32();
             }
             return this.reader.ReadUInt32();
         }
@@ -215,9 +248,7 @@ namespace ForzaStudio
         {
             if (this.endian == EndianType.BigEndian)
             {
-                byte[] array = this.reader.ReadBytes(8);
-                Array.Reverse(array);
-                return BitConverter.ToUInt64(array, 0);
+                return this.BigUInt64();
             }
             return this.reader.ReadUInt64();
         }
