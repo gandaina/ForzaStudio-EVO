@@ -1553,10 +1553,12 @@ namespace ForzaStudio
             this.btnCarDelete.Click += delegate { this.DeleteCar(); };
             this.carHeaderTip.SetToolTip(this.btnCarDelete, "Takes a car that was added to this game (ported or duplicated) out of it: rows, strings and files. Cars of the game itself cannot be deleted.");
             header.Controls.Add(this.btnCarDelete);
+            header.Controls.Add(this.BuildOpponentsButton());
             header.Layout += delegate
             {
                 this.btnCarWheel.Location = new Point(this.btnCarFiles.Right + 6, this.btnCarFiles.Top);
                 this.btnCarDelete.Location = new Point(this.btnCarWheel.Right + 6, this.btnCarFiles.Top);
+                this.btnCarOpponents.Location = new Point(this.btnCarDelete.Right + 6, this.btnCarFiles.Top);
             };
             header.Resize += delegate { this.lblCarFiles.Width = Math.Max(100, header.Width - this.lblCarFiles.Left - 6); };
             return header;
@@ -1571,6 +1573,7 @@ namespace ForzaStudio
             object wheel = this.gameDb.Sql.Scalar("SELECT StockWheelID FROM Data_Car WHERE Id = ?", id);
             this.btnCarWheel.Enabled = wheel is long && this.gameDb.HasTable("List_Wheels");
             this.btnCarDelete.Enabled = false;
+            this.btnCarOpponents.Enabled = OpponentRoster.Supported(this.gameDb);
             SetPicture(this.picCarThumb, this.LoadGameImage(row[0] as string));
             SetPicture(this.picCarLogo, this.LoadGameImage(row[1] as string));
             string media = row[2] as string;

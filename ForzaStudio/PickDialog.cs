@@ -300,10 +300,23 @@ namespace ForzaStudio
         // A row selected (and focused) when the dialog opens, so Enter / the accept button takes it; null = none.
         public object Preselect;
 
+        // MultiSelect: the keys of the rows ticked when the dialog opens (Add To Opponents: the events of the car's class).
+        public readonly List<object> PreTicked = new List<object>();
+
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
             this.filling = false;
+            if (this.list.CheckBoxes && this.PreTicked.Count > 0)
+            {
+                foreach (ListViewItem item in this.list.Items)
+                {
+                    if (this.PreTicked.Contains(item.Tag))
+                    {
+                        item.Checked = true;   // OnItemCheck keeps it in the ticked list
+                    }
+                }
+            }
             this.search.Focus();
             if (this.Preselect != null)
             {
