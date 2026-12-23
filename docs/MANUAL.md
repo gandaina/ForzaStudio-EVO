@@ -227,6 +227,24 @@ that Xenia loads on top of the original. Delete the mod pack and the original ca
 
 Technical details (priorities, merge database) are in [DLC_PACKAGES.md](DLC_PACKAGES.md#mod-packs).
 
+### New parts for the shop (FM4, FM3, FM2)
+
+**PART tab > New Part (bumper, hood, wing...)...** adds a front bumper, rear bumper, side skirts, hood or rear wing to a car,
+beside the ones it has:
+
+1. Open the car with **Open Car Model** and press the button. Pick the part, which of the car's own parts it starts from, the
+   maker and the price.
+2. The editor takes the first name the game has free for that part (`bumperFa` to `bumperFz`), copies the part in every model
+   file that has it (bumpers, skirts and wings: the main model and `_lod0`; the hood: the main model and `_cockpit`) with
+   IMPORT ME written on it, and adds it to the upgrade shop as a street part, with the weight and drag of the car's street part.
+3. Select the new part and press **Import OBJ...** to put your model in it: the writing goes away with the old shape. Export
+   OBJ... first gives you the stock shape as a guide. The numbers can be changed in **Database of This Car**.
+4. **Save**: the mod pack has the models and the shop row.
+
+If another installed package already replaces the car (a body kit), the editor says which: open that package's zip with File >
+Open, select the car's model in it and press New Part... there; the part is added to that package. Horizon cars have no mod
+packs yet, so New Part does not work on them.
+
 ### What each file shows
 
 | File | View |

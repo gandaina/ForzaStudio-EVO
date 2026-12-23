@@ -170,6 +170,7 @@ namespace ForzaStudio
             this.btnDeletePart = new Button();
             this.btnDeletePart.Text = "Delete (Del)";
             this.btnDeletePart.Click += delegate { this.DeleteSelectedNode(); };
+            side.Controls.Add(SideWideButton("New Part (bumper, hood, wing...)...", delegate { this.ShowNewPart(); }));
             side.Controls.Add(SideButtonRow(this.btnDuplicatePart, this.btnDeletePart));
             this.btnRenamePart = new Button();
             this.btnRenamePart.Text = "Rename (F2)";

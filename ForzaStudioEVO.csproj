@@ -357,6 +357,9 @@
     <Compile Include="ForzaStudio\RimConvert.cs" />
     <Compile Include="ForzaStudio\RimModel.cs" />
     <Compile Include="ForzaStudio\RimPictures.cs" />
+    <Compile Include="ForzaStudio\NewPart.cs" />
+    <Compile Include="ForzaStudio\NewPartForm.cs" />
+    <Compile Include="ForzaStudio\ArchiveEditorForm.NewPart.cs" />
     <Compile Include="ForzaStudio\RimModelForm.cs">
       <SubType>Form</SubType>
     </Compile>
