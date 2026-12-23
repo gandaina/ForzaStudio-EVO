@@ -15,12 +15,13 @@ at the top of each of its source files.
 
 ## Binaries
 
-This repository includes the following third-party binaries in `!ForzaStudio release/`.
-Both are distributed under the MIT License, reproduced below.
+This repository includes the following third-party binaries, in `!ForzaStudio release/` unless noted.
+All are distributed under the MIT License, reproduced below.
 
 | File | Project | Version | Copyright |
 |------|---------|---------|-----------|
 | `Be.Windows.Forms.HexBox.dll` | Be.HexEditor (Bernhard Elbl) | 1.4.7 | Copyright (c) 2011 Bernhard Elbl |
+| `SharpDX*.dll` (in `lib/SharpDX/`) | [SharpDX](https://github.com/sharpdx/SharpDX) | 4.2.0 | Copyright (c) 2010-2016 Alexandre Mutel |
 | `texconv.exe` | [DirectXTex](https://github.com/microsoft/DirectXTex) | 2026.4.1.1 | Copyright (c) Microsoft Corporation |
 
 ## vgmstream
@@ -47,6 +48,17 @@ exe. They are not in this repository but are shipped in the release zip, with vg
 
 The full notice, with the portions copyrighted by others, is in vgmstream's `COPYING`.
 Project: https://github.com/vgmstream/vgmstream
+
+## Sceneries of the Game view
+
+`Resources/Sceneries/*.scenery` are made from two HDRI panoramas of [Poly Haven](https://polyhaven.com), published under CC0
+(public domain; no credit is asked for, given here all the same):
+
+- `Garage.scenery`: [Small Hangar 01](https://polyhaven.com/a/small_hangar_01) by Sergej Majboroda;
+- `MountainRoad.scenery`: [Ostrich Road](https://polyhaven.com/a/ostrich_road) by Greg Zaal.
+
+Also from Poly Haven, CC0: `Asphalt.jpg` and `AsphaltRelief.jpg` are [Asphalt 04](https://polyhaven.com/a/asphalt_04), `Concrete.jpg` and
+`ConcreteRelief.jpg` are [Concrete Floor Worn 001](https://polyhaven.com/a/concrete_floor_worn_001).
 
 ## 010 Editor templates
 

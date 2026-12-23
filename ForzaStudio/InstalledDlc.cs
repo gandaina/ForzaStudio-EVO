@@ -45,20 +45,23 @@ namespace ForzaStudio
             return Directory.Exists(folder) ? folder : null;
         }
 
-        // Every package of the folder that is a DLC of the game, lowest offer first. A file that is not a package of
+        // Every package of the folder that is a DLC of the game, a file or a folder, lowest offer first. A file that is not a package of
         // this game, or has no database, is listed with its Problem. progress: called with the file being read.
         public static List<InstalledDlc> Scan(ForzaGame game, string folder, Action<string> progress)
         {
             List<InstalledDlc> found = new List<InstalledDlc>();
             uint title = TitleId(game);
-            foreach (string file in Directory.GetFiles(folder))
+            List<string> packages = new List<string>(Directory.GetFiles(folder));
+            packages.AddRange(Directory.GetDirectories(folder));        // Xenia also takes a package as a folder (a mod pack copied by hand)
+            foreach (string file in packages)
             {
                 InstalledDlc dlc = new InstalledDlc();
                 dlc.File = file;
                 dlc.Name = Path.GetFileName(file);
                 try
                 {
-                    if (!StfsReader.IsPackage(file))
+                    bool loose = Directory.Exists(file);
+                    if (!loose && !StfsReader.IsPackage(file))
                     {
                         continue;
                     }
@@ -66,18 +69,28 @@ namespace ForzaStudio
                     {
                         progress(dlc.Name);
                     }
-                    DlcSource source = DlcSource.OpenPackage(file, true);
+                    DlcSource source = loose ? DlcSource.Open(file) : DlcSource.OpenPackage(file, true);
+                    if (source == null)
+                    {
+                        continue;   // a folder that is no package
+                    }
                     if (!string.IsNullOrEmpty(source.Title))
                     {
                         dlc.Name = source.Title;
                     }
-                    if (source.TitleId != title)
+                    if (source.TitleId != title && !(loose && source.TitleId == 0))
                     {
                         continue;   // another game's content (the folder is per title; theme or avatar packs)
                     }
                     dlc.Source = source;
                     dlc.Offer = source.Offer;
-                    if (source.Problem != null)
+                    // A mod pack in a folder may name no game (no ContentOffers rows): it is in this game's folder, its rows count.
+                    dlc.Merge = (loose && source.TitleId == 0) ? source.Merge() : null;
+                    if (dlc.Merge != null)
+                    {
+                        dlc.Problem = null;
+                    }
+                    else if (source.Problem != null)
                     {
                         dlc.Problem = source.Problem;
                     }

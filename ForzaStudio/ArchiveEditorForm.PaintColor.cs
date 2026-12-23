@@ -31,7 +31,7 @@ namespace ForzaStudio
             foreach (KeyValuePair<string, Color> chip in this.CarFactoryColors())
             {
                 Color color = chip.Value;
-                ToolStripMenuItem item = new ToolStripMenuItem(chip.Key + "  " + GameColor.Hex(color), SwatchOf(color), delegate { this.SetCarColor(color); });
+                ToolStripMenuItem item = new ToolStripMenuItem(chip.Key + "  " + GameColor.Hex(color), SwatchOf(color), delegate { this.PickedCarColor(color); });
                 items.Add(item);
             }
             if (items.Count > 0)
@@ -39,7 +39,7 @@ namespace ForzaStudio
                 items.Add(new ToolStripSeparator());
             }
             items.Add(new ToolStripMenuItem("Other Colour (override)...", null, delegate { this.PickCarColor(); }));
-            ToolStripMenuItem reset = new ToolStripMenuItem("Default (Settings)", null, delegate { this.SetCarColor(null); });
+            ToolStripMenuItem reset = new ToolStripMenuItem("Default (Settings)", null, delegate { this.PickedCarColor(null); });
             reset.Enabled = this.scene != null && this.scene.BodyColorOverride.HasValue;
             items.Add(reset);
             ForzaTheme.Apply(this.mnuViewColor.DropDown);
@@ -114,52 +114,57 @@ namespace ForzaStudio
             }
             using (SqliteDatabase db = SqliteDatabase.FromBytes(data))
             {
-                if (db.Scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'Combo_Colors'") == null)
-                {
-                    return false;
-                }
-                object id = db.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", media);
-                if (id == null)
-                {
-                    return false;
-                }
-                bool hasClass = false;
-                bool hasMetallic = false;
-                foreach (object[] column in db.Query("PRAGMA table_info(Combo_Colors)").Rows)
-                {
-                    string col = Convert.ToString(column[1], CultureInfo.InvariantCulture);
-                    hasClass |= string.Equals(col, "ColorClassId", StringComparison.OrdinalIgnoreCase);
-                    hasMetallic |= string.Equals(col, "Metallic", StringComparison.OrdinalIgnoreCase);
-                }
-                string sql = "SELECT Sequence, RGB, " + (hasClass ? "ColorClassId" : "NULL") + ", " + (hasMetallic ? "Metallic" : "NULL")
-                    + " FROM Combo_Colors WHERE Ordinal = ? ORDER BY Sequence";
-                int before = list.Count;
-                foreach (object[] row in db.Query(sql, Convert.ToInt64(id, CultureInfo.InvariantCulture)).Rows)
-                {
-                    if (row[1] == null)
-                    {
-                        continue;
-                    }
-                    string label = "#" + Convert.ToString(row[0], CultureInfo.InvariantCulture);
-                    try
-                    {
-                        object cls = (row[2] == null) ? null : db.Scalar("SELECT ColorClass FROM List_ColorClass WHERE ColorClassId = ?", Convert.ToInt64(row[2], CultureInfo.InvariantCulture));
-                        if (cls != null)
-                        {
-                            label += " " + Convert.ToString(cls, CultureInfo.InvariantCulture);
-                        }
-                        else if (!hasClass && row[3] != null && Convert.ToInt64(row[3], CultureInfo.InvariantCulture) != 0)
-                        {
-                            label += " Metallic";
-                        }
-                    }
-                    catch (Exception)
-                    {
-                    }
-                    list.Add(new KeyValuePair<string, Color>(label, GameColor.ToColor(Convert.ToInt64(row[1], CultureInfo.InvariantCulture))));
-                }
-                return list.Count > before;
+                return FactoryColors(db, media, list);
             }
+        }
+
+        internal static bool FactoryColors(SqliteDatabase db, string media, List<KeyValuePair<string, Color>> list)
+        {
+            if (db.Scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'Combo_Colors'") == null)
+            {
+                return false;
+            }
+            object id = db.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", media);
+            if (id == null)
+            {
+                return false;
+            }
+            bool hasClass = false;
+            bool hasMetallic = false;
+            foreach (object[] column in db.Query("PRAGMA table_info(Combo_Colors)").Rows)
+            {
+                string col = Convert.ToString(column[1], CultureInfo.InvariantCulture);
+                hasClass |= string.Equals(col, "ColorClassId", StringComparison.OrdinalIgnoreCase);
+                hasMetallic |= string.Equals(col, "Metallic", StringComparison.OrdinalIgnoreCase);
+            }
+            string sql = "SELECT Sequence, RGB, " + (hasClass ? "ColorClassId" : "NULL") + ", " + (hasMetallic ? "Metallic" : "NULL")
+                + " FROM Combo_Colors WHERE Ordinal = ? ORDER BY Sequence";
+            int before = list.Count;
+            foreach (object[] row in db.Query(sql, Convert.ToInt64(id, CultureInfo.InvariantCulture)).Rows)
+            {
+                if (row[1] == null)
+                {
+                    continue;
+                }
+                string label = "#" + Convert.ToString(row[0], CultureInfo.InvariantCulture);
+                try
+                {
+                    object cls = (row[2] == null) ? null : db.Scalar("SELECT ColorClass FROM List_ColorClass WHERE ColorClassId = ?", Convert.ToInt64(row[2], CultureInfo.InvariantCulture));
+                    if (cls != null)
+                    {
+                        label += " " + Convert.ToString(cls, CultureInfo.InvariantCulture);
+                    }
+                    else if (!hasClass && row[3] != null && Convert.ToInt64(row[3], CultureInfo.InvariantCulture) != 0)
+                    {
+                        label += " Metallic";
+                    }
+                }
+                catch (Exception)
+                {
+                }
+                list.Add(new KeyValuePair<string, Color>(label, GameColor.ToColor(Convert.ToInt64(row[1], CultureInfo.InvariantCulture))));
+            }
+            return list.Count > before;
         }
 
         private void PickCarColor()
@@ -174,9 +179,61 @@ namespace ForzaStudio
                 }
                 if (dialog.ShowDialog(this) == DialogResult.OK)
                 {
-                    this.SetCarColor(dialog.Color);
+                    this.PickedCarColor(dialog.Color);
                 }
             }
+        }
+
+        // A car opened from the database (Open Car Model) shows its first factory colour (user 2026-12-16) until a colour is
+        // picked in the menu. Another car goes back to what the menu / Settings say.
+        private string firstColorCar;       // MediaName of the car opened from the database
+        private Color? firstColor;
+        private bool firstColorOn;          // the scene's colour is firstColor, not one the user picked
+
+        private void RememberFirstColor(string media)
+        {
+            this.firstColorCar = null;
+            try
+            {
+                List<KeyValuePair<string, Color>> colors = new List<KeyValuePair<string, Color>>();
+                if (this.gameDb != null && !string.IsNullOrEmpty(media) && FactoryColors(this.gameDb.Sql, media, colors))
+                {
+                    this.firstColorCar = media;
+                    this.firstColor = colors[0].Value;
+                }
+            }
+            catch (Exception)
+            {
+                // No colour rows in this database: the Settings colour stays.
+            }
+        }
+
+        // Called while a model is loading, before its one redraw.
+        private void ShowFirstColor(string entryName)
+        {
+            if (this.scene == null)
+            {
+                return;
+            }
+            bool wanted = this.firstColorCar != null && entryName.EndsWith(".carbin", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(CarMediaName(entryName), this.firstColorCar, StringComparison.OrdinalIgnoreCase);
+            if (wanted)
+            {
+                this.SetCarColor(this.firstColor);
+                this.firstColorOn = true;
+            }
+            else if (this.firstColorOn)
+            {
+                this.SetCarColor(null);
+                this.firstColorOn = false;
+            }
+        }
+
+        private void PickedCarColor(Color? color)
+        {
+            this.firstColorCar = null;
+            this.firstColorOn = false;
+            this.SetCarColor(color);
         }
 
         private void SetCarColor(Color? color)
@@ -186,6 +243,7 @@ namespace ForzaStudio
                 return;
             }
             this.scene.BodyColorOverride = color.HasValue ? new Vector3(color.Value.R / 255f, color.Value.G / 255f, color.Value.B / 255f) : (Vector3?) null;
+            this.RealColourChanged();
             this.scene.Update(true);
         }
     }

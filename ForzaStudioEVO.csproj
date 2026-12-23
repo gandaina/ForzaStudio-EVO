@@ -106,6 +106,18 @@
     <Reference Include="Be.Windows.Forms.HexBox">
       <HintPath>!ForzaStudio release\Be.Windows.Forms.HexBox.dll</HintPath>
     </Reference>
+    <Reference Include="SharpDX">
+      <HintPath>lib\SharpDX\SharpDX.dll</HintPath>
+    </Reference>
+    <Reference Include="SharpDX.DXGI">
+      <HintPath>lib\SharpDX\SharpDX.DXGI.dll</HintPath>
+    </Reference>
+    <Reference Include="SharpDX.Direct3D11">
+      <HintPath>lib\SharpDX\SharpDX.Direct3D11.dll</HintPath>
+    </Reference>
+    <Reference Include="SharpDX.D3DCompiler">
+      <HintPath>lib\SharpDX\SharpDX.D3DCompiler.dll</HintPath>
+    </Reference>
     <Reference Include="System.Data" />
     <Reference Include="System.Security" />
     <Reference Include="Microsoft.VisualBasic" />
@@ -144,7 +156,9 @@
     <Compile Include="ForzaStudio\Utilities.cs" />
     <Compile Include="ForzaStudio\BoundingBox.cs" />
     <Compile Include="ForzaStudio\ComboBoxItem!1.cs" />
+    <Compile Include="ForzaStudio\PerfLog.cs" />
     <Compile Include="ForzaStudio\RenderScene.cs" />
+    <Compile Include="ForzaStudio\RenderScene.Realistic.cs" />
     <Compile Include="ForzaStudio\Program.cs" />
     <Compile Include="ForzaStudio\ForzaTrackBin.cs" />
     <Compile Include="ForzaStudio\CompressionType.cs" />
@@ -256,6 +270,28 @@
     <Compile Include="ForzaStudio\ArchiveEditorForm.Exhaust.cs" />
     <Compile Include="ForzaStudio\ArchiveEditorForm.Driver.cs" />
     <Compile Include="ForzaStudio\ArchiveEditorForm.GameLod.cs" />
+    <Compile Include="ForzaStudio\ArchiveEditorForm.GameView.cs" />
+    <Compile Include="ForzaStudio\ArchiveEditorForm.Realistic.cs" />
+    <Compile Include="ForzaStudio\GameCar.cs" />
+    <Compile Include="ForzaStudio\GameCar.Fm2.cs" />
+    <Compile Include="ForzaStudio\GameCar.Fm3.cs" />
+    <Compile Include="ForzaStudio\GameCar.Fh1.cs" />
+    <Compile Include="ForzaStudio\GameCar.Fh2.cs" />
+    <Compile Include="ForzaStudio\GameCarFiles.cs" />
+    <Compile Include="ForzaStudio\GameCarFiles.Materials.cs" />
+    <Compile Include="ForzaStudio\GameMaterial.cs" />
+    <Compile Include="ForzaStudio\GameRenderer.cs" />
+    <Compile Include="ForzaStudio\GameRenderer.Device.cs" />
+    <Compile Include="ForzaStudio\GameScenery.cs" />
+    <Compile Include="ForzaStudio\GameHome.cs" />
+    <Compile Include="ForzaStudio\Gpu.cs" />
+    <Compile Include="ForzaStudio\GameRenderer.Home.cs" />
+    <Compile Include="ForzaStudio\GameRenderer.Textures.cs" />
+    <Compile Include="ForzaStudio\GamePicture.cs" />
+    <Compile Include="ForzaStudio\MaterialRule.cs" />
+    <Compile Include="ForzaStudio\ErrorLog.cs" />
+    <Compile Include="ForzaStudio\GameViewForm.cs" />
+    <Compile Include="ForzaStudio\GameWheelModel.cs" />
     <Compile Include="ForzaStudio\CarbinModel.LongMeshes.cs" />
     <Compile Include="ForzaStudio\CarbinModel.Attach.cs" />
     <Compile Include="ForzaStudio\CarbinModel.TireSeat.cs" />
@@ -316,6 +352,7 @@
     <Compile Include="ForzaStudio\DlcFixer.cs" />
     <Compile Include="ForzaStudio\DlcFixer.Install.cs" />
     <Compile Include="ForzaStudio\DlcInstallForm.cs" />
+    <Compile Include="ForzaStudio\GameRenderer.Cutout.cs" />
     <Compile Include="ForzaStudio\DlcRelocate.cs" />
     <Compile Include="ForzaStudio\DlcWorld.cs" />
     <Compile Include="ForzaStudio\DlcFixForm.cs" />
@@ -580,10 +617,15 @@
     <EmbeddedResource Include="docs\HZN\IdMax.FH2.json">
       <LogicalName>IdMax.FH2.json</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="ForzaStudio\Cutout.hlsl"><LogicalName>Cutout.hlsl</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="ForzaStudio\GameView.hlsl"><LogicalName>GameView.hlsl</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="ForzaStudio\EditorView.hlsl"><LogicalName>EditorView.hlsl</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="ForzaStudio\Textures.hlsl"><LogicalName>Textures.hlsl</LogicalName></EmbeddedResource>
+    <Content Include="Resources\Sceneries\*.scenery;Resources\Sceneries\*.jpg"><Link>Sceneries\%(Filename)%(Extension)</Link><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <EmbeddedResource Include="Resources\EnvMap.png">
       <LogicalName>EnvMap.png</LogicalName>
     </EmbeddedResource>
-    <Compile Include="ForzaStudio\EnvReflection.cs" />
+    <Compile Include="ForzaStudio\EditorCanvas.cs" />
     <Compile Include="ForzaStudio\Fm4MaterialUse.cs" />
     <Compile Include="ForzaStudio\AppIni.cs" />
     <Compile Include="ForzaStudio\IniEditorPanel.cs" />

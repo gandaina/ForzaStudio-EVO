@@ -104,7 +104,41 @@ namespace ForzaStudio
             return table;
         }
 
-        private ShaderTextures(string root)
+        // What a race draws with (the Game view): the library alone, and of the single-material files those CustomCarShaders.xml
+        // loads in a race (inraceload). The others are the showroom's and replace techniques of the same name with their own samplers.
+        public static ShaderTextures ForRace(string gameRoot)
+        {
+            string key = "race|" + gameRoot;
+            ShaderTextures table;
+            if (!cache.TryGetValue(key, out table))
+            {
+                table = new ShaderTextures(gameRoot, true);
+                cache[key] = table;
+            }
+            return table;
+        }
+
+        private static HashSet<string> RaceFiles(string folder)
+        {
+            HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string path = Path.Combine(folder, "CustomCarShaders.xml");
+            if (File.Exists(path))
+            {
+                // The game's file is not valid XML (dashes inside a comment).
+                string text = System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(path), "<!--.*?-->", "", System.Text.RegularExpressions.RegexOptions.Singleline);
+                foreach (System.Text.RegularExpressions.Match value in System.Text.RegularExpressions.Regex.Matches(text, "<Value\\s[^>]*?name=\"([^\"]*)\"[^>]*?inraceload=\"true\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                {
+                    names.Add(value.Groups[1].Value);
+                }
+            }
+            return names;
+        }
+
+        private ShaderTextures(string root) : this(root, false)
+        {
+        }
+
+        private ShaderTextures(string root, bool race)
         {
             if (root == null)
             {
@@ -131,12 +165,17 @@ namespace ForzaStudio
                 }
                 string[] files = Directory.GetFiles(shaders, "*.fxobj");
                 Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                HashSet<string> raceFiles = race ? RaceFiles(shaders) : null;
                 // The race library first, then the single-material files; the other libraries (16 cars,
                 // split screen, UI, SLOD, debug) repeat the same techniques.
                 foreach (string file in files)
                 {
                     string name = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
                     if (name.Contains("_debug") || name.Contains("16car") || name.Contains("slod") || name.Contains("splitscreen") || name.Contains("_ui_"))
+                    {
+                        continue;
+                    }
+                    if (race && !name.StartsWith("shaders_", StringComparison.Ordinal) && !raceFiles.Contains(name))
                     {
                         continue;
                     }

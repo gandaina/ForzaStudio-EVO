@@ -274,9 +274,14 @@ namespace ForzaStudio
                     }
                     else
                     {
-                        this.Stream.Position += 860L;
-                        this.Stream.Seek((long) (this.Stream.ReadUInt32() * 4), SeekOrigin.Current);
-                        this.Stream.Position += 8L;
+                        // Brakes: two draw lists a set here too (FER_F50GT_96's rotors fill both).
+                        this.Stream.Position += 0x354L;
+                        uint lists = this.Stream.ReadUInt32() * 2;
+                        for (int l = 0; l < lists; l++)
+                        {
+                            this.Stream.Seek((long) (this.Stream.ReadUInt32() * 4), SeekOrigin.Current);
+                        }
+                        this.Stream.Position += 4L;
                     }
                     uint num27 = this.Stream.ReadUInt32();
                     List<ForzaCarSection> list2 = new List<ForzaCarSection>();
@@ -295,7 +300,8 @@ namespace ForzaStudio
                     {
                         this.Sections[num29] = list2[num29];
                     }
-                    if (this.Sections.Length == 0)
+                    // As FM4 above: no sections declared is an empty model (the rotors of FER_F50GT_96).
+                    if (this.Sections.Length == 0 && num27 != 0)
                     {
                         throw new Exception("analyze this!");
                     }

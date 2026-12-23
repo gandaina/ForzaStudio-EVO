@@ -50,6 +50,22 @@ namespace ForzaStudio
         public int vertexCount;
         public uint vertexSize;
 
+        // FH, after the count and the size of every buffer and table: a flag word, and the data's id when it is set.
+        private void SkipFlag()
+        {
+            if (this.Stream.ReadUInt32() != 0)
+            {
+                this.Stream.Position += 4L;
+            }
+        }
+
+        private void SkipTable()
+        {
+            long size = (long) this.Stream.ReadUInt32() * this.Stream.ReadUInt32();
+            this.SkipFlag();
+            this.Stream.Seek(size, SeekOrigin.Current);
+        }
+
         public ForzaCarSection(ForzaCarBin car)
         {
             this.Parent = car;
@@ -88,9 +104,9 @@ namespace ForzaStudio
             }
             this.lodVertexCount = this.Stream.ReadInt32();
             this.lodVertexSize = this.Stream.ReadUInt32();
-            if (this.lodVertexSize == 0x1c)
+            if (car.Version == ForzaVersion.Horizon)
             {
-                this.Stream.Position += 8L;
+                this.SkipFlag();
             }
             if (this.lodVertexCount > 0)
             {
@@ -101,10 +117,6 @@ namespace ForzaStudio
                 }
             }
             this.Stream.Position += 4L;
-            if ((car.Version == ForzaVersion.Horizon) && (this.lodVertexSize != 0x1c))
-            {
-                this.Stream.Position += 4L;
-            }
             IBoffset = 0;
             if ((car.Version == ForzaVersion.Two) && (this.vbTest1 == this.vbTest2))
             {
@@ -146,9 +158,9 @@ namespace ForzaStudio
                 this.Stream.Position += 4L;
                 this.vertexCount = this.Stream.ReadInt32();
                 this.vertexSize = this.Stream.ReadUInt32();
-                if (this.vertexSize == 0x1c)
+                if (car.Version == ForzaVersion.Horizon)
                 {
-                    this.Stream.Position += 8L;
+                    this.SkipFlag();
                 }
                 if (this.vertexCount > 0)
                 {
@@ -168,15 +180,12 @@ namespace ForzaStudio
             }
             else if (car.Version == ForzaVersion.Horizon)
             {
+                // As CarbinModel.ReadTable: count, size, a flag word (and the data's id when it is set), the data. 54 FH1 rims with
+                // both tables filled could not be opened before.
                 this.Stream.Position += 9L;
-                if (this.lodVertexSize == 0x1c)
-                {
-                    this.Stream.Position += 4L;
-                }
-                this.Stream.Seek((long) (this.Stream.ReadUInt32() * this.Stream.ReadUInt32()), SeekOrigin.Current);
-                this.Stream.Position += 8L;
-                this.Stream.Seek((long) (this.Stream.ReadUInt32() * this.Stream.ReadUInt32()), SeekOrigin.Current);
-                this.Stream.Position += 8L;
+                this.SkipTable();
+                this.Stream.Position += 4L;
+                this.SkipTable();
             }
             ForzaStudio.BoundingBox box = ForzaStudio.BoundingBox.FromVertices(this.lod0Vertices);
             ForzaStudio.BoundingBox box2 = ForzaStudio.BoundingBox.FromVertices(this.lodVertices);

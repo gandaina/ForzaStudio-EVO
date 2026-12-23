@@ -28,22 +28,13 @@
 namespace ForzaStudio
 {
     using Microsoft.Xna.Framework;
-    using Microsoft.Xna.Framework.Graphics;
     using System;
+    using System.Runtime.InteropServices;
+    using D3D = SharpDX.Direct3D11;
+    using DXGI = SharpDX.DXGI;
 
     public class ForzaMesh : IDisposable
     {
-        // One vertex declaration per device, made once. A new one on every draw was never released (XNA keeps a
-        // graphics resource alive until it is disposed): hundreds per redraw, so the editor slowed down and went
-        // wrong soon after editing, when the handles redraw on every mouse move.
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GraphicsDevice, VertexDeclaration> declarations =
-            new System.Runtime.CompilerServices.ConditionalWeakTable<GraphicsDevice, VertexDeclaration>();
-
-        private static VertexDeclaration DeclarationFor(GraphicsDevice device)
-        {
-            return declarations.GetValue(device, d => new VertexDeclaration(d, ForzaVertex.VertexElements));
-        }
-
         public int[] Indices;
         public string MaterialName;
         public string Technique;   // shader technique the game runs it with (cockpit files add cockpit_), null = MaterialName
@@ -62,13 +53,86 @@ namespace ForzaStudio
             this.Vertices = vertices;
         }
 
+        // Called on the UI thread (ClearModel, Game LOD clear, part preview): also frees the GPU copy.
         public void Dispose()
+        {
+            this.ReleaseGpu();
+            this.ClearFields();
+            GC.SuppressFinalize(this);
+        }
+
+        private void ClearFields()
         {
             this.Name = null;
             this.MaterialName = null;
             this.Indices = null;
             this.Vertices = null;
             this.displayVertices = null;
+        }
+
+        // ---- the copy on the graphics card: made once, drawn from there. Made again when displayVertices is rebuilt (Invalidate,
+        // second UV, UV scale), when Vertices or Indices is replaced by another array, or when the device was lost. The device is
+        // the program's: every viewport draws from the same copy.
+        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        private struct CardVertex
+        {
+            public Vector3 Position, Normal;
+            public Vector2 Uv;
+            public const int Size = 32;
+        }
+
+        private D3D.Buffer cardVertices, cardIndices;
+        private Gpu cardGpu;
+        private ForzaVertex[] cardVertexSource;
+        private int[] cardIndexSource;
+        private bool cardSmall;
+
+        public void ReleaseGpu()
+        {
+            if (this.cardVertices != null) { this.cardVertices.Dispose(); }
+            if (this.cardIndices != null) { this.cardIndices.Dispose(); }
+            this.cardVertices = null;
+            this.cardIndices = null;
+            this.cardGpu = null;
+            this.cardVertexSource = null;
+            this.cardIndexSource = null;
+        }
+
+        private static CardVertex[] CardVertices(ForzaVertex[] vertices)
+        {
+            CardVertex[] result = new CardVertex[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                result[i].Position = vertices[i].position;
+                result[i].Normal = vertices[i].normal;
+                result[i].Uv = vertices[i].texture0;
+            }
+            return result;
+        }
+
+        private void UploadGpu(Gpu gpu)
+        {
+            this.ReleaseGpu();
+            ForzaVertex[] vertices = this.displayVertices;
+            int count = this.FaceCount * 3;
+            this.cardVertices = D3D.Buffer.Create(gpu.Device, D3D.BindFlags.VertexBuffer, CardVertices(vertices));
+            this.cardSmall = vertices.Length <= 65535;
+            if (this.cardSmall)
+            {
+                ushort[] small = new ushort[count];
+                for (int i = 0; i < count; i++)
+                {
+                    small[i] = (ushort) this.Indices[i];
+                }
+                this.cardIndices = D3D.Buffer.Create(gpu.Device, D3D.BindFlags.IndexBuffer, small);
+            }
+            else
+            {
+                this.cardIndices = D3D.Buffer.Create(gpu.Device, D3D.BindFlags.IndexBuffer, this.Indices);
+            }
+            this.cardGpu = gpu;
+            this.cardVertexSource = vertices;
+            this.cardIndexSource = this.Indices;
         }
 
         // Draw with the second UV set in TEXCOORD0 (some materials map their texture with UV2).
@@ -92,16 +156,24 @@ namespace ForzaStudio
         private float displayUvScale;
 
         // The vertices or their coordinates changed: the copy the viewer draws is made again.
+        public int Edition { get; private set; }        // grows with every change of the vertices
+
         public void Invalidate()
         {
+            this.Edition++;
             this.displayVertices = null;
         }
 
-        public void Draw(ref GraphicsDevice device)
+        // FH stripped_*.carbin have no vertex data: nothing to draw.
+        internal bool HasFaces
         {
-            // FH stripped_*.carbin have no vertex data: drawing nothing, a failed draw inside an effect pass
-            // would leave the device half-begun and break every model drawn after it.
-            if (this.Vertices == null || this.Vertices.Length == 0 || this.Indices == null || this.Indices.Length < 3)
+            get { return this.Vertices != null && this.Vertices.Length > 0 && this.Indices != null && this.Indices.Length >= 3; }
+        }
+
+        // Shaders, states and constants are set already (EditorCanvas.Mesh).
+        internal void Draw(Gpu gpu)
+        {
+            if (!this.HasFaces)
             {
                 return;
             }
@@ -118,23 +190,34 @@ namespace ForzaStudio
                 this.displaySecondUV = this.UseSecondUV;
                 this.displayUvScale = this.UvScale;
             }
-            ForzaVertex[] vertices = this.displayVertices;
+            if (this.cardGpu != gpu || this.cardVertexSource != this.displayVertices || this.cardIndexSource != this.Indices)
+            {
+                this.UploadGpu(gpu);
+            }
+            D3D.Buffer from = this.cardVertices, moved = null;
             if (this.PreviewVertices != null && this.PreviewVertices.Length > 0)
             {
                 // a sub-object drag in the MESH tab: only these points follow the handle until the button is released
-                vertices = (ForzaVertex[]) vertices.Clone();
+                CardVertex[] vertices = CardVertices(this.displayVertices);
                 foreach (int i in this.PreviewVertices)
                 {
-                    vertices[i].position = Vector3.Transform(vertices[i].position, this.PreviewVertexMatrix);
+                    vertices[i].Position = Vector3.Transform(vertices[i].Position, this.PreviewVertexMatrix);
                 }
+                from = moved = D3D.Buffer.Create(gpu.Device, D3D.BindFlags.VertexBuffer, vertices);
             }
-            device.VertexDeclaration = DeclarationFor(device);
-            device.DrawUserIndexedPrimitives<ForzaVertex>(PrimitiveType.TriangleList, vertices, 0, vertices.Length, this.Indices, 0, this.FaceCount);
+            gpu.Context.InputAssembler.SetVertexBuffers(0, new D3D.VertexBufferBinding(from, CardVertex.Size, 0));
+            gpu.Context.InputAssembler.SetIndexBuffer(this.cardIndices, this.cardSmall ? DXGI.Format.R16_UInt : DXGI.Format.R32_UInt, 0);
+            gpu.Context.DrawIndexed(this.FaceCount * 3, 0, 0);
+            if (moved != null)
+            {
+                moved.Dispose();
+            }
         }
 
+        // The finalizer runs on another thread: no GPU call there (the buffers go with their device).
         ~ForzaMesh()
         {
-            this.Dispose();
+            this.ClearFields();
         }
 
         public int FaceCount

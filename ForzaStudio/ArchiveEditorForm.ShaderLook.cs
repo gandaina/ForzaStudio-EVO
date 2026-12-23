@@ -191,6 +191,11 @@ namespace ForzaStudio
                 }
             }
             this.ApplyShaderSettingsToMeshes(this.tvModel.Nodes, settings);
+            if (this.realFiles != null)
+            {
+                this.realFiles.ForgetSettings();
+                this.scene.RenewRealLooks();
+            }
         }
 
         private void ApplyShaderSettingsToMeshes(TreeNodeCollection nodes, ShaderSettings settings)

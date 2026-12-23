@@ -69,8 +69,10 @@ namespace ForzaStudio
                 this.viewMenu.Items.Add(new ToolStripSeparator());
                 this.viewMenu.Items.Add(this.mnuViewFocus);
                 this.AddCarColorMenu(this.viewMenu);
+                this.AddLampsMenu(this.viewMenu);
                 ForzaTheme.Apply(this.viewMenu);
             }
+            this.UpdateLampsMenu();
             bool selected = this.SelectionNodes().Count > 0;
             this.mnuViewShowOnly.Enabled = selected;
             this.mnuViewHide.Enabled = selected;

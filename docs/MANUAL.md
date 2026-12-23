@@ -51,7 +51,8 @@ that holds `default.xex` and `Media`.
   the screen opens inside it and scrolls, and a panel whose buttons do not fit scrolls too. Nothing is scaled
   down, so text and buttons keep their size.
 - **.NET Framework 4.8**, already part of Windows 10 and 11.
-- **Microsoft XNA Framework Redistributable 3.1**, used by the 3D view. If its installer asks for
+- **Microsoft XNA Framework Redistributable 3.1**, used for the 3D view's calculations; the view itself is drawn with
+  Direct3D 11 (part of Windows; a card of 2010 or later, else Windows draws it in software, slowly). If its installer asks for
   .NET Framework 3.5, enable it in Control Panel > Programs > *Turn Windows features on or off*.
 - **Xenia Canary**, only to play ported cars as DLC packages.
 
@@ -301,6 +302,11 @@ The model tree on the left lists **LOD > part > material**. Check a node to show
 The toolbar has these controls (**Export Checked Parts to OBJ...**, in the PART tab, writes the checked parts as one OBJ):
 
 - **Wireframe**.
+- **Realistic** / **Simple** (a click changes it, the choice is remembered): Realistic draws the model with the game's own materials,
+  reflections and shadow in the grey studio, as the Game view does, in the car's first factory colour; Simple is the plain look,
+  best to see the shape. The tools are the same in both: selection orange, frozen parts grey, wireframe, points, handles. A
+  material shown red in the tree is black in Realistic, as in the game (magenta in Simple). Right click > **Brake Lights** and, on the Horizon cars,
+  **Headlights** switch the lamps on. A model outside a game's folder is always Simple.
 - **Camera speed**: slow, normal or fast.
 - **FOV**: the field of view of one of the game's cameras: photo mode (45°, the default), bumper
   (53°), chase (54°), cockpit (62°) or hood (66°). Next to it, the current FOV. The wheel changes it
@@ -310,6 +316,47 @@ The toolbar has these controls (**Export Checked Parts to OBJ...**, in the PART 
   game draws up close: LOD 0 of the `_lod0` file together with the `_cockpit` file. **Game LOD1** to **LOD5** show
   that LOD of the main file. The car's other model files are drawn next to the open one but are read-only: only the
   open file's parts can be picked and edited. It goes back to *this file* when the model is loaded again.
+- **Game view** (Ctrl+G, cars of FM2, FM3, FM4, Forza Horizon and Horizon 2): the whole car as the game mounts it, in its own window. It starts on the open file:
+  `_lod0` = LOD 0, `_cockpit` = the cockpit, the main file = LOD 1. **LOD 0** to **LOD 5** (keys 0-5) and **Cockpit** (C)
+  choose the model by hand, Esc goes back to the open file, F5 (**Reload**) reads the car again with the changes made in
+  the editor, F frames the car. Rims, rim size, tire width and side wall, wheel positions, camber, ride height, tire model
+  and brakes come from the database; the lists on the left try the car's body kits, bumpers, skirts, hood, wing, rims,
+  sizes, compound and suspension. Nothing is written. A DLC car uses its pack's `_merge.slt` and files first, then the
+  game, then the packages installed in Xenia; **Installed packs** also applies what a mod pack installed in Xenia (a file or a folder)
+  changes in a car the game already has: its rows, its models and its pictures, so the body kits it adds are in the **Body kit** list.
+  The line at the bottom says which databases and which rim it uses. **Interior on LOD 0** draws the cockpit file with
+  `_lod0`, as the game does: on many cars the hood is only there. **Colour** lists the car's factory colours and starts on
+  the first one. The cockpit's `a_pillar` (a copy of the body) is not drawn.
+  The exhausts follow the rear bumper as in the game (`bumperRb` shows `exhaustLb` / `exhaustRb`, else the `a` ones). The
+  rims are drawn still unless **Wheels** says otherwise. The car stands on a floor with its shadow.
+  - Drawn with the game's own material values (Shared.zip `ShaderSettings`, the car's `shadersettings.xml` and
+    `ColorShaderSettings<n>.xml`): metallic paint, glass, relief, repeats, caliper colour. After editing one, press F5.
+  - **Steering** (slider, A / D, S = straight) turns the front wheels up to the car's `SteerMaxAngle` and the steering wheel
+    up to 90 degrees round its column, as the game does.
+  - **Brake lights** (B) and, on the Horizon cars, **Headlights** (H) switch the lamps on, in the colours of the car's settings; they
+    also light the ground.
+  - **Wheels** (W = the next one): still, or turning with the slow, medium or full blur of the rim (`wheel1`, `wheel2`, `wheel3.xds` on its
+    blur meshes); the tyres of LOD 1 - 5 follow. LODs 4 and 5 have no other spokes: still, they show `wheel0.xds`.
+  - A material the game's own cars do not use in that kind of model and LOD (the red names of the model tree) is drawn black, as in the game.
+  - A Horizon traffic car has no close-up model: LOD 1 is shown for LOD 0 and for the cockpit.
+  - FM2 cars have no LOD 0: the list starts at LOD 1 and the cockpit is the inside of the same file.
+  - **Scenery** (E = the next one) puts the car in a **Grey**, **Black** or **White** photo studio, in a **Garage** or on a
+    **Mountain road**. The last two are photographs taken all round with their real light, laid on a simple model of
+    the place (walls, roof, road) so that they stay right when the view moves: the same picture is the
+    surroundings, the light on the car and what the paint mirrors. Their files are in the folder `Sceneries` beside the
+    program. A car also has the places of its own game, read from
+    the game's `Media\tracks` (folder in Tools > Settings); the program carries nothing of them:
+    - FM4: the home screens **TopGear Test Track**, **The Hangar**, **TopGear Studio**, **Mountain Pass**, **The Spotlight**, **The Warehouse**;
+    - FM3: **Menu track** (the mountain road behind the menus), **Livery room**, **White room**, **Upgrades room**;
+    - FH1 and FH2: **Autoshow**, **Paint shop**, **Workshop**;
+    - FM2 has no place of this kind: its cars have the five above.
+
+    The choice is remembered.
+  - The camera stays over the floor and inside the walls.
+  - Drawn with Direct3D 11. When nothing moves the picture gets cleaner for half a second (edges, soft shadows).
+- The editor's 3D view, the part preview and the shader preview are drawn with Direct3D 11 too. The shaders are compiled the first
+  time the program runs and kept in `Shaders.cache` beside it; the file can be deleted, it is made again.
+- A car opened from the database (**Open Car Model**) shows its first factory colour; right click > **Car Colour** changes it.
 - The vertex and face count (and, in a game LOD view, the faces of the other files and which files are shown).
 - A red warning, **"N material(s) not in FM4"**, when the model has any. Click it (*click to fix*) to select the
   first one.

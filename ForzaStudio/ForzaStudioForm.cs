@@ -1480,58 +1480,51 @@ namespace ForzaStudio
 
         private void UpdateScene(bool forceUpdate)
         {
-            try
+            this.Scene.Camera.SpeedScale = ((ComboBoxItem<float>) this.cmbViewportSpeed.SelectedItem).Value;
+            Mouse.GetState();
+            KeyboardState state = Keyboard.GetState();
+            GamePad.GetState(PlayerIndex.One);
+            if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.W))
             {
-                this.Scene.Camera.SpeedScale = ((ComboBoxItem<float>) this.cmbViewportSpeed.SelectedItem).Value;
-                Mouse.GetState();
-                KeyboardState state = Keyboard.GetState();
-                GamePad.GetState(PlayerIndex.One);
-                if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.W))
-                {
-                    this.Scene.Camera.ApplyForce(this.Scene.Camera.ForwardDirection);
-                }
-                if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.A))
-                {
-                    this.Scene.Camera.ApplyForce(-this.Scene.Camera.HorizontalDirection);
-                }
-                if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.S))
-                {
-                    this.Scene.Camera.ApplyForce(-this.Scene.Camera.ForwardDirection);
-                }
-                if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.D))
-                {
-                    this.Scene.Camera.ApplyForce(this.Scene.Camera.HorizontalDirection);
-                }
-                if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.Q))
-                {
-                    this.Scene.Camera.ApplyForce(new Vector3(0f, -1f, 0f));
-                }
-                if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.E))
-                {
-                    this.Scene.Camera.ApplyForce(new Vector3(0f, 1f, 0f));
-                }
-                if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.Up))
-                {
-                    this.Scene.Camera.ApplyLookForce(new Vector2(0f, 0.1f));
-                }
-                if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.Left))
-                {
-                    this.Scene.Camera.ApplyLookForce(new Vector2(-0.1f, 0f));
-                }
-                if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.Down))
-                {
-                    this.Scene.Camera.ApplyLookForce(new Vector2(0f, -0.1f));
-                }
-                if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.Right))
-                {
-                    this.Scene.Camera.ApplyLookForce(new Vector2(0.1f, 0f));
-                }
-                this.Scene.Update(false);
+                this.Scene.Camera.ApplyForce(this.Scene.Camera.ForwardDirection);
             }
-            catch (DeviceLostException)
+            if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.A))
             {
-                this.Scene.ResetGraphicsDevice();
+                this.Scene.Camera.ApplyForce(-this.Scene.Camera.HorizontalDirection);
             }
+            if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.S))
+            {
+                this.Scene.Camera.ApplyForce(-this.Scene.Camera.ForwardDirection);
+            }
+            if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.D))
+            {
+                this.Scene.Camera.ApplyForce(this.Scene.Camera.HorizontalDirection);
+            }
+            if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.Q))
+            {
+                this.Scene.Camera.ApplyForce(new Vector3(0f, -1f, 0f));
+            }
+            if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.E))
+            {
+                this.Scene.Camera.ApplyForce(new Vector3(0f, 1f, 0f));
+            }
+            if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.Up))
+            {
+                this.Scene.Camera.ApplyLookForce(new Vector2(0f, 0.1f));
+            }
+            if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.Left))
+            {
+                this.Scene.Camera.ApplyLookForce(new Vector2(-0.1f, 0f));
+            }
+            if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.Down))
+            {
+                this.Scene.Camera.ApplyLookForce(new Vector2(0f, -0.1f));
+            }
+            if (state.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.Right))
+            {
+                this.Scene.Camera.ApplyLookForce(new Vector2(0.1f, 0f));
+            }
+            this.Scene.Update(false);
         }
 
         private void UpdateSelectedMeshStatus()

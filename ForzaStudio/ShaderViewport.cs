@@ -5,25 +5,20 @@ namespace ForzaStudio
     using System;
     using System.Collections.Generic;
     using System.Drawing;
-    using System.Drawing.Imaging;
-    using System.Runtime.InteropServices;
     using System.Windows.Forms;
     using Color = Microsoft.Xna.Framework.Graphics.Color;
 
     public enum PreviewShape { Sphere, Cube, Plane, Cylinder }
 
-    // A second XNA viewport, with its own GraphicsDevice on its own handle, for the shader preview: a shape (or one mesh of the
+    // A second viewport, on its own handle, for the shader preview: a shape (or one mesh of the
     // carbin) drawn with the same look the main viewport gives a material (ShaderLookValues), orbit with the left button, wheel zooms.
     // If the device cannot be created Failed is set and nothing is drawn: the main viewport is never touched.
     public sealed class ShaderViewport : Control
     {
-        private GraphicsDevice graphics;
-        private BasicEffect effect;
-        private EnvReflection env;
-        private Texture2D gpuTexture;
-        private Bitmap pendingTexture;
+        private EditorCanvas canvas;
+        private Bitmap texture;
         private bool textureDirty;
-        private bool resetNeeded;
+        private int failures;
         private ShaderLookValues look;
         private bool hasLook;
         private PreviewShape shape = PreviewShape.Sphere;
@@ -46,7 +41,7 @@ namespace ForzaStudio
 
         public bool HasLook { get { return this.hasLook; } }
 
-        public Bitmap Texture { get { return this.pendingTexture; } }
+        public Bitmap Texture { get { return this.texture; } }
 
         public void Clear()
         {
@@ -64,7 +59,7 @@ namespace ForzaStudio
         // The bitmap is copied to the GPU on the next draw; the caller may dispose it afterwards.
         public void SetTexture(Bitmap image)
         {
-            this.pendingTexture = image;
+            this.texture = image;
             this.textureDirty = true;
             this.Invalidate();
         }
@@ -107,7 +102,6 @@ namespace ForzaStudio
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            this.resetNeeded = true;
             this.Invalidate();
         }
 
@@ -143,51 +137,21 @@ namespace ForzaStudio
             {
                 return false;
             }
-            if (this.graphics != null && !this.resetNeeded)
-            {
-                return true;
-            }
-            this.ReleaseDevice();
             try
             {
-                PresentationParameters pp = new PresentationParameters {
-                    IsFullScreen = false,
-                    BackBufferCount = 1,
-                    BackBufferWidth = this.ClientSize.Width,
-                    BackBufferHeight = this.ClientSize.Height,
-                    BackBufferFormat = SurfaceFormat.Unknown,
-                    EnableAutoDepthStencil = true,
-                    AutoDepthStencilFormat = DepthFormat.Depth24Stencil8,
-                    PresentationInterval = PresentInterval.Default
-                };
-                int quality;
-                if (GraphicsAdapter.DefaultAdapter.CheckDeviceMultiSampleType(DeviceType.Hardware, SurfaceFormat.Bgr32, false, MultiSampleType.FourSamples, out quality))
+                if (this.canvas != null)
                 {
-                    pp.MultiSampleType = MultiSampleType.FourSamples;
-                    pp.MultiSampleQuality = 0;
+                    this.canvas.Resize(this.ClientSize.Width, this.ClientSize.Height);
                 }
-                this.graphics = new GraphicsDevice(GraphicsAdapter.DefaultAdapter, DeviceType.Hardware, this.Handle, pp);
-                this.graphics.RenderState.CullMode = CullMode.None;
-                this.effect = new BasicEffect(this.graphics, null);
-                this.effect.LightingEnabled = true;
-                this.effect.EnableDefaultLighting();
-                this.effect.AmbientLightColor = new Vector3(0.75f, 0.75f, 0.75f);
-                this.effect.VertexColorEnabled = false;
-                this.effect.DirectionalLight0.Enabled = true;
-                this.effect.DirectionalLight0.DiffuseColor = Vector3.One;
-                this.effect.DirectionalLight0.SpecularColor = new Vector3(0.6f, 0.6f, 0.6f);
-                this.effect.DirectionalLight1.Enabled = true;
-                this.effect.DirectionalLight1.DiffuseColor = Vector3.One;
-                this.effect.DirectionalLight1.SpecularColor = new Vector3(0.6f, 0.6f, 0.6f);
-                this.effect.DirectionalLight1.Direction = new Vector3(0f, -1f, 0f);
-                this.env = new EnvReflection(this.graphics);
-                this.textureDirty = true;
-                this.resetNeeded = false;
+                else
+                {
+                    this.canvas = new EditorCanvas(this.Handle, this.ClientSize.Width, this.ClientSize.Height);
+                }
                 return true;
             }
             catch (Exception)
             {
-                this.Failed = true;
+                this.Failed = this.canvas == null;
                 this.ReleaseDevice();
                 return false;
             }
@@ -195,47 +159,18 @@ namespace ForzaStudio
 
         private void ReleaseDevice()
         {
-            if (this.gpuTexture != null) { this.gpuTexture.Dispose(); this.gpuTexture = null; }
-            if (this.env != null) { this.env.Dispose(); this.env = null; }
-            if (this.effect != null) { this.effect.Dispose(); this.effect = null; }
-            if (this.graphics != null) { this.graphics.Dispose(); this.graphics = null; }
-        }
-
-        private void UploadTexture()
-        {
-            this.textureDirty = false;
-            if (this.gpuTexture != null)
+            if (this.canvas != null)
             {
-                this.gpuTexture.Dispose();
-                this.gpuTexture = null;
-            }
-            Bitmap image = this.pendingTexture;
-            if (image == null)
-            {
-                return;
-            }
-            try
-            {
-                Texture2D texture = new Texture2D(this.graphics, image.Width, image.Height, 0, TextureUsage.AutoGenerateMipMap, SurfaceFormat.Color);
-                BitmapData data = image.LockBits(new System.Drawing.Rectangle(0, 0, image.Width, image.Height), ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                byte[] pixels = new byte[image.Width * image.Height * 4];
-                for (int y = 0; y < image.Height; y++)
+                EditorCanvas old = this.canvas;
+                this.canvas = null;
+                try
                 {
-                    Marshal.Copy(new IntPtr(data.Scan0.ToInt64() + ((long) y * data.Stride)), pixels, y * image.Width * 4, image.Width * 4);
+                    old.Dispose();
                 }
-                image.UnlockBits(data);
-                for (int i = 3; i < pixels.Length; i += 4)
+                catch (Exception)
                 {
-                    pixels[i] = 255;      // opaque, as in the main viewport
+                    // of a device that is gone
                 }
-                texture.SetData<byte>(pixels);
-                texture.GenerateMipMaps(TextureFilter.Linear);
-                this.gpuTexture = texture;
-            }
-            catch (Exception)
-            {
-                this.gpuTexture = null;      // the cached bitmap was disposed under us
-                this.pendingTexture = null;
             }
         }
 
@@ -253,10 +188,17 @@ namespace ForzaStudio
             try
             {
                 this.Render();
+                this.failures = 0;
             }
             catch (Exception)
             {
-                this.resetNeeded = true;      // device lost: rebuilt on the next paint
+                // The device is gone, or the cached picture was disposed under us: once more without it.
+                this.ReleaseDevice();
+                this.texture = null;
+                if (++this.failures < 3)
+                {
+                    this.Invalidate();
+                }
             }
         }
 
@@ -264,9 +206,12 @@ namespace ForzaStudio
         {
             if (this.textureDirty)
             {
-                this.UploadTexture();
+                this.textureDirty = false;
+                this.canvas.ForgetTextures();
             }
-            this.graphics.Clear(new Color(75, 75, 70, 255));
+            Vector3 eye = new Vector3((float) (Math.Cos(this.pitch) * Math.Sin(this.yaw)), (float) Math.Sin(this.pitch), (float) (Math.Cos(this.pitch) * Math.Cos(this.yaw))) * this.distance;
+            Matrix projection = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(45f), (float) this.ClientSize.Width / this.ClientSize.Height, 0.1f, 100f);
+            this.canvas.Begin(new Color(75, 75, 70, 255), Matrix.CreateLookAt(eye, Vector3.Zero, Vector3.Up), projection, eye, -Vector3.Normalize(eye));
             if (this.hasLook)
             {
                 ForzaMesh mesh = this.carbinMesh;
@@ -280,64 +225,34 @@ namespace ForzaStudio
                 }
                 this.DrawMesh(mesh, (this.carbinMesh == null) ? Matrix.Identity : this.meshWorld);
             }
-            this.graphics.Present();
+            this.canvas.End();
         }
 
         private void DrawMesh(ForzaMesh mesh, Matrix world)
         {
             ShaderLookValues l = this.look;
-            Vector3 eye = new Vector3((float) (Math.Cos(this.pitch) * Math.Sin(this.yaw)), (float) Math.Sin(this.pitch), (float) (Math.Cos(this.pitch) * Math.Cos(this.yaw))) * this.distance;
-            Matrix view = Matrix.CreateLookAt(eye, Vector3.Zero, Vector3.Up);
-            Matrix projection = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(45f), (float) this.ClientSize.Width / this.ClientSize.Height, 0.1f, 100f);
-            Vector3 forward = -eye;
-            forward.Normalize();
-            this.effect.View = view;
-            this.effect.Projection = projection;
-            this.effect.World = world;
-            this.effect.DirectionalLight0.Direction = forward;
-
-            Texture2D texture = this.gpuTexture;
+            Bitmap texture = this.texture;
             bool glassTexture = l.Kind == ShaderKind.Glass && texture != null;
             float alpha = l.Alpha;
             if (glassTexture && !l.OpacitySet) { alpha = Math.Max(alpha, ShaderLookValues.TexturedGlassAlpha); }
-            this.effect.TextureEnabled = texture != null;
-            this.effect.Texture = texture;
-            this.effect.Alpha = alpha;
-            this.effect.EmissiveColor = new Vector3(l.Emissive.X, l.Emissive.Y, l.Emissive.Z);
-            this.effect.SpecularColor = new Vector3(l.Specular.X, l.Specular.Y, l.Specular.Z);
-            this.effect.SpecularPower = l.SpecularPower;
+            MeshStyle style = new MeshStyle();
+            style.Texture = texture;
+            style.Alpha = alpha;
+            style.Emissive = new Vector3(l.Emissive.X, l.Emissive.Y, l.Emissive.Z);
+            style.Specular = new Vector3(l.Specular.X, l.Specular.Y, l.Specular.Z);
+            style.SpecularPower = l.SpecularPower;
             Vector3 diffuse = (texture != null) ? Vector3.One : l.HasPaintColor ? new Vector3(l.PaintColor.X, l.PaintColor.Y, l.PaintColor.Z) : new Vector3(l.Kind == ShaderKind.Paint ? 0.72f : 0.55f);
             if (!(glassTexture && !l.GlassTinted))
             {
                 diffuse *= new Vector3(l.Diffuse.X, l.Diffuse.Y, l.Diffuse.Z);
             }
-            this.effect.DiffuseColor = diffuse;
+            style.Diffuse = diffuse;
             if (this.carbinMesh == null)
             {
                 mesh.UvScale = l.UseTexture ? l.UvScale : 0f;      // our own mesh: the texture repeat of the shader settings
             }
-            bool translucent = alpha < 1f;
-            this.graphics.RenderState.AlphaBlendEnable = translucent;
-            this.graphics.RenderState.SourceBlend = Blend.SourceAlpha;
-            this.graphics.RenderState.DestinationBlend = Blend.InverseSourceAlpha;
-            this.graphics.RenderState.DepthBufferWriteEnable = !translucent;
-            this.effect.Begin();
-            foreach (EffectPass pass in this.effect.CurrentTechnique.Passes)
-            {
-                pass.Begin();
-                mesh.Draw(ref this.graphics);
-                pass.End();
-            }
-            this.effect.End();
-            float reflect = ShaderLook.Reflectivity(l.Kind);
-            if (reflect > 0f && this.env != null && this.env.Ready)
-            {
-                this.graphics.RenderState.DepthBias = -0.00005f;
-                this.env.Draw(this.graphics, mesh, world, view, projection, reflect);
-                this.graphics.RenderState.DepthBias = 0f;
-            }
-            this.graphics.RenderState.AlphaBlendEnable = false;
-            this.graphics.RenderState.DepthBufferWriteEnable = true;
+            style.Reflection = ShaderLook.Reflectivity(l.Kind);
+            this.canvas.Mesh(mesh, world, style, false, true);
         }
 
         protected override void Dispose(bool disposing)

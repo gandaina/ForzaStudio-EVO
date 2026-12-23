@@ -2097,6 +2097,7 @@ namespace ForzaStudio
         {
             string root = this.GameRoot;
             string media = (this.gameDb == null) ? null : this.gameDb.Sql.Scalar("SELECT MediaName FROM Data_Car WHERE Id = ?", this.dbCarId) as string;
+            this.RememberFirstColor(media);   // the viewport shows it when the model opens
             ForzaZip.Entry own = this.OwnMedia("cars", media);
             if (own != null && this.packageOriginal && this.package != null && this.zip != null && this.InPackage(this.zip.FilePath))
             {

@@ -634,7 +634,7 @@ namespace ForzaStudio
             }
             foreach (string source in sources)
             {
-                if (this.SourceExists(source) && this.LoadPreview(source, true) != null)
+                if (this.SourceExists(source) && this.CanPreview(source))
                 {
                     this.meshTextures[mesh] = source;
                     this.autoTextureSampler[mesh] = source.StartsWith(SharedPrefix) ? "blurTireSampler (Shared)" : "the car's wheels";
@@ -670,7 +670,7 @@ namespace ForzaStudio
                 {
                     source = ArchivePrefix + texture.File;
                 }
-                if (source != null && this.SourceExists(source) && this.LoadPreview(source, true) != null)
+                if (source != null && this.SourceExists(source) && this.CanPreview(source))
                 {
                     this.meshTextures[mesh] = source;
                     this.autoTextureSampler[mesh] = texture.Sampler;
@@ -709,7 +709,7 @@ namespace ForzaStudio
             foreach (string name in names)
             {
                 string source = ArchivePrefix + name;
-                if (this.SourceExists(source) && this.LoadPreview(source, true) != null)
+                if (this.SourceExists(source) && this.CanPreview(source))
                 {
                     this.meshTextures[mesh] = source;
                     this.autoTextureSampler[mesh] = "car folder";
@@ -1124,17 +1124,28 @@ namespace ForzaStudio
             this.scene.ClearTextures();
             if (this.btnTextures.Checked)
             {
+                System.Diagnostics.Stopwatch perf = PerfLog.Start();
+                bool real = this.scene.IsRealistic;
                 foreach (KeyValuePair<ForzaMesh, string> pair in this.meshTextures)
                 {
+                    if (real && !pair.Key.ForceTexture)
+                    {
+                        continue;       // the graphics card reads the file itself (GameCarFiles); Simple decodes it when it is chosen
+                    }
                     this.scene.SetMeshTexture(pair.Key, this.LoadPreview(pair.Value));
                 }
+                PerfLog.Write("texture.decode", this.currentEntry != null ? this.currentEntry.Name.Substring(this.currentEntry.Name.LastIndexOf('/') + 1) : null, perf, "meshes=" + this.meshTextures.Count);
             }
+            System.Diagnostics.Stopwatch perfDraw = PerfLog.Start();
             this.scene.Update(true);
+            PerfLog.Write("texture.firstdraw", null, perfDraw);
             this.RefreshUvView();
         }
 
         private void ClearPreviewCache()
         {
+            this.ForgetRealistic();
+            this.RealisticChanged();
             if (this.scene != null)
             {
                 this.scene.ClearTextures();
@@ -1145,6 +1156,12 @@ namespace ForzaStudio
                 bitmap.Dispose();
             }
             this.previewCache.Clear();
+        }
+
+        // The simple look needs the bitmap; the realistic one only the name.
+        private bool CanPreview(string source)
+        {
+            return (this.btnRealistic.Checked && this.RealisticModel()) || this.LoadPreview(source, true) != null;
         }
 
         private Bitmap LoadPreview(string source)

@@ -96,6 +96,9 @@ namespace ForzaStudio
         {
             switch (keyData)
             {
+                case Keys.Control | Keys.G:
+                    this.OpenGameView();
+                    return true;
                 case Keys.Control | Keys.O:
                     this.OpenArchiveDialog();
                     return true;

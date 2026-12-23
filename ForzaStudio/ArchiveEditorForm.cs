@@ -486,10 +486,14 @@
             try
             {
                 Cursor.Current = Cursors.WaitCursor;
+                System.Diagnostics.Stopwatch perf = PerfLog.Start();
                 ForzaZip opened = new ForzaZip(path);
+                PerfLog.Write("zip.open", Path.GetFileName(path), perf, "entries=" + opened.Entries.Count);
                 this.CloseArchiveCore();
                 this.zip = opened;
+                perf.Restart();
                 this.PopulateTree();
+                PerfLog.Write("zip.tree", Path.GetFileName(path), perf);
                 this.SetStatus(string.Format("Opened {0} ({1} files)", Path.GetFileName(path), this.zip.Entries.Count));
                 Cursor.Current = Cursors.Default;
                 this.CheckWheelScaleOnOpen();

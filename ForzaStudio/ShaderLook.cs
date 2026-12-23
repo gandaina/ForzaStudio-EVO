@@ -128,7 +128,7 @@ namespace ForzaStudio
             return false;
         }
 
-        // How much of the environment picture a class mirrors (0 = none), used by the viewport's EnvReflection pass.
+        // How much of the environment picture a class mirrors (0 = none), used by the viewports (MeshStyle.Reflection).
         public static float Reflectivity(ShaderKind kind)
         {
             switch (kind)

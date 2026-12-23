@@ -40,6 +40,7 @@ namespace ForzaStudio
         }
 
         private byte[] endComment = new byte[0];
+        private bool headless;                  // FH's track archives: read only
 
         public List<Entry> Entries = new List<Entry>();
         public string FilePath { get; private set; }
@@ -232,6 +233,14 @@ namespace ForzaStudio
                 byte[] local = ReadAt(file, localOffset, 30);
                 if (BitConverter.ToUInt32(local, 0) != 0x04034b50)
                 {
+                    if (DataOffsetOf(entry.CentralRecord) == localOffset)
+                    {
+                        // The tracks of FH1 and FH2: no local headers, the data itself is where the central record says.
+                        entry.DataOffset = localOffset;
+                        this.headless = true;
+                        this.Entries.Add(entry);
+                        continue;
+                    }
                     throw new InvalidDataException("Corrupted zip local header for " + entry.Name);
                 }
                 int localLength = 30 + BitConverter.ToUInt16(local, 26) + BitConverter.ToUInt16(local, 28);
@@ -241,9 +250,12 @@ namespace ForzaStudio
             }
         }
 
+        // Read without BeforeRead: for who draws a part move still in preview.
+        internal bool ReadsAsIs;
+
         public byte[] Read(Entry entry)
         {
-            if (this.BeforeRead != null)
+            if (this.BeforeRead != null && !this.ReadsAsIs)
             {
                 this.BeforeRead(entry);   // the editor writes a part move still in preview first
             }
@@ -637,6 +649,10 @@ namespace ForzaStudio
             {
                 throw new InvalidOperationException("Use SaveFolder for a folder.");
             }
+            if (this.headless)
+            {
+                throw new NotSupportedException("The track archives of Forza Horizon can be read, not written.");
+            }
             this.ClearHistory();
             string temp = path + ".tmp";
             using (Stream source = OpenRead(this.FilePath))
@@ -758,6 +774,21 @@ namespace ForzaStudio
             {
                 this.Parse(file);
             }
+        }
+
+        private static int DataOffsetOf(byte[] record)
+        {
+            int position = 46 + BitConverter.ToUInt16(record, 28), end = position + BitConverter.ToUInt16(record, 30);
+            while (position + 4 <= end)
+            {
+                int size = BitConverter.ToUInt16(record, position + 2);
+                if (BitConverter.ToUInt16(record, position) == 0x1123 && size == 4 && position + 8 <= end)
+                {
+                    return BitConverter.ToInt32(record, position + 4);
+                }
+                position += 4 + size;
+            }
+            return -1;
         }
 
         // Forza's central records carry an extra field 0x1123 (4 bytes) holding the absolute offset of

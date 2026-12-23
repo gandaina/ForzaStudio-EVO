@@ -152,26 +152,16 @@ namespace ForzaStudio
         // True when FM4 uses the mesh's material in a model of this kind and LOD (the tree is file > LODn > part > material).
         private bool IsUsedByFm4(TreeNode mesh)
         {
-            if (this.modelType == 1 && this.shaderProfile == ShaderProfile.Fm4)
-            {
-                return CarPort.IsFm4Material(mesh.Text, 1);
-            }
-            uint lod = 0;
+            int lod = 0;
             TreeNode lodNode = (mesh.Parent != null) ? mesh.Parent.Parent : null;
             if (lodNode != null && lodNode.Text.StartsWith("LOD"))
             {
-                uint.TryParse(lodNode.Text.Substring(3), out lod);
+                int.TryParse(lodNode.Text.Substring(3), out lod);
             }
-            if (this.IsWheelPartInCar(mesh) && ShaderProfiles.IsUsed(this.shaderProfile, Fm4MaterialUse.ListName(true, this.materialFile, lod), mesh.Text))
-            {
-                return true;
-            }
-            return ShaderProfiles.IsUsed(this.shaderProfile, Fm4MaterialUse.ListName(this.materialWheels, this.materialFile, lod), mesh.Text);
+            return MaterialRule.IsUsed(this.shaderProfile, this.modelType, this.materialWheels, this.materialFile, lod, (mesh.Parent != null) ? mesh.Parent.Text : "", mesh.Text);
         }
 
-        // A "wheel" part inside a car model of another game: FM2's DLC cars (FER_F50GT1_DLC and the others) keep the
-        // wheel in the car carbin, while the lists were measured on the base cars, whose wheels are in Media\wheels. Its
-        // materials (rim, tire, inner_rim, blur_rim, blur_lip) are the game's wheel materials, not car ones.
+        // MaterialRule.IsUsed: the wheel inside a car model of another game.
         private bool IsWheelPartInCar(TreeNode mesh)
         {
             return this.shaderProfile != ShaderProfile.Fm4 && !this.materialWheels && mesh.Parent != null

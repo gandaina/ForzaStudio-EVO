@@ -425,15 +425,8 @@ namespace ForzaStudio
             {
                 return;
             }
-            try
-            {
-                this.scene.Update(true);
-                this.note.Invalidate();
-            }
-            catch (DeviceLostException)
-            {
-                this.scene.ResetGraphicsDevice();
-            }
+            this.scene.Update(true);
+            this.note.Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)

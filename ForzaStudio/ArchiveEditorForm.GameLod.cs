@@ -67,6 +67,7 @@ namespace ForzaStudio
             }
             this.gameLodMeshes.Clear();
             this.gameLodKinds.Clear();
+            this.gameLodData.Clear();
             this.gameLodFaces = 0;
             this.gameLodNote = "";
         }
@@ -107,6 +108,7 @@ namespace ForzaStudio
                     wanted.Add(new KeyValuePair<string, ShaderTextures.Kind>("", (lod == 0) ? ShaderTextures.Kind.Lod0 : ShaderTextures.Kind.Main));
                 }
                 bool thisFileShown = false;
+                System.Diagnostics.Stopwatch perf = PerfLog.Start();
                 List<string> shown = new List<string>();
                 foreach (KeyValuePair<string, ShaderTextures.Kind> file in wanted)
                 {
@@ -121,6 +123,7 @@ namespace ForzaStudio
                     int faces = this.AddGameLodFile(entry, lod, file.Value);
                     shown.Add(faces < 0 ? fileName + " (unreadable)" : string.Format("{0} ({1:N0} faces)", fileName, faces));
                 }
+                PerfLog.Write("gamelod.show", this.currentEntry.Name.Substring(this.currentEntry.Name.LastIndexOf('/') + 1), perf, "lod=" + lod + " files=" + shown.Count);
                 if (!thisFileShown)
                 {
                     // This file has no part in that LOD: its own parts are hidden, the others are drawn alone.
@@ -197,12 +200,14 @@ namespace ForzaStudio
                             mesh.SubIndex = k;
                             mesh.Technique = ShaderSettings.TechniqueName(sub.Name, entry.Name);
                             mesh.Settings = ShaderValues(settings, mesh.Technique ?? mesh.MaterialName);
+                            mesh.Unused = !MaterialRule.IsUsed(this.shaderProfile, 0, false, entry.Name, sub.Lod, section.Name, sub.Name);
                             TreeNode node = new TreeNode(sub.Name);
                             node.Tag = mesh;
                             node.Checked = true;
                             root.Nodes.Add(node);
                             this.gameLodMeshes.Add(mesh);
                             this.gameLodKinds[mesh] = kind;
+                            this.gameLodData[mesh] = data;
                             faces += mesh.FaceCount;
                         }
                     }

@@ -100,12 +100,14 @@ namespace ForzaStudio
             this.AddGizmoToolButtons(toolbar);      // Select / Move / Rotate / Scale, as in 3ds Max
             toolbar.Items.Add(this.btnWireframe);
             toolbar.Items.Add(this.btnTextures);
+            toolbar.Items.Add(this.BuildRealisticButton());     // the Game view's materials, or the simple look
             toolbar.Items.Add(this.cmbCameraSpeed);
             toolbar.Items.Add(new ToolStripLabel("FOV"));
             toolbar.Items.Add(this.fovHost);
             toolbar.Items.Add(this.lblCameraFov);
             toolbar.Items.Add(this.BuildGoToCameraButton());
             toolbar.Items.Add(this.BuildGameLodCombo());
+            toolbar.Items.Add(this.BuildGameViewButton());  // the whole car, its own window
             toolbar.Items.Add(this.BuildHelpButton());      // F1: the list of the viewport commands
             this.lblModelInfo = new ToolStripLabel();
             this.lblModelInfo.Alignment = ToolStripItemAlignment.Right;
@@ -220,12 +222,22 @@ namespace ForzaStudio
 
         private void ShowModel(string name, byte[] data)
         {
-            this.ClearModel();
-            this.tvModel.BeginUpdate();
-            bool updating = true;
+            System.Diagnostics.Stopwatch perf = PerfLog.Start();
+            if (this.scene != null)
+            {
+                this.scene.BeginLoad();   // one redraw, when everything is loaded (a new scene does it in ShowModelCore)
+            }
+            bool updating = false;
             try
             {
+                this.ClearModel();
+                this.tvModel.BeginUpdate();
+                updating = true;
                 this.ShowModelCore(name, data, ref updating);
+                this.ShowFirstColor(name);   // a car opened from the database: its first factory colour
+                this.LoadRealCar();          // its rows before the first picture: nothing changes once the car is on show
+                PerfLog.Write("model.show", name, perf, "bytes=" + (data != null ? data.Length : 0));
+                PerfLog.ModelShown(name, perf);
             }
             finally
             {
@@ -233,6 +245,10 @@ namespace ForzaStudio
                 if (updating)
                 {
                     this.tvModel.EndUpdate();
+                }
+                if (this.scene != null)
+                {
+                    this.scene.EndLoad();
                 }
             }
         }
@@ -283,6 +299,8 @@ namespace ForzaStudio
                 }
             }
             this.tvModel.Nodes.Add(root);
+            this.realLods = null;
+            this.RealisticModelOpened(data);
             this.LoadDamageInfo(data);
             this.MarkUnknownMaterials(data, root);
             this.ApplyShaderSettingsToMeshes();
@@ -311,6 +329,8 @@ namespace ForzaStudio
                 // Only possible once the view is visible and laid out.
                 this.splitModel.SplitterDistance = Math.Min(260, Math.Max(this.splitModel.Width / 3, 50));
                 this.scene = new RenderScene(ref this.tvModel, ref this.pnlViewport);
+                this.scene.BeginLoad();   // ShowModel ends it
+                this.RealisticChanged();
                 this.scene.ShowWireframe = this.btnWireframe.Checked;
                 this.scene.Camera.FieldOfViewDegrees = this.trkFov.Value;
             }
@@ -384,6 +404,7 @@ namespace ForzaStudio
             this.previewPart = null;
             this.ResetGameLod();
             this.MeshEditReset();
+            this.ForgetRealistic();
             foreach (ForzaMesh mesh in GetMeshes(this.tvModel.Nodes, false))
             {
                 mesh.Dispose();
@@ -531,28 +552,21 @@ namespace ForzaStudio
             {
                 return;
             }
-            try
+            Camera camera = this.scene.Camera;
+            camera.SpeedScale = ((ComboBoxItem<float>) this.cmbCameraSpeed.SelectedItem).Value;
+            // No camera move from the keyboard (user 2026-11-16: "niente movimenti da tasti"): the mouse moves the
+            // view, Q / W / E / R are the Select / Move / Rotate / Scale tools as in 3ds Max (HandleGizmoKey).
+            // one redraw per tick at most, however many preview changes asked for it (docs/UI_WORKFLOW.md A.3)
+            bool redraw = this.viewRedrawWanted;
+            this.viewRedrawWanted = false;
+            redraw |= this.RefreshGizmo();      // the Move arrows follow the part and the zoom
+            this.scene.Update(redraw);
+            // The wheel zooms by changing the FOV; show where it is.
+            this.SyncViewButtons();
+            string fov = camera.Orthographic ? string.Format("{0:0.##} m high", camera.OrthoHeight) : string.Format("{0:0.#}\u00B0", camera.FieldOfViewDegrees);
+            if (this.lblCameraFov.Text != fov)
             {
-                Camera camera = this.scene.Camera;
-                camera.SpeedScale = ((ComboBoxItem<float>) this.cmbCameraSpeed.SelectedItem).Value;
-                // No camera move from the keyboard (user 2026-11-16: "niente movimenti da tasti"): the mouse moves the
-                // view, Q / W / E / R are the Select / Move / Rotate / Scale tools as in 3ds Max (HandleGizmoKey).
-                // one redraw per tick at most, however many preview changes asked for it (docs/UI_WORKFLOW.md A.3)
-                bool redraw = this.viewRedrawWanted;
-                this.viewRedrawWanted = false;
-                redraw |= this.RefreshGizmo();      // the Move arrows follow the part and the zoom
-                this.scene.Update(redraw);
-                // The wheel zooms by changing the FOV; show where it is.
-                this.SyncViewButtons();
-                string fov = camera.Orthographic ? string.Format("{0:0.##} m high", camera.OrthoHeight) : string.Format("{0:0.#}\u00B0", camera.FieldOfViewDegrees);
-                if (this.lblCameraFov.Text != fov)
-                {
-                    this.lblCameraFov.Text = fov;
-                }
-            }
-            catch (DeviceLostException)
-            {
-                this.scene.ResetGraphicsDevice();
+                this.lblCameraFov.Text = fov;
             }
         }
 
