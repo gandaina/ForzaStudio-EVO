@@ -74,6 +74,10 @@ not checked). **Not in the FM4 xex** (named only by hash, from the pattern): `BO
 `FLOAT_MIN/MAX_OIL_PRESSURE/OIL_TEMP/WATER_TEMP`, `LIST_OIL_TEMP_UNITS`, `LIST_WATER_TEMP_UNITS`: FM4 never reads them, so an oil / water
 **number** stays as the dash draws it (only the bars are driven). Harness: `E:\DEV\fm4dev\XexCars\anark` (hashmatch, guess, units).
 
+**Shift lights (2026-12-19, read in default.xex, not yet checked in game).** The dash update 82368BF8 sends `CONTROL_SHIFT_LIGHTS` the value rpm / (car's max rpm x 0.9) (call at 82369A88, the 0.9
+is the double at 820323A8; that the divisor is the redline is deduced); 826373C8 plays `PROGRESS` up to 1.0 and switches to `FLASH` above it. An element visible only in `FLASH` is so a shift sign that follows car and camshaft.
+The same update function has no code for the oil / water bars.
+
 Gauges with a bar (oil / water temp, fuel) also have their own behaviour (contract `PROGRESS_BAR`, target `parent` = the gauge) and opacity animation tracks on their Fill1..Fill8 elements.
 
 ## .bgf tail (after the graph), five blocks of `u32 size + bytes`
