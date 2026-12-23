@@ -16,6 +16,15 @@ namespace ForzaStudio
     {
         private void LiveryMasks(ForzaZip car, string prefix)
         {
+            LiveryMasks(car, prefix, null, this.LiveryMasksOn, delegate(string format, object[] args) { this.Line(format, args); });
+        }
+
+        internal delegate void LogLine(string format, params object[] args);
+
+        // Shared with the direct FH -> FM3 port (CarPortToFm3): mainModel = the model to make them from when the car zip's
+        // prefix.carbin is not in a form the generator reads (the FH model before its FM3 conversion); null = that file.
+        internal static void LiveryMasks(ForzaZip car, string prefix, CarbinModel mainModel, bool on, LogLine log)
+        {
             ForzaZip.Entry xmlEntry = car.Find("LiveryMasks/Masks.xml");
             string folder = "LiveryMasks/";
             int usable = 0;
@@ -38,38 +47,38 @@ namespace ForzaStudio
                 }
                 catch (XmlException ex)
                 {
-                    this.Line("livery masks: the source's Masks.xml does not read ({0}), made from the model", ex.Message);
+                    log("livery masks: the source's Masks.xml does not read ({0}), made from the model", ex.Message);
                 }
             }
             if (usable > 0)
             {
                 return;
             }
-            if (!this.LiveryMasksOn)
+            if (!on)
             {
-                this.Line("livery masks: the source has none and making them is off for this port: the car keeps none");
+                log("livery masks: the source has none and making them is off for this port: the car keeps none");
                 return;
             }
             ForzaZip.Entry model = car.Find(prefix + ".carbin");
             if (model == null)
             {
-                this.Line("WARNING livery masks: the source has none and the car zip has no {0}.carbin to make them from", prefix);
+                log("WARNING livery masks: the source has none and the car zip has no {0}.carbin to make them from", prefix);
                 return;
             }
             LiveryMaskGenerator.Result masks;
             try
             {
                 // On the car's own UVs, before BrakeAtlas: when it widens the atlas it widens these masks too (WidenLiveryMasks).
-                masks = LiveryMaskGenerator.Generate(new CarbinModel(car.Read(model)));
+                masks = LiveryMaskGenerator.Generate(mainModel ?? new CarbinModel(car.Read(model)));
             }
             catch (Exception ex)
             {
-                this.Line("WARNING livery masks: the source has none and making them failed ({0}); the livery editor stays off for this car", ex.Message);
+                log("WARNING livery masks: the source has none and making them failed ({0}); the livery editor stays off for this car", ex.Message);
                 return;
             }
             if (!masks.AnyValid)
             {
-                this.Line("livery masks: the source has none and the model has no paint (body, body_2, body_3) to make them from");
+                log("livery masks: the source has none and the model has no paint (body, body_2, body_3) to make them from");
                 return;
             }
             List<string> made = new List<string>();
@@ -104,10 +113,10 @@ namespace ForzaStudio
             {
                 car.Add(folder + "Masks.xml", masks.Xml());
             }
-            this.Line("livery masks: the source has none; made from the car's paint: {0} (Wing invalid)", string.Join(", ", made.ToArray()));
+            log("livery masks: the source has none; made from the car's paint: {0} (Wing invalid)", string.Join(", ", made.ToArray()));
             foreach (string line in masks.Log)
             {
-                this.Line("  {0}", line);
+                log("  {0}", line);
             }
         }
     }

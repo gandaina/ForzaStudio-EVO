@@ -130,6 +130,11 @@ namespace ForzaStudio
                 {
                     throw new InvalidOperationException("The source ET has no exhaust HT.");
                 }
+                if (this.IsPlaceholderHt(exh))
+                {
+                    // R23 (2026-12-15): a bank named "NA" gave FM2 a disc read error (2026-11-27, D17); no exhaust = no FM2 bank
+                    throw new InvalidOperationException("The source ET has no exhaust sound: every level is " + exh + " (the NA.fsb placeholder).");
+                }
                 Bank same = banks.Find(delegate(Bank b) { return b.Exhaust == exh && b.Intake == intake && b.Ambient == amb; });
                 if (same == null)
                 {
@@ -242,7 +247,11 @@ namespace ForzaStudio
         // The HT of a role at an upgrade level. "NA.xml" means "no bank on this level" (FH1 ETs: Exhaust / EngineIntake L0 = NA.xml,
         // L1-L3 real, AUD_R8GT_11): the port built a bank "NA" out of it, which gave FM2 a disc read error (2026-11-27). Such a
         // level takes the nearest level with a real HT (the lower one first on a tie); none at all = no HT.
-        private static string UpgradeHt(XElement et, string role, int level)
+        // 2026-12-15, R23: an HT of the NA.fsb placeholder bank (NA_Int_HT.xml...: FH1 traffic FOR_TaurusSHO_10, intake L0-L3 and
+        // ambient) is a level with no bank too: the nearest real level, as D17; with none at all the placeholder HT stays (its
+        // DSP is the only one when the ET has no EmissionGroups) and BuildBank leaves its group out. Without placeholder HTs
+        // the result is the one before.
+        private string UpgradeHt(XElement et, string role, int level)
         {
             XElement upgrade = et.Element(role) == null ? null : et.Element(role).Element("Upgrade");
             if (upgrade == null)
@@ -250,10 +259,11 @@ namespace ForzaStudio
                 return null;
             }
             string name = (string) upgrade.Attribute("L" + level.ToString(CultureInfo.InvariantCulture)) ?? (string) upgrade.Attribute("L0");
-            if (!IsNoBank(name))
+            if (!IsNoBank(name) && !this.IsPlaceholderHt(name))
             {
                 return name;
             }
+            string placeholder = IsNoBank(name) ? null : name;
             for (int distance = 1; distance < 4; distance++)
             {
                 foreach (int other in new int[] { level - distance, level + distance })
@@ -261,16 +271,32 @@ namespace ForzaStudio
                     string near = (other < 0 || other > 3) ? null : (string) upgrade.Attribute("L" + other.ToString(CultureInfo.InvariantCulture));
                     if (!IsNoBank(near))
                     {
-                        return near;
+                        if (!this.IsPlaceholderHt(near))
+                        {
+                            return near;
+                        }
+                        placeholder = placeholder ?? near;
                     }
                 }
             }
-            return null;
+            return placeholder;
         }
 
         private static bool IsNoBank(string ht)
         {
             return string.IsNullOrEmpty(ht) || string.Equals(ht, "NA.xml", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // NA.fsb: the "no sound on this channel" bank of NA_EngAmb / NA_Int / NA_Exh_HT.xml (FM4, FH1, FH2), never a file.
+        private static bool IsPlaceholderBank(string bank)
+        {
+            return string.Equals(bank, "NA.fsb", StringComparison.OrdinalIgnoreCase) || string.Equals(bank, "NA", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool IsPlaceholderHt(string ht)
+        {
+            XElement source = this.SourceHt(ht);
+            return source != null && IsPlaceholderBank((string) source.Attribute("name"));
         }
 
         private XElement SourceHt(string name)
@@ -310,6 +336,14 @@ namespace ForzaStudio
                 if (!file.EndsWith(".fsb", StringComparison.OrdinalIgnoreCase))
                 {
                     file += ".fsb";
+                }
+                if (IsPlaceholderBank(file))
+                {
+                    // 2026-12-15, R23: NA.fsb (NA_EngAmb / NA_Int / NA_Exh_HT.xml, empty groups) is FM4's / FH's "no sound on this
+                    // channel" placeholder, no game has the file (CarPort.Sound, CarPortToFm3.EnsureBank). UpgradeHt kept it only
+                    // because no level has a real HT (its DSP still serves): the group is left out, as for a level with no HT (D17)
+                    this.Log.Add(string.Format("bank {0}: {1} of {2} = NA.fsb, the \"no sound on this channel\" placeholder (no level has a real one): left out, as a level with no HT (D17)", bank.Name, role[1], role[0]));
+                    continue;
                 }
                 List<short[]>[] channels = this.Decode(file);
                 int samples = channels[0].Count;

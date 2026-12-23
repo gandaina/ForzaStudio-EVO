@@ -57,7 +57,13 @@ namespace ForzaStudio
                 }
                 texture.WriteLevelBlocks(level, blocks);
             }
-            byte[] result = texture.ToBytes();
+            return PlainHeader(texture.ToBytes());
+        }
+
+        // FM3's header on an xds: no gamma sign, AS_16 DXT1 / DXT4_5 -> plain (FM3's own car textures, rotor0.xds). Also for a texture
+        // made in FM3's colour form (XdsTexture.Create writes the AS_16 formats): the FM2 -> FM3 brake atlas.
+        internal static byte[] PlainHeader(byte[] result)
+        {
             result[0x1F] = (byte) (result[0x1F] & 0x03);   // no gamma sign
             int format = result[0x23] & 0x3F;
             if (format == 0x33 || format == 0x35)
@@ -65,6 +71,13 @@ namespace ForzaStudio
                 result[0x23] = (byte) ((result[0x23] & 0xC0) | (format - 0x21));   // AS_16 DXT1 / DXT4_5 -> plain
             }
             return result;
+        }
+
+        // A colour 0xRRGGBB of FM4's texture form in FM3's, channel by channel through the same curve as the textures (the caliper
+        // colour painted on an FM3-form brake atlas: the FM4 / FH route paints it in FM4's form and converts the texture after).
+        internal static int ColourFromMotorsport4(int rgb)
+        {
+            return (Gamma360ToSrgb[(rgb >> 16) & 0xFF] << 16) | (Gamma360ToSrgb[(rgb >> 8) & 0xFF] << 8) | Gamma360ToSrgb[rgb & 0xFF];
         }
 
         // DXN (x in red, y in green) -> DXT1 with z rebuilt in blue, level by level.

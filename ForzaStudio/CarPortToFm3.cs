@@ -6,6 +6,7 @@ namespace ForzaStudio
     using System.IO;
     using System.Linq;
     using System.Text;
+    using System.Text.RegularExpressions;
 
     // Brings a car from Forza Motorsport 4 into Forza Motorsport 3 (docs/PORT_FM4_TO_FM3.md). Everything is written under
     // OutputRoot (a copy of the FM3 folder's Media layout: the car and wheel zips, gamedb.slt, the string tables, zipmanifest.xml),
@@ -41,10 +42,13 @@ namespace ForzaStudio
         public readonly StringBuilder Report = new StringBuilder();
 
         private SqliteDatabase source;
+        private ForzaGame sourceGame;   // Motorsport4, or Horizon1 / Horizon2 read directly
         private SqliteDatabase target;
         private long carId;
         private long donorId;
         private bool inFm3;   // FM3 already has a car of this MediaName (read before the port writes its rows)
+        public CarPort.BrakeChoice Brakes;   // FH traffic car: the generic brakes chosen in the window (null = by the car's own data)
+        private bool cockpitFromLod1;   // FH traffic car: its _cockpit was rebuilt from LOD 1 (CarPort.HorizonTrafficModels)
         private string carName;
         private string donorZip;
         private readonly List<string> newZips = new List<string>();
@@ -77,28 +81,49 @@ namespace ForzaStudio
             {
                 throw new InvalidOperationException("OutputRoot is required: the FM3 folder is not written.");
             }
-            if (GameInfo.Detect(this.SourceRoot) != ForzaGame.Motorsport4 || GameInfo.Detect(this.TargetRoot) != ForzaGame.Motorsport3)
+            this.sourceGame = GameInfo.Detect(this.SourceRoot);
+            // FH1 / FH2 read directly (direct ports, user rule 2026-12-10: no port through FM4; docs/DIRECT_PORTS.md phase 3; the FM3
+            // window sends FH cars here since step 7, 2026-12-11).
+            bool horizon = this.sourceGame == ForzaGame.Horizon1 || this.sourceGame == ForzaGame.Horizon2;
+            // FM2 game folder read directly too (direct ports, fm2tofm3 prototype 2026-12-12): CarPortToFm3.Motorsport2.cs.
+            bool motorsport2 = this.IsMotorsport2Source;
+            if ((this.sourceGame != ForzaGame.Motorsport4 && !horizon && !motorsport2) || GameInfo.Detect(this.TargetRoot) != ForzaGame.Motorsport3)
             {
-                throw new InvalidOperationException("The source must be a Forza Motorsport 4 folder and the target a Forza Motorsport 3 folder.");
+                throw new InvalidOperationException("The source must be a Forza Motorsport 4, Forza Horizon or Forza Motorsport 2 folder and the target a Forza Motorsport 3 folder.");
             }
             System.Diagnostics.Stopwatch lap = System.Diagnostics.Stopwatch.StartNew();
             List<KeyValuePair<string, double>> times = new List<KeyValuePair<string, double>>();
-            this.source = SqliteDatabase.FromBytes(File.ReadAllBytes(this.Db(this.SourceRoot)));
-            if (this.PackRoot != null)
+            if (!motorsport2)
             {
-                DlcSource.MergeRows(this.source, this.Db(this.PackRoot));
+                this.source = SqliteDatabase.FromBytes(File.ReadAllBytes(this.Db(this.SourceRoot)));
+                if (this.PackRoot != null)
+                {
+                    DlcSource.MergeRows(this.source, this.Db(this.PackRoot));
+                }
             }
             this.target = SqliteDatabase.FromBytes(File.ReadAllBytes(this.Read(this.Db(this.TargetRoot))));
             Lap(lap, times, "open databases");
             try
             {
-                long sourceId = Convert.ToInt64(this.Need(this.source.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", this.MediaName), "the FM4 database has no car " + this.MediaName));
+                if (motorsport2)
+                {
+                    // An FM2 car's rows in FM3's form: FM3's database with the FM3 donor's row renamed to the car, then the FM2 values
+                    // put on it after the renumbering (Motorsport2Data). No FM4 database anywhere.
+                    this.ChooseDonor();
+                    this.carName = this.RenameTo ?? this.MediaName;
+                    if (this.RenameTo == null && (this.target.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", this.MediaName) != null || DlcCatalog.PackOf(ForzaGame.Motorsport3, this.MediaName) != null))
+                    {
+                        this.carName = CarPortViaFm4.Renamed(this.MediaName, "_FM2");   // _FM2 as the FM4 window and the old chain
+                    }
+                    this.source = this.Motorsport2SourceDatabase();
+                }
+                long sourceId = Convert.ToInt64(this.Need(this.source.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", motorsport2 ? this.carName : this.MediaName), "the source database has no car " + this.MediaName));
                 this.ChooseDonor();
                 this.carName = this.RenameTo ?? this.MediaName;
                 this.inFm3 = this.target.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", this.MediaName) != null;
                 if (this.RenameTo == null && (this.target.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", this.MediaName) != null || DlcCatalog.PackOf(ForzaGame.Motorsport3, this.MediaName) != null))   // also a car of FM3's second disc or DLC
                 {
-                    this.carName = this.MediaName + "_FM4";
+                    this.carName = horizon ? CarPortViaFm4.Renamed(this.MediaName, "_FH") : motorsport2 ? CarPortViaFm4.Renamed(this.MediaName, "_FM2") : this.MediaName + "_FM4";   // _FH / _FM2 as the FM4 window and the old chain
                 }
                 DbIds.PackContent = null;
                 this.carId = DbIds.Next(this.target, "Data_Car", "Id", ForzaGame.Motorsport3);
@@ -164,10 +189,14 @@ namespace ForzaStudio
                 }
                 this.donorId = Convert.ToInt64(this.donorDb.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", this.DonorMediaName));
                 this.source.Execute("UPDATE Data_Car SET MediaName = ? WHERE Id = ?", this.carName, sourceId);
-                this.Line("car {0} ported as {1}: FM3 id {2} (FM4 id {3}), donor {4} (id {5})", this.MediaName, this.carName, this.carId, sourceId, this.DonorMediaName, this.donorId);
+                this.Line("car {0} ported as {1}: FM3 id {2} (" + this.SourceGameName + " id {3}), donor {4} (id {5})", this.MediaName, this.carName, this.carId, sourceId, this.DonorMediaName, this.donorId);
                 foreach (string line in DbIds.RenumberCar(this.source, sourceId, this.carId))
                 {
                     this.Line("  {0}", line);
+                }
+                if (motorsport2)
+                {
+                    this.Motorsport2Data();   // the FM2 car's own values on its FM3-form rows (after the renumbering: the ids are the car's)
                 }
                 Lap(lap, times, "setup (donor, ids against the installed packs, renumbering)");
                 this.PortDatabase();
@@ -251,9 +280,75 @@ namespace ForzaStudio
                 this.DriveConversion();     // after the car's row: the conversion reads its engine placement
             }
             this.PortWheel(from, to);
+            if (this.IsMotorsport2Source)
+            {
+                // FM2: the camera rows are the FM3 donor's (FM3's own meaning), the FM4 -> FM3 handling rules do not apply; FM3's game
+                // constants instead (Motorsport2Constants), then the class and the suspension by FM3 class from FM2's scale.
+                this.Motorsport2Constants();
+                this.Motorsport2Positions();
+                this.Motorsport2ArcadeLevel();
+                this.ComputePerformance();
+                this.TuneSuspensionFromMotorsport2();
+                return;
+            }
             this.CockpitCamera();
             this.TuneForMotorsport3();
             this.ComputePerformance();
+            if (this.IsHorizonSource)
+            {
+                this.TuneSuspensionByMotorsport3Class();
+            }
+            this.GenericUpgrades();     // R32: an FH traffic car's stock-only parts get the generic levels (CarUpgrades)
+        }
+
+        // Springs, dampers and anti-roll bars of an FH car (FH's are on FM4's scale: equal on 100 % of the cars FH1 / FH2 and FM4 share)
+        // by FM3's OWN class (user 2026-12-11): the class Fm3Perf just stored (its PI reads no spring, damper or bar, so the order is
+        // safe; it matches FM3's database class on 313 of 315 cars), with the ratios refitted per FM3 class on the 315 cars FM3 and
+        // FM4 share (E:\DEV\fm4dev\DirectPorts\fm3class: same definition as the FM4-class tables, upper median FM4 / FM3 of the stock
+        // rows; that definition gives the FM4-class constants exactly). No FM4 class, no FM4 PI at port time.
+        // FM3 class:                                                     F      E      D      C      B      A      S      R3     R2     R1
+        private static readonly double[] Fm3SpringRatio = { 0.748, 0.748, 0.805, 0.805, 0.857, 0.903, 0.903, 0.941, 0.842, 1.0 };
+        private static readonly double[] Fm3BumpRatio = { 1.153, 1.153, 1.196, 1.196, 1.235, 1.267, 1.267, 1.293, 1.193, 1.333 };
+        private static readonly double[] Fm3ReboundRatio = { 0.865, 0.865, 0.897, 0.897, 0.926, 0.95, 0.95, 0.97, 0.895, 1.0 };
+        private static readonly double[] Fm3SwayFrontRatio = { 1.044, 1.044, 1.124, 1.124, 1.197, 1.197 };   // FM3 has bar rows F..A only
+        private static readonly double[] Fm3SwayRearRatio = { 0.851, 0.851, 0.916, 0.916, 0.976, 0.976 };
+
+        private void TuneSuspensionByMotorsport3Class()
+        {
+            object cls = this.target.Scalar("SELECT ClassID FROM Data_Car WHERE Id = ?", this.carId);
+            if (cls == null || cls is DBNull)
+            {
+                this.Line("  WARNING FM3 handling: no class for the car, springs, dampers and bars left on FH's scale");
+                return;
+            }
+            int c = (int) Math.Max(0, Math.Min(9, Convert.ToInt64(cls, CultureInfo.InvariantCulture)));
+            this.TuneSuspension(c, Fm3SpringRatio, Fm3BumpRatio, Fm3ReboundRatio, Fm3SwayFrontRatio, Fm3SwayRearRatio, "FM3 class");
+        }
+
+        // Spring rates, dampers and anti-roll bars of the car's rows divided by the class ratios (FM4 scale -> FM3 scale).
+        private void TuneSuspension(int c, double[] springs, double[] bumps, double[] rebounds, double[] swayFront, double[] swayRear, string kind)
+        {
+            long low = this.carId * 1000;
+            long high = low + 999;
+            double spring = 1 / springs[c];
+            double bump = 1 / bumps[c];
+            double rebound = 1 / rebounds[c];
+            this.target.Execute(CarPort.ScaleSql("List_SpringDamperPhysics", "SpringRate", "SpringDamperPhysicsID"), spring, spring, spring, low, high);
+            this.target.Execute(CarPort.ScaleSql("List_SpringDamperPhysics", "DampenBumpRate", "SpringDamperPhysicsID"), bump, bump, bump, low, high);
+            this.target.Execute(CarPort.ScaleSql("List_SpringDamperPhysics", "DampenReboundRate", "SpringDamperPhysicsID"), rebound, rebound, rebound, low, high);
+            this.Line("  FM3 handling: spring rates / {0}, dampers bump / {1}, rebound / {2} ({3} {4})", springs[c], bumps[c], rebounds[c], kind, c);
+            if (c < swayFront.Length)
+            {
+                double front = 1 / swayFront[c];
+                double rear = 1 / swayRear[c];
+                this.target.Execute(CarPort.ScaleSql("List_AntiSwayPhysics", "SwaybarStiffness", "AntiSwayPhysicsID"), front, front, front, low, low + 99);
+                this.target.Execute(CarPort.ScaleSql("List_AntiSwayPhysics", "SwaybarStiffness", "AntiSwayPhysicsID"), rear, rear, rear, low + 100, low + 199);
+                this.Line("  FM3 handling: anti-roll bars front / {0}, rear / {1}", swayFront[c], swayRear[c]);
+            }
+            else
+            {
+                this.Line("  FM3 handling: anti-roll bars left as they are ({0} {1}: ratios known for classes 0-{2})", kind, c, swayFront.Length - 1);
+            }
         }
 
 
@@ -272,28 +367,11 @@ namespace ForzaStudio
                 this.target.Execute("UPDATE List_UpgradeCarBodyWeight SET CMHeight = round(CMHeight - ?, 4) WHERE CarBodyID BETWEEN ? AND ?", height, low, high);
                 this.Line("  FM3 handling: CMHeight - stock ride height {0:0.000} m", height);
             }
-            if (cls != null && !(cls is DBNull))
+            if (cls != null && !(cls is DBNull) && !this.IsHorizonSource)
             {
+                // FM4 source: its ClassID is FM4's class, the key of the ratios measured FM3 -> FM4.
                 int c = (int) Math.Max(0, Math.Min(9, Convert.ToInt64(cls, CultureInfo.InvariantCulture)));
-                double spring = 1 / CarPort.SpringClassRatio[c];
-                double bump = 1 / CarPort.DamperBumpRatio[c];
-                double rebound = 1 / CarPort.DamperReboundRatio[c];
-                this.target.Execute(CarPort.ScaleSql("List_SpringDamperPhysics", "SpringRate", "SpringDamperPhysicsID"), spring, spring, spring, low, high);
-                this.target.Execute(CarPort.ScaleSql("List_SpringDamperPhysics", "DampenBumpRate", "SpringDamperPhysicsID"), bump, bump, bump, low, high);
-                this.target.Execute(CarPort.ScaleSql("List_SpringDamperPhysics", "DampenReboundRate", "SpringDamperPhysicsID"), rebound, rebound, rebound, low, high);
-                this.Line("  FM3 handling: spring rates / {0}, dampers bump / {1}, rebound / {2} (FM4 class {3})", CarPort.SpringClassRatio[c], CarPort.DamperBumpRatio[c], CarPort.DamperReboundRatio[c], c);
-                if (c < CarPort.SwayFrontRatio.Length)
-                {
-                    double front = 1 / CarPort.SwayFrontRatio[c];
-                    double rear = 1 / CarPort.SwayRearRatio[c];
-                    this.target.Execute(CarPort.ScaleSql("List_AntiSwayPhysics", "SwaybarStiffness", "AntiSwayPhysicsID"), front, front, front, low, low + 99);
-                    this.target.Execute(CarPort.ScaleSql("List_AntiSwayPhysics", "SwaybarStiffness", "AntiSwayPhysicsID"), rear, rear, rear, low + 100, low + 199);
-                    this.Line("  FM3 handling: anti-roll bars front / {0}, rear / {1}", CarPort.SwayFrontRatio[c], CarPort.SwayRearRatio[c]);
-                }
-                else
-                {
-                    this.Line("  FM3 handling: anti-roll bars left as they are (class {0}: ratios known for classes 0-6)", c);
-                }
+                this.TuneSuspension(c, CarPort.SpringClassRatio, CarPort.DamperBumpRatio, CarPort.DamperReboundRatio, CarPort.SwayFrontRatio, CarPort.SwayRearRatio, "FM4 class");
             }
             this.target.Execute("UPDATE Data_Car SET SteerMaxAngle = round(SteerMaxAngle / 1.2, 4), SteerMaxAngVelTurning = CASE WHEN SteerMaxAngVelTurning = 105 THEN 70 ELSE SteerMaxAngVelTurning END, "
                 + "SteerMaxAngVelStraighten = CASE WHEN SteerMaxAngVelStraighten = 105 THEN 140 ELSE SteerMaxAngVelStraighten END, SteerAngVelCountersteer = CASE WHEN SteerAngVelCountersteer = 105 THEN 140 ELSE SteerAngVelCountersteer END WHERE Id = ?", this.carId);
@@ -573,6 +651,10 @@ namespace ForzaStudio
                 long engine = Convert.ToInt64(row[0], CultureInfo.InvariantCulture);
                 object media = this.source.Scalar("SELECT MediaName FROM Data_Engine WHERE EngineID = ?", engine);
                 object present = this.target.Scalar("SELECT MediaName FROM Data_Engine WHERE EngineID = ?", engine);
+                if (this.IsMotorsport2Source && this.Motorsport2SwapEngine(engine, present))
+                {
+                    continue;
+                }
                 if (present != null && media != null && string.Equals((string) present, (string) media, StringComparison.OrdinalIgnoreCase))
                 {
                     this.Line("  engine {0} ({1}): FM3's own", engine, present);
@@ -587,6 +669,12 @@ namespace ForzaStudio
                 {
                     this.CopyPowertrain(from, to, "Data_Engine", "EngineID", engine, Convert.ToInt64(replacement, CultureInfo.InvariantCulture));
                     long engineAs = this.MoveOutOfGameRange(to, "Data_Engine", "EngineID", "List_UpgradeEngine", engine);
+                    if (this.IsMotorsport2Source)
+                    {
+                        this.CopyMotorsport2TorqueCurves(to, engineAs);   // FM2's curves have FM3's layout: copied as they are
+                        this.Line("  engine {0} ({1}): not in FM3's folder, FM2's own (rows of {2} engine tables){3}", engine, media, this.copiedTables, (engineAs != engine) ? " as engine " + engineAs : "");
+                        continue;
+                    }
                     this.ConvertTorqueCurves(to, engineAs, Convert.ToInt64(replacement, CultureInfo.InvariantCulture));
                     this.Line("  engine {0} ({1}): not in FM3's folder, copied from FM4 (rows of {2} engine tables, torque curves converted){3}", engine, media, this.copiedTables,
                         (engineAs != engine) ? " as engine " + engineAs : "");
@@ -612,7 +700,7 @@ namespace ForzaStudio
                 {
                     this.CopyPowertrain(from, to, "Data_Drivetrain", "DrivetrainID", drivetrain, Convert.ToInt64(replacement, CultureInfo.InvariantCulture));
                     long drivetrainAs = this.MoveOutOfGameRange(to, "Data_Drivetrain", "DrivetrainID", "List_UpgradeDrivetrain", drivetrain);
-                    this.Line("  drivetrain {0}: not in FM3's folder, copied from FM4 (rows of {1} drivetrain tables){2}", drivetrain, this.copiedTables, (drivetrainAs != drivetrain) ? " as drivetrain " + drivetrainAs : "");
+                    this.Line("  drivetrain {0}: not in FM3's folder, copied from " + this.SourceGameName + " (rows of {1} drivetrain tables){2}", drivetrain, this.copiedTables, (drivetrainAs != drivetrain) ? " as drivetrain " + drivetrainAs : "");
                     continue;
                 }
                 this.target.Execute("UPDATE List_UpgradeDrivetrain SET DrivetrainID = ? WHERE Ordinal = ? AND DrivetrainID = ?", replacement, this.carId, drivetrain);
@@ -729,6 +817,24 @@ namespace ForzaStudio
             {
                 values[unicornIndex] = 0L;   // USER RULE 2026-11-30: a port never writes IsUnicorn = 1 (a unicorn is not sold in the dealer)
             }
+            // Body type and model family: FM4 / FH number them differently from FM3 (FamilyIds); FM2's are mapped by Fm2CarData.
+            if (!this.IsMotorsport2Source)
+            {
+                foreach (string column in FamilyIds.Columns)
+                {
+                    int index = toColumns.FindIndex(delegate(string c) { return string.Equals(c, column, StringComparison.OrdinalIgnoreCase); });
+                    if (index < 0 || values[index] == null || values[index] is DBNull || donor.Rows[0][index] == null)
+                    {
+                        continue;
+                    }
+                    long from = Convert.ToInt64(values[index], CultureInfo.InvariantCulture);
+                    string why;
+                    long to = FamilyIds.Map(this.source, this.SourceRoot, this.target, this.TargetRoot, column, from, this.MediaName, this.carId,
+                        Convert.ToInt64(donor.Rows[0][index], CultureInfo.InvariantCulture), out why);
+                    values[index] = to;
+                    this.Line("  Data_Car.{0}: {1} {2} -> FM3 {3} ({4})", column, this.SourceGameName, from, to, why);
+                }
+            }
             int priceIndex = toColumns.FindIndex(delegate(string c) { return string.Equals(c, "BaseCost", StringComparison.OrdinalIgnoreCase); });
             if (priceIndex >= 0 && this.Price.HasValue)
             {
@@ -753,7 +859,7 @@ namespace ForzaStudio
             // database step.
             this.target.Execute("DELETE FROM Data_Car WHERE Id = ?", this.carId);
             this.Insert("Data_Car", toColumns, values);
-            this.Line("  Data_Car: FM4 row on the FM3 row of {0} (GaugeID: the dash step sets it)", this.DonorMediaName);
+            this.Line("  Data_Car: " + this.SourceGameName + " row on the FM3 row of {0} (GaugeID: the dash step sets it)", this.DonorMediaName);
         }
 
         // PI, class, the five garage bars, Sim peaks, curb weight and weight distribution of the ported car: FM3's own
@@ -763,14 +869,18 @@ namespace ForzaStudio
         private void ComputePerformance()
         {
             double fm4 = Convert.ToDouble(this.source.Scalar("SELECT PerformanceIndex FROM Data_Car WHERE Id = ?", this.carId), CultureInfo.InvariantCulture);
+            if (this.IsMotorsport2Source)
+            {
+                fm4 = Convert.ToDouble(this.motorsport2Db.Scalar("SELECT PerformanceIndex FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", this.MediaName) ?? fm4, CultureInfo.InvariantCulture);   // FM2's own PI (the row's is the FM3 donor's)
+            }
             string problem;
             Fm3Perf.Result c = Fm3Perf.Store(this.target, this.carId, Path.Combine(this.TargetRoot, "Media"), out problem);
             if (c == null)
             {
-                this.Line("WARNING performance: NOT computed ({0}). PI, class, ratings and Sim peaks are still FM4's values (PI {1:0.000}): set them by hand", problem, fm4);
+                this.Line("WARNING performance: NOT computed ({0}). PI, class, ratings and Sim peaks are still {2}'s values (PI {1:0.000}): set them by hand", problem, fm4, this.SourceGameName);
                 return;
             }
-            this.Line("performance (FM3's own calculation): PI {0:0.000} (FM4) -> {1:0.0000} = {2} (lap {3:0.0} s), speed {4:0.00}, acceleration {5:0.00}, launch {6:0.00}, braking {7:0.00}, handling {8:0.00}, {9:0} kg, {10:0.0}% front",
+            this.Line("performance (FM3's own calculation): PI {0:0.000} (" + this.SourceGameName + ") -> {1:0.0000} = {2} (lap {3:0.0} s), speed {4:0.00}, acceleration {5:0.00}, launch {6:0.00}, braking {7:0.00}, handling {8:0.00}, {9:0} kg, {10:0.0}% front",
                 fm4, c.Pi, Fm3Perf.Shown(this.target, c.Pi), c.LapTime, c.SpeedRating, c.AccelerationRating, c.LaunchRating, c.BrakingRating, c.HandlingRating, c.Mass, c.FrontWeight * 100);
         }
 
@@ -1089,10 +1199,15 @@ namespace ForzaStudio
 
         private void BuildCarZip()
         {
+            if (this.IsMotorsport2Source)
+            {
+                this.BuildMotorsport2CarZip();   // CarPortToFm3.Motorsport2.cs
+                return;
+            }
             string path = this.FindSourceMedia("cars", this.MediaName);
             if (path == null)
             {
-                throw new InvalidOperationException("The FM4 folder has no zip for " + this.MediaName + ".");
+                throw new InvalidOperationException("The source folder has no zip for " + this.MediaName + ".");
             }
             ForzaZip from = new ForzaZip(path);
             ForzaZip donor = new ForzaZip(this.donorZip);
@@ -1102,6 +1217,37 @@ namespace ForzaStudio
             int models = 0;
             int textures = 0;
             int animations = 0;
+            bool horizon = this.IsHorizonSource;
+            CarbinModel horizonMain = null;
+            bool traffic = horizon && CarPort.HasPlaceholderCloseUp(path, this.MediaName);
+            Dictionary<string, byte[]> prepared = horizon ? this.PrepareHorizonModels(from, donor, oldPrefix, traffic, out horizonMain) : null;
+            if (horizon)
+            {
+                // The FH zip in memory with the prepared models, so the steps that work across files (traffic close-ups) run on FH
+                // models as the chain ran them on its FM4 stage.
+                ForzaZip stage = ForzaZip.CreateLike(from);
+                foreach (ForzaZip.Entry entry in from.Entries)
+                {
+                    byte[] data;
+                    if (!prepared.TryGetValue(entry.Name.ToLowerInvariant(), out data))
+                    {
+                        data = from.Read(entry);
+                    }
+                    stage.Add(entry.Name, data);
+                }
+                if (traffic)
+                {
+                    this.cockpitFromLod1 = CarPort.HorizonTrafficModels(stage, oldPrefix, donor, this.DonorMediaName.ToLowerInvariant(), this.Report, new List<string>());
+                    // Livery masks first, on the car's own UVs; the brake atlas then widens them with every LOD (user rule 2026-12-05).
+                    CarPort.LiveryMasks(stage, oldPrefix, null, true, delegate(string format, object[] args) { this.Line(format, args); });
+                    // Step 6b: placeholder brakes -> FM3's own generic brakes on the car's LOD 0 atlas (FM3 rotor0.xds, FH material table).
+                    CarPort.HorizonTrafficBrakes(stage, oldPrefix, this.TargetRoot, this.SourceRoot, this.source, this.target, this.carId, this.carName, this.Brakes, this.Report);
+                    ForzaZip.Entry mainEntry = stage.Find(oldPrefix + ".carbin");
+                    horizonMain = (mainEntry == null) ? null : new CarbinModel(stage.Read(mainEntry));
+                }
+                from = stage;
+                prepared = null;
+            }
             foreach (ForzaZip.Entry entry in from.Entries)
             {
                 string name = entry.Name.ToLowerInvariant();
@@ -1118,7 +1264,15 @@ namespace ForzaStudio
                 {
                     continue;   // FM3 keeps the dash outside the car zip (PortDash)
                 }
-                byte[] data = from.Read(entry);
+                if (name.StartsWith("stripped_") || name == "physicsdefinition.bin" || name == "manufacturercolors.xml")
+                {
+                    continue;   // FH only: stripped_* models are index-less copies, the other two FM3 does not read
+                }
+                byte[] data;
+                if (prepared == null || !prepared.TryGetValue(name, out data))
+                {
+                    data = from.Read(entry);
+                }
                 if (name == "shadersettings.xml" && donor.Find("shadersettings.xml") != null)
                 {
                     // FM4's file names FM4-only materials (lights_glass) and parameters; FM3's own car file names FM3's.
@@ -1128,7 +1282,7 @@ namespace ForzaStudio
                 if (name.EndsWith(".carbin"))
                 {
                     CarbinModel model = new CarbinModel(data);
-                    model.ConvertMotorsport4ToMotorsport3();
+                    ToMotorsport3(model);
                     this.RenameMaterials(model, name);
                     data = model.ToBytes();
                     // Every mesh into the draw pass of its FM3 material and every part's see-through flag as its meshes say
@@ -1154,6 +1308,14 @@ namespace ForzaStudio
                 }
                 else if (name == "carattribs.xml")
                 {
+                    if (horizon)
+                    {
+                        data = this.HorizonCarAttributes(data, donor);
+                    }
+                    else
+                    {
+                        data = this.Motorsport4CarAttributes(data);
+                    }
                     data = WithoutAnimations(data);
                 }
                 if (name.StartsWith(oldPrefix))
@@ -1168,9 +1330,352 @@ namespace ForzaStudio
             {
                 this.Line("car zip: {0} animation file(s) (.gr2, caranimationevents.xml) and CarAttribs <Animations> left out: FM3 has no moving parts, the parts stay still", animations);
             }
+            if (horizon)
+            {
+                this.HorizonCarSteps(car, donor, from, newPrefix, horizonMain, traffic);
+            }
             this.ReviewMaterials();
             this.SaveNew(car, target, null);
             this.PortDash(from);
+        }
+
+        private bool IsHorizonSource
+        {
+            get { return this.sourceGame == ForzaGame.Horizon1 || this.sourceGame == ForzaGame.Horizon2; }
+        }
+
+        private string SourceGameName
+        {
+            get { return (this.sourceGame == ForzaGame.Horizon1) ? "FH1" : (this.sourceGame == ForzaGame.Horizon2) ? "FH2" : (this.sourceGame == ForzaGame.Motorsport2) ? "FM2" : "FM4"; }
+        }
+
+        // An FH engine without its own engine tuning: the FM3 DONOR's stock engine tuning under the engine's name (FM3's own file, never
+        // another game's; the rule CarPort.Sound applies with the FM4 donor). Null when the donor's has none either.
+        private byte[] DonorEngineTuning(ForzaZip fm3Zip, string[] kind, string media)
+        {
+            object donorEngine = this.target.Scalar("SELECT e.MediaName FROM List_UpgradeEngine u JOIN Data_Engine e ON e.EngineID = u.EngineID WHERE u.Ordinal = ? AND u.IsStock = 1", this.donorId);
+            ForzaZip.Entry entry = (donorEngine as string == null) ? null : fm3Zip.Find((string) donorEngine + kind[2]);
+            if (entry == null)
+            {
+                return null;
+            }
+            this.Line("sound: {0}{1} = the FM3 donor's engine {2}{1} ({3} has none for this engine)", media, kind[2], donorEngine, this.SourceGameName);
+            return fm3Zip.Read(entry);
+        }
+
+        // FH source (direct port, docs/DIRECT_PORTS.md phase 3 step 1): the model steps the chain through FM4 made on its FM4-form
+        // stage, here on the FH models before their FM3 conversion (the editing code reads FH, not FM3): the FH "no geometry at
+        // this LOD" dummies out (CarPort.ConvertModel), FM4's long-mesh split as today (user 2026-12-11), and the cockpit parts
+        // the FM3 donor keeps in its _lod0 file moved there, headlights always (CarPort.MoveSectionsToLod0 with the FM3 donor's
+        // list, user 2026-12-11; not for traffic cars, their close-up files are rebuilt; Port.ini [Lod0] MoveSections = off
+        // keeps the FH layout). Brakes are left to their own converter. Returns the changed entries (lower-case names) and
+        // the main model in FH form (livery masks, collision).
+        private Dictionary<string, byte[]> PrepareHorizonModels(ForzaZip from, ForzaZip donor, string prefix, bool traffic, out CarbinModel main)
+        {
+            Dictionary<string, byte[]> changed = new Dictionary<string, byte[]>();
+            Dictionary<string, CarbinModel> models = new Dictionary<string, CarbinModel>();
+            List<string> touched = new List<string>();
+            main = null;
+            foreach (ForzaZip.Entry entry in from.Entries)
+            {
+                string name = entry.Name.ToLowerInvariant();
+                if (!name.EndsWith(".carbin") || name.StartsWith("stripped_") || name.Contains("_caliper") || name.Contains("_rotor"))
+                {
+                    continue;
+                }
+                CarbinModel model = new CarbinModel(from.Read(entry));
+                models[name] = model;
+                if (name == prefix + ".carbin")
+                {
+                    main = model;
+                }
+                int dummies = CarPort.RemoveHorizonLodDummies(model);
+                List<string[]> renamed;
+                List<string> split = model.SplitLongSubSections(out renamed, true);
+                if (dummies > 0)
+                {
+                    this.Line("  {0}: {1} FH LOD dummies left out (<part>_LODn: the part simply lacks that LOD)", name, dummies);
+                }
+                foreach (string line in split)
+                {
+                    this.Line("  {0}: long mesh split (FM4's rule, as the chain did): {1}", name, line);
+                }
+                if (dummies > 0 || split.Count > 0)
+                {
+                    touched.Add(name);
+                }
+            }
+            CarbinModel lod0, cockpit;
+            ForzaZip.Entry donorEntry = donor.Find(this.DonorMediaName.ToLowerInvariant() + "_lod0.carbin");
+            if (!traffic && PortSettings.Get("Lod0", "MoveSections", "on").ToLowerInvariant() != "off"
+                && models.TryGetValue(prefix + "_lod0.carbin", out lod0) && models.TryGetValue(prefix + "_cockpit.carbin", out cockpit) && donorEntry != null)
+            {
+                List<string> moved = CarPort.Lod0Moves(lod0, cockpit, new CarbinModel(donor.Read(donorEntry), true));
+                foreach (string name in moved)
+                {
+                    lod0.ImportSection(cockpit, name, name, false);
+                    cockpit.RemoveSection(name);
+                }
+                if (moved.Count > 0)
+                {
+                    touched.Add(prefix + "_lod0.carbin");
+                    touched.Add(prefix + "_cockpit.carbin");
+                    this.Line("lod0 parts: {0} moved from the cockpit file to the _lod0 file (the FM3 donor {1} keeps them there, headlights always; they deform in the LOD 0)", string.Join(", ", moved.ToArray()), this.DonorMediaName);
+                }
+            }
+            foreach (string name in touched)
+            {
+                changed[name] = models[name].ToBytes();
+            }
+            return changed;
+        }
+
+        // FH source (direct port step 2): the FH car's CarAttribs on the FM3 DONOR's file as the base, as the chain did on the FM4
+        // donor's (CarPort.ConvertCarAttributes: gauges with repeated ticks cut, driver / hands / steering wheel, Gauges and
+        // PartDropValues the car's; ConvertDamage: the car's damage, softer parts to the standard + ScalarBonus; no Animations,
+        // FM3 has no moving parts), backfire direction the car's own (CarPort.BackfireDirection). A donor without the file:
+        // the FH file as it is.
+        private byte[] HorizonCarAttributes(byte[] data, ForzaZip donor)
+        {
+            ForzaZip.Entry template = donor.Find("carattribs.xml");
+            if (template == null)
+            {
+                this.Line("carattribs.xml: the FM3 donor {0} has none: the FH file as it is", this.DonorMediaName);
+                return data;
+            }
+            string source = Encoding.UTF8.GetString(data);
+            List<string> kept = new List<string>();
+            string skeleton = Encoding.UTF8.GetString(donor.Read(template));
+            string from = this.DonorMediaName;
+            if (!IsFullMotorsport3Attributes(skeleton))
+            {
+                string other;
+                string text = this.FullMotorsport3Attributes(out other);
+                if (text != null)
+                {
+                    this.Line("carattribs.xml: the FM3 donor {0}'s file is a short / old one (no root Version 15 with <Gauges>, or zeroed damage): {1}'s is the base instead, so the car's driver, hands and gauges have their elements", this.DonorMediaName, other);
+                    skeleton = text;
+                    from = other;
+                }
+            }
+            byte[] converted = CarPort.ConvertCarAttributes(source, skeleton, false, this.Report, kept, true);
+            this.Line("carattribs.xml: the FM3 car {0}'s file with the car's values; the donor's: {1}", from, (kept.Count == 0) ? "nothing" : string.Join("; ", kept.ToArray()));
+            return Encoding.UTF8.GetBytes(this.Motorsport3AttributeShape(Encoding.UTF8.GetString(converted), source));
+        }
+
+        // A base the car's values fit into: FM3's full layout (root Version 15 with the <Gauges> block, 226 of 311 cars), not a short
+        // v3 / v4 file (no driver hands, no debris), a v10-v14 one (empty damage, gauges at the top level) or a zeroed block
+        // (<UseDamageValues/>, 37 cars) (fm3attribs survey 2026-12-11).
+        private static bool IsFullMotorsport3Attributes(string text)
+        {
+            return Regex.IsMatch(text, "<CarAttributes\\s+Version=\"15\"") && text.Contains("<Gauges>") && text.Contains("<DriverHandsOffset") && !text.Contains("<UseDamageValues");
+        }
+
+        // The first FM3 car (by name) whose carattribs.xml is a full one; null when none reads.
+        private string FullMotorsport3Attributes(out string car)
+        {
+            car = null;
+            string cars = Path.Combine(Path.Combine(this.TargetRoot, "Media"), "Cars");
+            string[] zips = Directory.Exists(cars) ? Directory.GetFiles(cars, "*.zip") : new string[0];
+            Array.Sort(zips, StringComparer.OrdinalIgnoreCase);
+            foreach (string zip in zips)
+            {
+                try
+                {
+                    ForzaZip other = new ForzaZip(zip);
+                    ForzaZip.Entry entry = other.Find("carattribs.xml");
+                    if (entry == null)
+                    {
+                        continue;
+                    }
+                    string text = Encoding.UTF8.GetString(other.Read(entry));
+                    if (IsFullMotorsport3Attributes(text))
+                    {
+                        car = Path.GetFileNameWithoutExtension(zip);
+                        return text;
+                    }
+                }
+                catch (Exception)
+                {
+                    // not a readable car zip: the next one
+                }
+            }
+            return null;
+        }
+
+        // An FM4 car's own carattribs in FM3's shape (direct ports 2026-12-11; was copied as FM4 has it, 11 extra gauges): FM3's elements are a
+        // strict subset of FM4's (fm3attribs survey, 300 FM3 / 316 FM4 files), so the car's file stays, only what FM3 never has goes
+        // (Motorsport3AttributeShape; Animations by WithoutAnimations after this) and the root Version 16 / 17 becomes 15, FM3's highest
+        // (226 of its files). Driver is Version 6 in both games. Every value is the car's own.
+        private byte[] Motorsport4CarAttributes(byte[] data)
+        {
+            string text = Encoding.UTF8.GetString(data);
+            string shaped = this.Motorsport3AttributeShape(text, text);
+            Match root = Regex.Match(shaped, "<CarAttributes\\s+Version=\"(\\d+)\"");
+            int version;
+            if (root.Success && int.TryParse(root.Groups[1].Value, out version) && version > 15)
+            {
+                shaped = shaped.Substring(0, root.Groups[1].Index) + "15" + shaped.Substring(root.Groups[1].Index + root.Groups[1].Length);
+                this.Line("  carattribs: root Version {0} -> 15 (FM3's highest)", version);
+            }
+            if (shaped == text)
+            {
+                return data;
+            }
+            this.Line("carattribs.xml: the car's own in FM3's shape");
+            return Encoding.UTF8.GetBytes(shaped);
+        }
+
+        // FM3's own carattribs (survey of its 300 files, E:\DEV\fm4dev\DirectPorts\fm3attribs): gauges Speed, Tach, Fuel, Boost only
+        // (FH's other 11 kinds out), no Version on DamageScrape, General = OpenCockpit only (no backfire attributes: FM3 has no
+        // flames), the car's own OpenCockpit when its file has one. FM3's standard damage is FM4's (131 cars, 5/35/98), so
+        // ConvertDamage's constants hold as they are.
+        private static readonly string[] Motorsport3Gauges = { "Speed", "Tach", "Fuel", "Boost" };
+
+        private string Motorsport3AttributeShape(string text, string source)
+        {
+            List<string> dropped = new List<string>();
+            Match gauges = Regex.Match(text, "<Gauges>.*?</Gauges>", RegexOptions.Singleline);
+            if (gauges.Success)
+            {
+                MatchEvaluator keep = delegate(Match gauge)
+                {
+                    if (Array.IndexOf(Motorsport3Gauges, gauge.Groups[1].Value) >= 0)
+                    {
+                        return gauge.Value;
+                    }
+                    dropped.Add(gauge.Groups[1].Value);
+                    return "";
+                };
+                string block = Regex.Replace(gauges.Value, "[ \\t]*<(\\w+) NumTicks=\"\\d+\">.*?</\\1>\\r?\\n?", keep, RegexOptions.Singleline);
+                block = Regex.Replace(block, "[ \\t]*<(\\w+) NumTicks=\"\\d+\"\\s*/>\\r?\\n?", keep);
+                text = text.Substring(0, gauges.Index) + block + text.Substring(gauges.Index + gauges.Length);
+            }
+            if (dropped.Count > 0)
+            {
+                this.Line("  carattribs: gauges FM3 does not have left out: {0}", string.Join(", ", dropped.ToArray()));
+            }
+            text = Regex.Replace(text, "(<DamageScrape\\b[^>]*?)\\s+Version=\"[^\"]*\"", "$1");
+            Match general = Regex.Match(text, "<General\\b[^>]*/>");
+            if (general.Success)
+            {
+                Match open = Regex.Match(source, "<General\\b[^>]*\\bOpenCockpit=\"([^\"]*)\"");
+                Match donorOpen = Regex.Match(general.Value, "\\bOpenCockpit=\"([^\"]*)\"");
+                string value = open.Success ? open.Groups[1].Value : (donorOpen.Success ? donorOpen.Groups[1].Value : "0");
+                string shaped = "<General OpenCockpit=\"" + value + "\"/>";
+                if (shaped != general.Value)
+                {
+                    this.Line("  carattribs: General as FM3 has it: {0} (was {1})", shaped, general.Value);
+                }
+                text = text.Substring(0, general.Index) + shaped + text.Substring(general.Index + general.Length);
+            }
+            return text;
+        }
+
+        // FH traffic car (direct port step 6c): its camera data was never usable in FH and is generated, as the chain did
+        // (CarPort.SteeringWheelPosition + TrafficCameras, user 2026-10-18) and then took to FM3 (CockpitCamera): CameraOverrides all 0
+        // but the hood (steering wheel point + CarCamera.HoodHeightFromWheel / HoodZFromWheel) and the cockpit eye (FM3 part 4 +
+        // offset = the wheel point + the game's default eye (0, 0.21, -0.51)); CarPartPositions 0-3 (lights) from the main model's body
+        // box by the 313-car FM4 rule, part 4 = wheel point + (0, -0.057, 0.015). The wheel point is the REBUILT cockpit's
+        // steering_wheel (the FH zip in memory, models before the FM3 conversion).
+        private void HorizonTrafficCameras(ForzaZip stage, CarbinModel main)
+        {
+            ForzaZip.Entry cockpitEntry = stage.Find(this.MediaName.ToLowerInvariant() + "_cockpit.carbin");
+            Microsoft.Xna.Framework.Vector3 point;
+            if (cockpitEntry == null || !CarCamera.SteeringWheelFromModel(new CarbinModel(stage.Read(cockpitEntry)), out point))
+            {
+                this.Line("  WARNING traffic car cameras: no steering_wheel in the rebuilt cockpit, camera data left as copied");
+                return;
+            }
+            List<string> columns = new List<string>();
+            List<string> names = new List<string>();
+            List<string> zeros = new List<string>();
+            foreach (object[] column in this.target.Query("PRAGMA table_info(CameraOverrides)").Rows)
+            {
+                string name = (string) column[1];
+                if (name != "CarId")
+                {
+                    columns.Add(SqliteDatabase.Quote(name) + " = 0");
+                    names.Add(SqliteDatabase.Quote(name));
+                    zeros.Add("0");
+                }
+            }
+            // R28 (GMC_YukonXL_01 into FM3, 2026-12-13): 9 FH1 and 3 FH2 traffic cars have no CameraOverrides row (FH1 Camry,
+            // Explorer, F350, Focus ZX4, Corolla DX, Express, Durango, Yukon XL, XC70; FH2 Transit, box truck, bus), so the
+            // UPDATEs below changed nothing: hood camera at the car's origin (KO), cockpit eye without its offset (low).
+            // FM3 has a row for every car (0 of 311 without): the row is added, as CarCamera does into FM4.
+            if (this.target.Query("SELECT 1 FROM CameraOverrides WHERE CarId = ?", this.carId).Rows.Count == 0)
+            {
+                this.target.Execute("INSERT INTO CameraOverrides (CarId, " + string.Join(", ", names.ToArray()) + ") VALUES (?, " + string.Join(", ", zeros.ToArray()) + ")", this.carId);
+                this.Line("  traffic car: CameraOverrides {0} added (the source has no row)", this.carId);
+            }
+            this.target.Execute("UPDATE CameraOverrides SET " + string.Join(", ", columns.ToArray()) + " WHERE CarId = ?", this.carId);
+            double hoodHeight = Math.Round((double) (point.Y + CarCamera.HoodHeightFromWheel), 6);
+            double hoodZ = Math.Round((double) (point.Z + CarCamera.HoodZFromWheel), 6);
+            Microsoft.Xna.Framework.Vector3 part4 = new Microsoft.Xna.Framework.Vector3(point.X, point.Y - 0.057f, point.Z + 0.015f);
+            double[] eye = { Math.Round((double) (point.X - part4.X), 4), Math.Round(0.21 + point.Y - part4.Y, 4), Math.Round(-0.51 + point.Z - part4.Z, 4) };
+            this.target.Execute("UPDATE CameraOverrides SET CamHoodHeightOffset = ?, CamHoodZOffset = ?, CamCockpitOffsetX = ?, CamCockpitOffsetY = ?, CamCockpitOffsetZ = ? WHERE CarId = ?",
+                hoodHeight, hoodZ, eye[0], eye[1], eye[2], this.carId);
+            this.Line("  traffic car: camera data generated, the source's is not used (CameraOverrides 0 but hood {0}, {1} and cockpit eye {2}, {3}, {4})", hoodHeight, hoodZ, eye[0], eye[1], eye[2]);
+            CarbinModel.Section body = (main == null) ? null : main.Find("body");
+            if (body == null)
+            {
+                this.Line("    CarPartPositions 0-3 kept: the main model has no body section");
+            }
+            else
+            {
+                float[] b = body.Bounds;
+                float maxX = Math.Max(Math.Abs(b[0] + b[3]), Math.Abs(b[0] + b[6]));
+                float minY = b[1] + b[4];
+                float front = -(b[2] + b[5]), rear = -(b[2] + b[8]);   // model Z backward
+                float x = 0.675f * maxX;
+                this.SetPart(0, -x, minY + 0.489f, front - 0.216f, "front light L");
+                this.SetPart(1, x, minY + 0.489f, front - 0.216f, "front light R");
+                this.SetPart(2, -x, minY + 0.635f, rear + 0.143f, "rear light L");
+                this.SetPart(3, x, minY + 0.635f, rear + 0.143f, "rear light R");
+            }
+            this.SetPart(4, part4.X, part4.Y, part4.Z, "next to the steering wheel");
+            this.SetPart(9, point.X, point.Y, point.Z, "steering wheel, from the rebuilt cockpit");
+        }
+
+        private void SetPart(long part, float x, float y, float z, string what)
+        {
+            double px = Math.Round((double) x, 6), py = Math.Round((double) y, 6), pz = Math.Round((double) z, 6);
+            if (this.target.Execute("UPDATE CarPartPositions SET PartPosX = ?, PartPosY = ?, PartPosZ = ? WHERE Ordinal = ? AND PartId = ?", px, py, pz, this.carId, part) == 0)
+            {
+                this.target.Execute("INSERT INTO CarPartPositions (ID, Ordinal, PartId, PartPosX, PartPosY, PartPosZ) VALUES (?, ?, ?, ?, ?, ?)", (this.carId * 1000) + part, this.carId, part, px, py, pz);
+            }
+            this.Line(string.Format(CultureInfo.InvariantCulture, "    CarPartPositions {0} part {1} ({2}) = {3}, {4}, {5}", this.carId, part, what, px, py, pz));
+        }
+
+        // FH source, after the car zip is filled: livery masks made from the FH main model when the source has none (as the
+        // chain, CarPort.LiveryMasks) and a placeholder collision rebuilt (user rule: invalid collisions fixed automatically;
+        // CarPort.ReplacePlaceholderCollision, the FM3 donor's maxdata.xml as the fallback spheres, sizes from the FM3 rows).
+        private void HorizonCarSteps(ForzaZip car, ForzaZip donor, ForzaZip from, string prefix, CarbinModel main, bool traffic)
+        {
+            if (main == null)
+            {
+                return;
+            }
+            if (traffic && this.cockpitFromLod1)
+            {
+                this.HorizonTrafficCameras(from, main);
+            }
+            CarPort.LiveryMasks(car, prefix, main, true, delegate(string format, object[] args) { this.Line(format, args); });
+            byte[] mainData = main.ToBytes();
+            CarPort.ReplacePlaceholderCollision(car, donor, prefix, from, mainData, traffic, delegate
+            {
+                double y = Convert.ToDouble(this.target.Scalar("SELECT PartPosY FROM CarPartPositions WHERE Ordinal = ? AND PartId = 5", this.carId) ?? 0.0, CultureInfo.InvariantCulture);
+                object[] tyre = this.target.Query("SELECT FrontTireWidthMM, FrontTireAspect, FrontWheelDiameterIN FROM Data_Car WHERE Id = ?", this.carId).Rows[0];
+                return new object[] { y, tyre };
+            }, delegate(string text) { this.Line("{0}", text); }, null);
+        }
+
+        // A source model in FM3's layout straight from its own game's layout (direct ports, docs/DIRECT_PORTS.md): FM4 ->
+        // ConvertMotorsport4ToMotorsport3, FH1 / FH2 -> ConvertHorizonToMotorsport3 (no FM4 form in between).
+        private static string ToMotorsport3(CarbinModel model)
+        {
+            return model.IsHorizon ? model.ConvertHorizonToMotorsport3() : model.ConvertMotorsport4ToMotorsport3();
         }
 
         // CarAttribs.xml without its <Animations> element (FM3 reads no Granny animations); the rest byte for byte, BOM kept.
@@ -1214,6 +1719,19 @@ namespace ForzaStudio
                 return;
             }
             byte[] bgfData = from.Read(bgfEntry);
+            byte[] fbfData = from.Read(fbfEntry);
+            if (this.IsHorizonSource)
+            {
+                // FH dash (direct port step 3): the FH .fbf text records in the 0x3EF layout FM4 and FM3 share (FH writes 0x3F0,
+                // CarPort.ConvertAnarkLayout), and FH font names (horizon_dg*) to the FM4 family names DashFonts.ToFm3 below maps
+                // to FM3's: the same two steps the chain made, so the dash comes out as before.
+                int layers;
+                fbfData = CarPort.ConvertAnarkLayout(fbfData, out layers);
+                int renamedFonts;
+                List<string> noRule = new List<string>();
+                bgfData = DashFonts.Fix(bgfData, out renamedFonts, noRule);
+                this.Line("dash: FH layout -> {0} text layers in the FM3 / FM4 layout, {1} FH font names to their family", layers, renamedFonts);
+            }
             AnarkBgf bgf = AnarkBgf.Read(bgfData);
             List<string> fm4Only = Fm3Dash.Fm4OnlyProperties(bgf);
             if (fm4Only.Count > 0)
@@ -1242,7 +1760,7 @@ namespace ForzaStudio
             const string ui = @"GAME:\MEDIA\UI\TEXTURES\";
             string folder = this.carName.ToUpperInvariant();
             List<string> unknownFonts = new List<string>();
-            byte[] fbf = Fm3Dash.ToMotorsport3(from.Read(fbfEntry), bgf, delegate(string path)
+            byte[] fbf = Fm3Dash.ToMotorsport3(fbfData, bgf, delegate(string path)
             {
                 string name = Path.GetFileNameWithoutExtension(path.Replace((char) 92, '/'));
                 string sharedEntry;
@@ -1542,6 +2060,11 @@ namespace ForzaStudio
                     this.Line("wheel zip {0}: FM3 has it, kept", media);
                     continue;
                 }
+                if (this.IsMotorsport2Source)
+                {
+                    this.Motorsport2WheelZip(media, writeAs);   // CarPortToFm3.Motorsport2.cs: the FM2 wheel model straight into FM3's layout
+                    continue;
+                }
                 string path = this.FindSourceMedia("wheels", media);
                 string donorWheel = this.donorDb.Scalar("SELECT w.MediaName FROM List_Wheels w JOIN Data_Car c ON c.StockWheelID = w.ID WHERE c.Id = ?", this.donorId) as string;
                 string donorPath = (donorWheel == null) ? null : this.FindDonorMedia("wheels", donorWheel);
@@ -1551,6 +2074,18 @@ namespace ForzaStudio
                     continue;
                 }
                 ForzaZip from = new ForzaZip(path);
+                if (this.IsHorizonSource)
+                {
+                    // FH wheel (direct port step 6): LOD 0 rebuilt from LOD 1 where FH has a placeholder (traffic wheels), on the FH
+                    // models in memory as the chain did on its FM4 stage (CarPort.RebuildWheelLod0).
+                    ForzaZip stage = ForzaZip.CreateLike(from);
+                    foreach (ForzaZip.Entry entry in from.Entries)
+                    {
+                        stage.Add(entry.Name, from.Read(entry));
+                    }
+                    CarPort.HorizonWheelLod0(stage, media, this.Report);
+                    from = stage;
+                }
                 ForzaZip wheel = ForzaZip.CreateLike(new ForzaZip(donorPath));
                 foreach (ForzaZip.Entry entry in from.Entries)
                 {
@@ -1579,7 +2114,7 @@ namespace ForzaStudio
                                 this.Line("  wheel {0}: {1}", media, seat);
                             }
                         }
-                        string converted = model.ConvertMotorsport4ToMotorsport3();
+                        string converted = ToMotorsport3(model);
                         foreach (string line in (converted ?? "").Replace("\r\n", "\n").Split('\n'))
                         {
                             if (line.Contains("sized for FM3") || line.Contains("morph kept"))
@@ -1940,7 +2475,10 @@ namespace ForzaStudio
             if (sound == null)
             {
                 bool inFm3 = this.inFm3;
-                convert = !inFm3;   // a car FM3 lacks gets FM4's own tuning files converted, not another car's
+                // A car FM3 lacks gets its source game's own tuning files converted, not another car's. An FH car always does (direct port
+                // step 4, fm3sound survey 2026-12-11): its own CMT (source values) and an ET for every engine FM3 lacks (swap engines),
+                // even when FM3 has a car of the same name.
+                convert = !inFm3 || this.IsHorizonSource || this.IsMotorsport2Source;   // FM2: every engine checked (FM3 own ET, else FM2's own converted, else the FM3 donor's)
                 sound = inFm3 ? this.MediaName : this.DonorMediaName;
             }
             string[][] kinds =
@@ -2007,6 +2545,10 @@ namespace ForzaStudio
                     continue;
                 }
                 byte[] data = this.ConvertedTuning(zip, kind, media, media);
+                if (data == null && (this.IsHorizonSource || this.IsMotorsport2Source))
+                {
+                    data = this.DonorEngineTuning(zip, kind, media);
+                }
                 if (data == null)
                 {
                     this.Line("sound: WARNING no engine tuning for {0}: the engine stays silent", media);
@@ -2015,8 +2557,9 @@ namespace ForzaStudio
                 zip.Add(media + kind[2], data);
                 changed = true;
             }
-            // Also under the car's own name (what this port wrote before): harmless, and right if some path looks it up by car.
-            if (zip.Find(this.carName + kind[2]) == null)
+            // Also under the car's own name (what this port wrote before): harmless, and right if some path looks it up by car. Not for an FH
+            // car: the game looks engines up by engine name, and FH's car-named file only dragged unused harmonics and banks in (Miura).
+            if (!this.IsHorizonSource && !this.IsMotorsport2Source && zip.Find(this.carName + kind[2]) == null)
             {
                 byte[] own = this.ConvertedTuning(zip, kind, this.MediaName, this.carName);
                 if (own != null)
@@ -2038,18 +2581,22 @@ namespace ForzaStudio
         // banks it points at are made sure to exist in FM3.
         private byte[] ConvertedTuning(ForzaZip fm3Zip, string[] kind, string fm4Name, string fm3Name)
         {
+            if (this.IsMotorsport2Source)
+            {
+                return this.Motorsport2Tuning(fm3Zip, kind, fm4Name, fm3Name);   // FM2 has no ET / CMT: its DSPTuning / ED converted (Fm2SoundToNewer)
+            }
             ForzaZip fm4;
             ForzaZip.Entry entry = FindEntry(this.SourceAudioZips(kind[0] ?? string.Empty, kind[1]), fm4Name + kind[2], out fm4);
             if (entry == null)
             {
-                this.Line("sound: FM4 has no {0}{1}", fm4Name, kind[2]);
+                this.Line("sound: {2} has no {0}{1}", fm4Name, kind[2], this.SourceGameName);
                 return null;
             }
             System.Xml.XmlDocument doc = new System.Xml.XmlDocument();
             doc.LoadXml(Encoding.UTF8.GetString(fm4.Read(entry)).TrimStart('﻿'));
             HashSet<string> shape = XmlShape(fm3Zip, kind[2]);
             int cut = Prune(doc.DocumentElement, string.Empty, shape);
-            this.Line("sound: {0}{1} converted from FM4's {2}{1} ({3} elements/attributes FM3 does not have left out)", fm3Name, kind[2], fm4Name, cut);
+            this.Line("sound: {0}{1} converted from {4}'s {2}{1} ({3} elements/attributes FM3 does not have left out)", fm3Name, kind[2], fm4Name, cut, this.SourceGameName);
             if (kind[2] == "_ET.xml")
             {
                 this.HarmonicTunings(doc);
@@ -2232,7 +2779,7 @@ namespace ForzaStudio
                     data = XmlBytes(ht);
                     fm3.Add(name, data);
                     added = true;
-                    this.Line("sound: harmonic tuning {0} not in FM3, added from FM4", name);
+                    this.Line("sound: harmonic tuning {0} not in FM3, added from {1}", name, this.SourceGameName);
                 }
                 System.Xml.XmlDocument parsed = new System.Xml.XmlDocument();
                 parsed.LoadXml(Encoding.UTF8.GetString(data).TrimStart('﻿'));
@@ -2253,6 +2800,10 @@ namespace ForzaStudio
         // The sound bank file in FM3's Engines\Soundbanks tree (under OutputRoot or the FM3 folder), else copied from FM4's tree into the same sub folder.
         private void EnsureBank(string bank)
         {
+            if (string.Equals(bank, "NA.fsb", StringComparison.OrdinalIgnoreCase))
+            {
+                return;   // the "no sound on this channel" placeholder of NA_*_HT.xml: no game has the file (CarPort.Sound does the same)
+            }
             string fm3Root = Path.Combine(this.AudioFolder(this.TargetRoot, "Engines"), "Soundbanks");
             string fm4Root = null;
             string from = null;
@@ -2286,7 +2837,7 @@ namespace ForzaStudio
             string target = Path.Combine(this.Out(destination), bank);
             Directory.CreateDirectory(Path.GetDirectoryName(target));
             File.Copy(from, target, true);
-            this.Line("sound: bank {0} not in FM3, copied from FM4 ({1} bytes) to {2}", bank, new FileInfo(from).Length, folder);
+            this.Line("sound: bank {0} not in FM3, copied from {3} ({1} bytes) to {2}", bank, new FileInfo(from).Length, folder, this.SourceGameName);
         }
 
         private static string FindFile(string root, string name)

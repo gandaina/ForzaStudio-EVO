@@ -48,6 +48,40 @@ namespace ForzaStudio
         // The source car's model files for an FM2 target (PartImport.Motorsport2.cs): an FM2 car as it is (its parts are
         // copied in FM2 form), an FM4 car as it is, an FM3 car in FM4 form with its names (plain conversion), an FH car
         // through the FH -> FM4 conversion (stripped meshes left out; its damage words are not used: SourceIsHorizon).
+        // Direct ports to FM2 (2026-12-11, docs/DIRECT_PORTS.md): the source model in ITS OWN layout for Fm2CarbinModel's neutral
+        // writer (CarbinModel.ReadNeutral reads FM4, FM3 and FH vertices; header and section fields read where each game keeps them,
+        // E:\DEV\fm4dev\DirectPorts\toFM2 hdrchk: 75 cars, all equal to the FM4 form's). FM3: names as they are (as the plain
+        // conversion kept them); FH: stripped meshes out, then the port's name step (CarPort.PortMaterialNames: dummies, AutoMap),
+        // as the FH -> FM4 step named them. 'notes' gets one line on what was done.
+        public static CarbinModel NativeForMotorsport2(byte[] raw, List<string> notes, Dictionary<string, List<string>> unknown)
+        {
+            CarbinFamily family = CarbinFormat.Identify(raw).Family;
+            if (family == CarbinFamily.Motorsport4)
+            {
+                return new CarbinModel(raw);
+            }
+            if (family == CarbinFamily.Motorsport3)
+            {
+                if (notes != null)
+                {
+                    notes.Add("source FM3 model read in its own layout (direct)");
+                }
+                return new CarbinModel(raw, true);   // cars, wheels (44-byte) and brakes (16-byte): ReadNeutral reads them all
+            }
+            if (family == CarbinFamily.Horizon)
+            {
+                CarbinModel fh = new CarbinModel(WithoutStripped(raw), true);
+                StringBuilder report = new StringBuilder();
+                CarPort.PortMaterialNames(fh, false, report, null, null, unknown);
+                if (notes != null)
+                {
+                    notes.Add("source FH model read in its own layout (direct; stripped meshes and LOD dummies out, material names as the ports map them)");
+                }
+                return fh;
+            }
+            throw new NotSupportedException(GameName(family) + " .carbin: not a source of the FM2 port.");
+        }
+
         public static Dictionary<string, byte[]> ForMotorsport2(Dictionary<string, byte[]> files, List<string> notes, Dictionary<string, List<string>> unknown)
         {
             byte[] main;
@@ -146,7 +180,7 @@ namespace ForzaStudio
         // target: the TARGET car's model files (same keys), FM4. An FH source takes its per-vertex damage words from
         // the target's file of the same kind (BorrowDamageWords, matched by place in the section box: another car),
         // as the FH -> FM4 port takes them from its donor (user 2026-11-17: "prende sempre da donor i punti").
-        // FH words are never converted (they made the GTX1 explode, 2026-11-10).
+        // (Since 2026-12-10 the FH words are first converted exactly, DamageWords; the target's words still replace them here.)
         public static Dictionary<string, byte[]> ForMotorsport4(Dictionary<string, byte[]> files, List<string> notes, Dictionary<string, List<string>> unknown, Dictionary<string, byte[]> target)
         {
             byte[] main;
@@ -208,12 +242,11 @@ namespace ForzaStudio
             return converted;
         }
 
-        // FM2 -> FM4 (ST-03, 2026-11-17): the FM2 port's own model step (Fm2Source.Stage). The one FM2 .carbin (LODs 1-5)
-        // is exported to OBJ (CarModelFolder.ExportLegacy) and rebuilt onto a copy of THIS car's main model as donor
-        // (CarModelFolder.Prepare / Apply, any material allowed): tangent frames, baked light and damage words from the
-        // nearest vertex of this car (the donor rule of the FH parts), UV1 as the OBJ has it (no fit; FM2 has no UV2, it
-        // is always 0). Only the FM2 parts are kept, then CarPort.ConvertModel maps the material names as the port does.
-        // Returns the main model only: an FM2 car has no _lod0 / _cockpit; Copy Part takes LOD 1 for those (PartImport).
+        // FM2 -> FM4 (ST-03 2026-11-17; DIRECT 2026-12-12, docs/DIRECT_PORTS.md): the FM2 port's own model step. The one FM2
+        // .carbin (LODs 1-5) is written in FM4 form from its own data (CarbinModel.FromMotorsport2: FM2's positions, UVs,
+        // normals, damage words and baked light; tangent frames from the faces' UVs), no longer rebuilt on this car's model
+        // through OBJ. Then CarPort.ConvertModel maps the material names as the port does. Returns the main model only: an
+        // FM2 car has no _lod0 / _cockpit; Copy Part takes LOD 1 for those (PartImport). target is not read any more.
         private static Dictionary<string, byte[]> FromMotorsport2(Dictionary<string, byte[]> files, List<string> notes, Dictionary<string, List<string>> unknown, Dictionary<string, byte[]> target)
         {
             foreach (string key in files.Keys)
@@ -223,88 +256,30 @@ namespace ForzaStudio
                     throw new NotSupportedException("An FM2 car: only its main model can be copied from.");
                 }
             }
-            byte[] own;
-            if (target == null || !target.TryGetValue("", out own))
+            List<string> made = new List<string>();
+            CarbinModel main = CarbinModel.FromMotorsport2(new Fm2CarbinModel(files[""]), null, made);
+            StringBuilder report = new StringBuilder();
+            byte[] converted = CarPort.ConvertModel(main.ToBytes(), false, report, null, null, unknown);
+            if (notes != null)
             {
-                throw new InvalidOperationException("Copying from an FM2 car needs this car's main model (the parts are rebuilt on it).");
-            }
-            string work = Path.Combine(Path.GetTempPath(), "ForzaStudioEVO_fm2part_" + Guid.NewGuid().ToString("N"));
-            try
-            {
-                string objDir = Path.Combine(work, "fm2");
-                int objs = CarModelFolder.ExportLegacy(files[""], "fm2.carbin", objDir, "FM2");
-                List<string> fm2Parts = new List<string>();
-                foreach (string lod in Directory.GetDirectories(objDir))
+                notes.Add("source main model written from Forza Motorsport 2 in FM4 form (direct, no donor model)");
+                foreach (string line in made)
                 {
-                    foreach (string file in Directory.GetFiles(lod, "*.obj"))
+                    notes.Add("  " + line);
+                }
+                foreach (string line in report.ToString().Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (line.TrimStart().StartsWith("materials:", StringComparison.Ordinal))
                     {
-                        string part = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
-                        if (!fm2Parts.Contains(part))
-                        {
-                            fm2Parts.Add(part);
-                        }
+                        notes.Add("  " + line.Trim());
                     }
                 }
-                Dictionary<string, CarbinModel> models = new Dictionary<string, CarbinModel>();
-                models[CarModelFolder.Main] = new CarbinModel(own);
-                Dictionary<string, string> folders = new Dictionary<string, string>();
-                folders[CarModelFolder.Main] = objDir;
-                CarModelFolder.Plan plan = CarModelFolder.Prepare(folders, models, true, true);
-                if (plan.Errors.Count > 0)
-                {
-                    throw new InvalidOperationException("The FM2 model does not fit: " + string.Join("; ", plan.Errors.ToArray()));
-                }
-                StringBuilder build = new StringBuilder();
-                CarModelFolder.Apply(plan, models, build);
-                CarbinModel main = models[CarModelFolder.Main];
-                // 2026-11-21: baked light = the FM2 vertices' own values (CarbinModelLighting.cs), not an estimate
-                string light;
-                try
-                {
-                    light = main.LightingFromMotorsport2(new Fm2CarbinModel(files[""]));
-                }
-                catch (Exception exception)
-                {
-                    light = "baked light: the FM2 values could not be read (" + exception.Message + "), the open-panel estimate stays";
-                }
-                foreach (CarbinModel.Section section in new List<CarbinModel.Section>(main.Sections))
-                {
-                    if (!fm2Parts.Contains(section.Name.ToLowerInvariant()))
-                    {
-                        main.RemoveSection(section.Name);      // this car's own parts: not part of the source
-                    }
-                }
-                StringBuilder report = new StringBuilder();
-                byte[] converted = CarPort.ConvertModel(main.ToBytes(), false, report, null, null, unknown);
-                if (notes != null)
-                {
-                    notes.Add(string.Format("source main model rebuilt from Forza Motorsport 2 ({0} OBJ files, {1} parts) on this car's main model, as the FM2 port does", objs, fm2Parts.Count));
-                    notes.Add("  damage words: from the nearest vertex of this car (FM2 has none of FM4's); UV1 as in FM2, UV2 0 as in FM2");
-                    notes.Add("  " + light);
-                    foreach (string line in report.ToString().Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        if (line.TrimStart().StartsWith("materials:", StringComparison.Ordinal))
-                        {
-                            notes.Add("  " + line.Trim());
-                        }
-                    }
-                }
-                Dictionary<string, byte[]> result = new Dictionary<string, byte[]>();
-                result[""] = converted;
-                return result;
             }
-            finally
-            {
-                try
-                {
-                    Directory.Delete(work, true);
-                }
-                catch (Exception)
-                {
-                    // a leftover temp folder only (TempCleanup)
-                }
-            }
+            Dictionary<string, byte[]> result = new Dictionary<string, byte[]>();
+            result[""] = converted;
+            return result;
         }
+
 
         // The FH model without its stripped subsections (no index list, no FM4 form); a part left with none goes.
         // The same bytes when there are none.

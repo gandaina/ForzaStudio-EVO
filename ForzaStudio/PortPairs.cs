@@ -22,6 +22,10 @@ namespace ForzaStudio
             { "FM3", new[] { "FM2", "FM4", "FH1", "FH2" } },
             // FM2 <- FM3 / FM4 / FH1 / FH2 is CarPortFm2Form (CarPortFm2Chain), 2026-11-24.
             { "FM2", new[] { "FM3", "FM4", "FH1", "FH2" } },
+            // FH1 / FH2 <- FM4 (port) and <- the other FH game (COPY route) is CarPortFhForm (CarPortToFh, direct, 2026-12-12); FM3 / FM2
+            // cars are listed there and refused by the class (CarPortToFh.MissingFor) until their writer exists, so they are no route here.
+            { "FH1", new[] { "FM2", "FM3", "FM4", "FH2" } },
+            { "FH2", new[] { "FM2", "FM3", "FM4", "FH1" } },
         };
 
         // Targets whose Create DLC Package exists.

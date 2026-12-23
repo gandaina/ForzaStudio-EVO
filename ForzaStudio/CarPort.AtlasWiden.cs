@@ -69,7 +69,7 @@ namespace ForzaStudio
                     }
                     XdsTexture made = XdsTexture.Create(newWidth, height, old.Codec, old.IsGamma, old.LevelCount);
                     made.ImportImage(png, texconv);
-                    car.Replace(entry, made.ToBytes());
+                    car.Replace(entry, this.AtlasBytes(made));
                     sizes = string.Format(CultureInfo.InvariantCulture, "{0}x{1} -> {2}x{1}", width, height, newWidth);
                 }
             }
@@ -96,7 +96,8 @@ namespace ForzaStudio
                 {
                     continue;
                 }
-                CarbinModel model = new CarbinModel(car.Read(entry));
+                CarbinModel model = new CarbinModel(car.Read(entry), this.motorsport3Form);
+                Dictionary<CarbinModel.VertexBuffer, HashSet<int>> done = new Dictionary<CarbinModel.VertexBuffer, HashSet<int>>();
                 int here = 0;
                 foreach (CarbinModel.Section section in model.Sections)
                 {
@@ -114,8 +115,7 @@ namespace ForzaStudio
                         {
                             continue;
                         }
-                        sub.Uv[0] *= factor;
-                        sub.Uv[1] *= factor;
+                        ScaleAtlasU(section, sub, factor, done);
                         here++;
                     }
                 }

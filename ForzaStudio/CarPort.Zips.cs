@@ -162,7 +162,9 @@ namespace ForzaStudio
                 {
                     List<string> kept = new List<string>();
                     string source = Encoding.UTF8.GetString(data);
-                    data = ConvertCarAttributes(source, this.CarAttribsTemplate(donor), animations, this.Report, kept, !this.motorsport3 && !this.fm2Stage);
+                    // An FM2 stage's carattribs.xml is complete (FM4's standard, Fm2Source.OwnCarFiles): its own template, so no
+                    // element comes from the donor (direct ports 2026-12-12).
+                    data = ConvertCarAttributes(source, this.fm2Stage ? source : this.CarAttribsTemplate(donor), animations, this.Report, kept, !this.motorsport3 && !this.fm2Stage);
                     data = this.BackfireDirection(source, data);
                     foreach (string element in kept)
                     {
@@ -294,21 +296,7 @@ namespace ForzaStudio
             CarbinModel lod0 = new CarbinModel(car.Read(lodEntry));
             CarbinModel cockpit = new CarbinModel(car.Read(cockpitEntry));
             CarbinModel reference = new CarbinModel(donor.Read(donorEntry));
-            List<string> moved = new List<string>();
-            foreach (CarbinModel.Section section in reference.Sections)
-            {
-                if (lod0.Find(section.Name) == null && cockpit.Find(section.Name) != null)
-                {
-                    moved.Add(section.Name);
-                }
-            }
-            foreach (CarbinModel.Section section in cockpit.Sections)
-            {
-                if (section.Name.StartsWith("headlight", StringComparison.OrdinalIgnoreCase) && lod0.Find(section.Name) == null && !moved.Contains(section.Name))
-                {
-                    moved.Add(section.Name);
-                }
-            }
+            List<string> moved = Lod0Moves(lod0, cockpit, reference);
             if (moved.Count == 0)
             {
                 return;
@@ -330,6 +318,29 @@ namespace ForzaStudio
             this.Line("lod0 parts: {0} moved from the cockpit file to the _lod0 file (FM4 keeps them there; they deform in the LOD 0)", string.Join(", ", moved.ToArray()));
         }
 
+        // The parts MoveSectionsToLod0 moves: each section of the reference _lod0 file (the donor's) the car's _lod0 lacks
+        // and its cockpit has, then every headlight part still in the cockpit only. Shared with the direct FH -> FM3 port
+        // (CarPortToFm3, reference = the FM3 donor's _lod0 file; user decision 2026-12-11).
+        internal static List<string> Lod0Moves(CarbinModel lod0, CarbinModel cockpit, CarbinModel reference)
+        {
+            List<string> moved = new List<string>();
+            foreach (CarbinModel.Section section in reference.Sections)
+            {
+                if (lod0.Find(section.Name) == null && cockpit.Find(section.Name) != null)
+                {
+                    moved.Add(section.Name);
+                }
+            }
+            foreach (CarbinModel.Section section in cockpit.Sections)
+            {
+                if (section.Name.StartsWith("headlight", StringComparison.OrdinalIgnoreCase) && lod0.Find(section.Name) == null && !moved.Contains(section.Name))
+                {
+                    moved.Add(section.Name);
+                }
+            }
+            return moved;
+        }
+
         private ForzaZip damageZip;
         private bool damageZipRead;
         private bool damageByShape;
@@ -339,11 +350,33 @@ namespace ForzaStudio
         // the same car's own, when FM4 has the car under the source's MediaName (matched by position); else the
         // donor car's (matched by place in each section's box, an approximation: the donor's words are FM4's own,
         // a smooth field over the part). Null when neither exists: the words stay the source's.
-        // Words = donorcar forces the donor car; any other value means donor (the conversion of FH's own words,
-        // normalize / copy, was removed 2026-11-10: it made the FH1 GTX1 explode in game).
+        // Words = donorcar forces the donor car. Words = convert (default since 2026-12-10): no reference, the car keeps
+        // its OWN FH words, converted exactly to FM4's form by ConvertHorizonToMotorsport4 (DamageWords; the conversion
+        // removed on 2026-11-10 read the words wrongly and made the FH1 GTX1 explode in game).
         private CarbinModel DamageReference(string entryName)
         {
-            string words = PortSettings.Get("Damage", "Words", "donor").Trim().ToLowerInvariant();
+            string words = PortSettings.Get("Damage", "Words", "convert").Trim().ToLowerInvariant();
+            // An FM2 source always keeps its own words (direct ports 2026-12-12): FM2's damage word is FM4's, written as it is
+            // by CarbinModel.FromMotorsport2 (8,903,826 / 8,903,826 words over FM2's 310 cars, fm2tofm4 check); Words = donor
+            // replaced them with the donor's FM4 field matched by place, i.e. another car's damage.
+            if (this.fm2Stage)
+            {
+                if (!this.damageZipRead)
+                {
+                    this.damageZipRead = true;
+                    this.Line("damage words: the FM2 car's own (an FM2 source keeps its words whatever Port.ini [Damage] Words says)");
+                }
+                return null;
+            }
+            if (words == "convert")
+            {
+                if (!this.damageZipRead)
+                {
+                    this.damageZipRead = true;
+                    this.Line("damage words: the source car's own (FH words converted exactly to FM4's form, Words = convert)");
+                }
+                return null;
+            }
             if (!this.damageZipRead)
             {
                 this.damageZipRead = true;
@@ -449,6 +482,22 @@ namespace ForzaStudio
             bool changed = false;
             List<string> parts = new List<string>(LightParts);
             parts.AddRange(LightGlassParts);
+            // R27 (GMC_YukonXL_01 into FM3, 2026-12-13): a rigid lamp merged into a placeholder part took the empty-part
+            // cube's damage word (MergeSection: nearest target vertex), one corner move (-0.094, -0.071, -0.094) for all
+            // 558 headlight vertices, so the lamp slid as a block instead of following the car. The cube is not the lamp's
+            // data: its words become "no move" before the split (the cube itself goes below). Only on the FH models of the direct
+            // ports (HorizonTrafficModels: words converted from the source); the FM4 route has borrowed the donor's words onto
+            // the cube in ConvertModel (DamageReference) and its traffic damage is OK in game: unchanged.
+            int neutral = 0;
+            foreach (string part in parts)
+            {
+                CarbinModel.Section section = model.Find(part);
+                if (model.IsHorizon && section != null && section.IsDeformable && (IsEmptyPartSection(section) || IsCentralPlaceholder(model, section, cx, cz)))
+                {
+                    neutral += NoDamageMove(section.DamageLod, model.IsHorizon) + NoDamageMove(section.DamageLod0, model.IsHorizon);
+                }
+            }
+            List<string> touched = new List<string>();
             foreach (string part in parts)
             {
                 CarbinModel.Section section = model.Find(part);
@@ -457,6 +506,7 @@ namespace ForzaStudio
                     continue;
                 }
                 bool glass = Array.IndexOf(LightGlassParts, part) >= 0;
+                List<string> targets = new List<string>();
                 string report = model.SplitSection(section.Name, delegate(double x, double y, double z)
                 {
                     if (Math.Abs(x - cx) < LightPlaceholderReach && Math.Abs(z - cz) < LightPlaceholderReach)
@@ -465,10 +515,26 @@ namespace ForzaStudio
                     }
                     bool left = x < cx;
                     bool front = z < cz;
-                    return glass ? ("glass" + (left ? "L" : "R") + (front ? "HL" : "TL")) : ((front ? "headlight" : "taillight") + (left ? "L" : "R"));
+                    string to = glass ? ("glass" + (left ? "L" : "R") + (front ? "HL" : "TL")) : ((front ? "headlight" : "taillight") + (left ? "L" : "R"));
+                    if (!targets.Contains(to))
+                    {
+                        targets.Add(to);
+                    }
+                    return to;
                 });
                 if (report.Length > 0)
                 {
+                    foreach (string name in targets)
+                    {
+                        if (!touched.Contains(name))
+                        {
+                            touched.Add(name);
+                        }
+                    }
+                    if (!touched.Contains(part))
+                    {
+                        touched.Add(part);
+                    }
                     changed = true;
                     foreach (string line in report.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
                     {
@@ -512,7 +578,66 @@ namespace ForzaStudio
                     this.Line("  lights: {0}: placeholder {1} removed (the part has real geometry now)", part, string.Join(", ", names.ToArray()));
                 }
             }
+            if (neutral > 0)
+            {
+                this.Line("  lights: {0} damage words of the placeholder light parts set to no move (the lamps merged into them do not take the cube's move)", neutral);
+            }
+            // R27: the glass particles (what the glass shatters into) stay the split part's whole set on every copy
+            // (GMC_YukonXL_01: glassRTL's 7082-vertex front + rear set on glassRHL, glassLTL and glassRTL) or the
+            // placeholder's 6 vertices on the part merged into (glassLHL). A light glass part the split changed gets
+            // them rebuilt from its own LOD1 (CarbinModel.BuildGlassParticles, the rule of a replaced part).
+            foreach (string part in LightGlassParts)
+            {
+                CarbinModel.Section section = model.Find(part);
+                if (section == null || !touched.Contains(part))
+                {
+                    continue;
+                }
+                int count = CarbinModel.BuildGlassParticles(section);
+                this.Line("  lights: {0}: glass particles rebuilt from its LOD1 ({1} vertices)", part, count);
+            }
             car.Replace(entry, model.ToBytes());
+        }
+
+        // True when every mesh of the part is a placeholder: at most EmptyPartSize, at the car's centre (the test SplitLights
+        // removes them with; GMC_YukonXL_01's headlightL is one 17-vertex `black` cube, not named as an empty part).
+        private static bool IsCentralPlaceholder(CarbinModel model, CarbinModel.Section section, double cx, double cz)
+        {
+            if (section.SubSections.Count == 0)
+            {
+                return false;
+            }
+            foreach (CarbinModel.SubSection sub in section.SubSections)
+            {
+                double[] box = model.SubSectionBox(section, sub);
+                bool small = box[3] - box[0] <= EmptyPartSize && box[4] - box[1] <= EmptyPartSize && box[5] - box[2] <= EmptyPartSize;
+                bool central = Math.Abs(((box[0] + box[3]) / 2) - cx) < LightPlaceholderReach && Math.Abs(((box[2] + box[5]) / 2) - cz) < LightPlaceholderReach;
+                if (!small || !central)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // Sets every word of a damage table to "no move" (FM4 000003FF, FH 0). Returns the words changed.
+        private static int NoDamageMove(CarbinModel.Table table, bool horizon)
+        {
+            if (table.Stride != 4)
+            {
+                return 0;
+            }
+            byte[] none = horizon ? new byte[] { 0, 0, 0, 0 } : new byte[] { 0, 0, 0x03, 0xFF };
+            int changed = 0;
+            for (int o = 0; o + 4 <= table.Data.Length; o += 4)
+            {
+                if (table.Data[o] != none[0] || table.Data[o + 1] != none[1] || table.Data[o + 2] != none[2] || table.Data[o + 3] != none[3])
+                {
+                    Buffer.BlockCopy(none, 0, table.Data, o, 4);
+                    changed++;
+                }
+            }
+            return changed;
         }
 
         // Half the side of the square around the body's centre (x, z) where no light sits: placeholders do.
@@ -526,6 +651,171 @@ namespace ForzaStudio
         // rimuovere la targa"): into FM4 here, into FM3 through this port (CarPortViaFm4 step 1), into FM2 in CarPortToFm2.
         internal const string PlateMaterial = "numberplate";
         private bool dropPlates;
+
+        // Direct FH -> FM3 port (CarPortToFm3, docs/DIRECT_PORTS.md step 6): the traffic-car model steps BuildCarZip makes on its FM4
+        // stage, here on the FH models of an in-memory copy of the FH zip, before their FM3 conversion: number plate out of every
+        // car model, light parts split from the body (SplitLights), _lod0 and _cockpit rebuilt from LOD 1 (RebuildCloseUpModels;
+        // header = the car's own close-up file's: the FH zip is its own "donor", no other game's header), then the steering rig of a
+        // rebuilt cockpit (CockpitRig: the rig points of rigDonor, the FM3 donor, moved to the wheel; RigShift reads each header where
+        // its game keeps the block) and DriverHandsOffset at the wheel in the FH carattribs.xml (taken over by the conversion). Returns
+        // whether the cockpit was rebuilt from LOD 1.
+        internal static bool HorizonTrafficModels(ForzaZip car, string prefix, ForzaZip rigDonor, string rigDonorPrefix, StringBuilder report, List<string> materials)
+        {
+            CarPort port = new CarPort();
+            port.Report = report;
+            port.dropPlates = true;
+            foreach (ForzaZip.Entry entry in new List<ForzaZip.Entry>(car.Entries))
+            {
+                string name = entry.Name.ToLowerInvariant();
+                if (!name.EndsWith(".carbin") || name.StartsWith("stripped_") || name.Contains("_caliper") || name.Contains("_rotor") || !name.StartsWith(prefix))
+                {
+                    continue;
+                }
+                byte[] data = car.Read(entry);
+                byte[] dropped = port.DropMaterial(data, name, PlateMaterial);
+                if (!object.ReferenceEquals(dropped, data))
+                {
+                    car.Replace(entry, dropped);
+                }
+            }
+            port.SplitLights(car, prefix);
+            port.RebuildCloseUpModels(car, car, prefix, prefix, materials);
+            port.CockpitRig(car, rigDonor, prefix, rigDonorPrefix);
+            port.DriverHandsFromSteeringWheel(car, prefix);
+            return port.cockpitFromLod1;
+        }
+
+        // Direct FM2 -> FH port (CarPortToFh.BuildCarZipMotorsport2, user 2026-12-12: "se manca lod0 ricostruiamo da lod1 come abbiamo
+        // sempre fatto su tutti i giochi"): FM2 has no close-up models, so _lod0 and _cockpit are rebuilt from the FH main model's LOD 1 by
+        // the rule of every other port (RebuildCloseUpModels: cockpit parts + the body as a_pillar into _cockpit, the rest into _lod0,
+        // _lod0 textures = copies of the plain ones, interior_lod0.xds = nodamage.xds), headers = the FH donor's own close-up files (the
+        // target game's, as the FM2 stage into FM4 takes the FM4 donor's); then FH's place for the headlights (_cockpit,
+        // CarbinModelToHorizon.MoveHeadlightsToCockpit), the steering rig on the FM2 wheel (CockpitRig, FM2 rule: the donor header's rig never
+        // fits), DriverHandsOffset at the wheel and, with a database, CarPartPositions part 9 + cameras as the FM2 stage gets them in FM4
+        // (SteeringWheelPosition: a rebuilt car counts as traffic, TrafficCameras). Returns the close-up files written (car zip entry names).
+        internal static List<string> Motorsport2HorizonCloseUps(ForzaZip car, string prefix, ForzaZip donor, string donorPrefix, SqliteDatabase db, long carId, string carName, StringBuilder report, List<string> materials)
+        {
+            CarPort port = new CarPort();
+            port.Report = report;
+            port.fm2Stage = true;
+            List<string> before = new List<string>();
+            foreach (ForzaZip.Entry entry in car.Entries)
+            {
+                before.Add(entry.Name.ToLowerInvariant());
+            }
+            port.RebuildCloseUpModels(car, donor, prefix, donorPrefix, materials);
+            List<string> written = new List<string>();
+            foreach (string kind in new string[] { "_lod0", "_cockpit" })
+            {
+                ForzaZip.Entry entry = car.Find(prefix + kind + ".carbin");
+                if (entry != null && !before.Contains(entry.Name.ToLowerInvariant()))
+                {
+                    written.Add(entry.Name);
+                }
+            }
+            ForzaZip.Entry lod0Entry = car.Find(prefix + "_lod0.carbin"), cockpitEntry = car.Find(prefix + "_cockpit.carbin");
+            if (lod0Entry != null && cockpitEntry != null)
+            {
+                CarbinModel lod0 = new CarbinModel(car.Read(lod0Entry)), cockpit = new CarbinModel(car.Read(cockpitEntry));
+                List<string> moved = CarbinModelToHorizon.MoveHeadlightsToCockpit(lod0, cockpit);
+                if (moved.Count > 0)
+                {
+                    car.Replace(lod0Entry, lod0.ToBytes());
+                    car.Replace(cockpitEntry, cockpit.ToBytes());
+                }
+                port.Line("  headlight parts _lod0 -> _cockpit (FH keeps them there): {0}", moved.Count == 0 ? "none" : string.Join(", ", moved.ToArray()));
+            }
+            port.CockpitRig(car, donor, prefix, donorPrefix);
+            port.DriverHandsFromSteeringWheel(car, prefix);
+            if (db != null && port.cockpitFromLod1)
+            {
+                port.target = db;
+                port.carId = carId;
+                port.carZip = car;
+                port.MediaName = carName;
+                port.SteeringWheelPosition();
+            }
+            return written;
+        }
+
+        // Direct FH -> FM3 port (CarPortToFm3, step 6b): placeholder brakes of an FH traffic car (in the in-memory FH zip) become FM3's OWN
+        // generic brakes (fm3Root Media\Brakes, the same 120 files as FM4's) by the chain's rule (GenericBrake: size from the car's rotor or
+        // wheel, pistons from the source's stock row, caliper angle from the row), then BrakeAtlas puts them on the car's LOD 0 atlas with
+        // FM3's own rotor0.xds (Media\Cars\Shared, loose in FM3) and the FH material table (the stage holds FH models). target = the
+        // FM3 database with the car's rows (Data_Car angles and caliper colour are written there); source = the original FH database.
+        internal static void HorizonTrafficBrakes(ForzaZip car, string prefix, string fm3Root, string fhRoot, SqliteDatabase source, SqliteDatabase target, long carId, string mediaName, BrakeChoice brakes, StringBuilder report)
+        {
+            CarPort port = new CarPort();
+            port.Report = report;
+            port.Brakes = brakes ?? new BrakeChoice();   // the FM3 window's choice (pistons, angles, rotor, caliper colour), else the car's
+            port.TargetRoot = fm3Root;
+            port.MediaName = mediaName;
+            port.target = target;
+            port.carId = carId;
+            port.dropPlates = true;
+            port.traffic = true;
+            port.atlasTableRoot = fhRoot;
+            port.ReadSourcePistons(source);
+            string rotorPath = Path.Combine(Path.Combine(Path.Combine(Path.Combine(fm3Root, "Media"), "Cars"), "Shared"), "rotor0.xds");
+            if (File.Exists(rotorPath))
+            {
+                port.rotorPageOverride = ConvertMotorsport3Texture(File.ReadAllBytes(rotorPath), "rotor0.xds");
+            }
+            port.ReplacePlaceholderBrakes(car, car, prefix, prefix);
+            port.BrakeAtlas(car, prefix);
+        }
+
+        // Direct FM2 -> FM3 port (CarPortToFm3.Motorsport2): an FM2 car has no brake models (FM2 draws its generic Media\brakes ones),
+        // so its FM3 car zip gets FM3's OWN generic brakes (fm3Root Media\Brakes) as the car's eight brake files, in FM3's names
+        // (<car>_caliperlf.carbin ... _rotorrr.carbin, LOD 0 only, as FM3's own cars) and FM3's layout as they are (no FM4 form:
+        // the right side mirrored on FM3's vertices, the caliper turned to the row's angle), by the same rule as the FH traffic cars
+        // (GenericBrake: size from the car's wheel, pistons from FM2's stock row or the window, angle from the row or the window),
+        // then BrakeAtlas puts them on the car's LOD 0 atlas in FM3's form: FM3's rotor0.xds (Media\Cars\Shared, loose) pasted as it
+        // is next to FM2's textures (the same FM3 form), FM3's material table, every LOD + the main textures + the livery masks
+        // widened (user rule 2026-12-05; the masks are made before). car = the FM3 car zip being built (FM3 models); source = the
+        // FM2 database (pistons, caliper colour of the FM2 car 'sourceMediaName'); target = the FM3 database with the car's rows.
+        internal static void Motorsport3Brakes(ForzaZip car, string prefix, string fm3Root, SqliteDatabase source, string sourceMediaName, SqliteDatabase target, long carId, BrakeChoice brakes, StringBuilder report)
+        {
+            CarPort port = new CarPort();
+            port.Report = report;
+            port.Brakes = brakes ?? new BrakeChoice();   // the FM3 window's choice (pistons, angles, disc, caliper colour), else the car's
+            port.TargetRoot = fm3Root;
+            port.MediaName = sourceMediaName;
+            port.target = target;
+            port.carId = carId;
+            port.motorsport3Form = true;
+            port.ReadSourcePistons(source);
+            string rotorPath = Path.Combine(Path.Combine(Path.Combine(Path.Combine(fm3Root, "Media"), "Cars"), "Shared"), "rotor0.xds");
+            if (File.Exists(rotorPath))
+            {
+                port.rotorPageOverride = File.ReadAllBytes(rotorPath);   // FM3's form, as the car's FM2 textures
+            }
+            foreach (string position in new string[] { "lf", "lr", "rf", "rr" })
+            {
+                foreach (string part in new string[] { "caliper", "rotor" })
+                {
+                    string name = prefix + "_" + part + position + ".carbin";
+                    string description;
+                    byte[] generic = port.GenericBrake(car, prefix, name, out description);
+                    if (generic == null)
+                    {
+                        port.Line("  brake {0}: FM3 has no generic brake of that size, the car goes without it", name);
+                        continue;
+                    }
+                    ForzaZip.Entry old = car.Find(name);
+                    if (old != null)
+                    {
+                        car.Replace(old, generic);
+                    }
+                    else
+                    {
+                        car.Add(name, generic);
+                    }
+                    port.Line("  brake {0}: {1}", name, description);
+                }
+            }
+            port.BrakeAtlas(car, prefix);
+        }
 
         private byte[] DropMaterial(byte[] data, string file, string material)
         {
@@ -676,6 +966,19 @@ namespace ForzaStudio
 
         private void ReplacePlaceholderCollision(ForzaZip car, ForzaZip donor, string prefix, ForzaZip source)
         {
+            ReplacePlaceholderCollision(car, donor, prefix, source, null, this.traffic, delegate
+            {
+                double y = Convert.ToDouble(this.target.Scalar("SELECT PartPosY FROM CarPartPositions WHERE Ordinal = ? AND PartId = 5", this.carId) ?? 0.0, CultureInfo.InvariantCulture);
+                object[] tyre = this.target.Query("SELECT FrontTireWidthMM, FrontTireAspect, FrontWheelDiameterIN FROM Data_Car WHERE Id = ?", this.carId).Rows[0];
+                return new object[] { y, tyre };
+            }, delegate(string text) { this.Line("{0}", text); }, this.donorContent);
+        }
+
+        // The rule itself, shared with the direct FH -> FM3 port (CarPortToFm3): mainModel = the main model's bytes when the
+        // car zip's own is not the one to measure (null: the car zip's prefix.carbin); sizes = { wheel PartPosY (double),
+        // Data_Car row { FrontTireWidthMM, FrontTireAspect, FrontWheelDiameterIN } }, read only when the source's is a placeholder.
+        internal static void ReplacePlaceholderCollision(ForzaZip car, ForzaZip donor, string prefix, ForzaZip source, byte[] mainModel, bool traffic, Func<object[]> sizes, Action<string> line, List<string> donorContent)
+        {
             ForzaZip.Entry entry = car.Find("physics/maxdata.xml");
             ForzaZip.Entry template = donor.Find("physics/maxdata.xml");
             ForzaZip.Entry main = car.Find(prefix + ".carbin");
@@ -683,6 +986,7 @@ namespace ForzaStudio
             {
                 return;
             }
+            byte[] mainData = mainModel ?? car.Read(main);
             XmlDocument own = new XmlDocument();
             own.LoadXml(Encoding.UTF8.GetString(car.Read(entry)).Trim('﻿', ' ', '\r', '\n', '\t'));
             XmlElement spheres = (XmlElement) own.SelectSingleNode("/MAXData/Collision/CollSpheres");
@@ -696,16 +1000,17 @@ namespace ForzaStudio
             // Driveable FH1 cars have it too (AUD_R8GT_11, MER_S65AMG_12, NIS_GTR_12... 26 of the 44): left as they were
             // until 2026-11-26 (user decision 2026-10-18, traffic cars only); then the user rule "collisions found invalid
             // are fixed automatically, FM2 / FM3 / FM4" ("sì a tutto"): every placeholder is rebuilt.
-            this.Line("  collision: a placeholder of {0} spheres in the source{1}: rebuilt automatically", spheres.ChildNodes.Count, this.traffic ? " (traffic car)" : "");
-            CarbinModel.Section body = new CarbinModel(car.Read(main)).Find("body");
+            line(string.Format(CultureInfo.InvariantCulture, "  collision: a placeholder of {0} spheres in the source{1}: rebuilt automatically", spheres.ChildNodes.Count, traffic ? " (traffic car)" : ""));
+            CarbinModel.Section body = new CarbinModel(mainData).Find("body");
             if (body == null)
             {
-                this.Line("  collision: a placeholder of {0} spheres, but the main model has no body section; left as is", spheres.ChildNodes.Count);
+                line(string.Format(CultureInfo.InvariantCulture, "  collision: a placeholder of {0} spheres, but the main model has no body section; left as is", spheres.ChildNodes.Count));
                 return;
             }
             float[] b = body.Bounds;
-            double wheelY = Convert.ToDouble(this.target.Scalar("SELECT PartPosY FROM CarPartPositions WHERE Ordinal = ? AND PartId = 5", this.carId) ?? 0.0, CultureInfo.InvariantCulture);
-            object[] tyre = this.target.Query("SELECT FrontTireWidthMM, FrontTireAspect, FrontWheelDiameterIN FROM Data_Car WHERE Id = ?", this.carId).Rows[0];
+            object[] measured = sizes();
+            double wheelY = (double) measured[0];
+            object[] tyre = (object[]) measured[1];
             double radius = (Convert.ToDouble(tyre[2], CultureInfo.InvariantCulture) * 0.0254 / 2) + (Convert.ToDouble(tyre[0], CultureInfo.InvariantCulture) * Convert.ToDouble(tyre[1], CultureInfo.InvariantCulture) / 100000.0);
             double maxX = Math.Max(Math.Abs(b[0] + b[3]), Math.Abs(b[0] + b[6])) - 0.018;
             double minY = wheelY - radius + 0.006;
@@ -729,7 +1034,7 @@ namespace ForzaStudio
             XmlElement wheelbase = (XmlElement) own.SelectSingleNode("/MAXData/Misc/BottomCenterWheelbasePos");
             double centreZ = (wheelbase != null && wheelbase.HasAttribute("z")) ? Attribute(wheelbase, "z") : 0;
             double meshFront = double.MinValue, meshRear = double.MaxValue;
-            using (ForzaCarBin bin = new ForzaCarBin(prefix, car.Read(main)))
+            using (ForzaCarBin bin = new ForzaCarBin(prefix, mainData))
             {
                 foreach (ForzaCarSection section in bin.Sections)
                 {
@@ -782,12 +1087,12 @@ namespace ForzaStudio
                     own.DocumentElement.WriteTo(writer);
                 }
                 car.Replace(entry, Encoding.UTF8.GetBytes("\r\n" + binText.ToString().Replace(" />", "/>") + "\r\n"));
-                this.Line(string.Format(CultureInfo.InvariantCulture, "  collision: COLLISIONS FIXED AUTOMATICALLY: maxdata.xml not valid ({0} spheres), {1} spheres from the car's own physicsdefinition.bin; box from the model x +-{2:0.###}, y {3:0.###}..{4:0.###}, z {5:0.###}..{6:0.###}", placeholder, fromBin, maxX, minY, maxY, minZ, maxZ));
+                line(string.Format(CultureInfo.InvariantCulture, "  collision: COLLISIONS FIXED AUTOMATICALLY: maxdata.xml not valid ({0} spheres), {1} spheres from the car's own physicsdefinition.bin; box from the model x +-{2:0.###}, y {3:0.###}..{4:0.###}, z {5:0.###}..{6:0.###}", placeholder, fromBin, maxX, minY, maxY, minZ, maxZ));
                 return;
             }
             if (physics != null)
             {
-                this.Line("  collision: physicsdefinition.bin not readable or without spheres: the donor's are fitted instead");
+                line("  collision: physicsdefinition.bin not readable or without spheres: the donor's are fitted instead");
             }
             spheres.RemoveAll();
             foreach (XmlAttribute attribute in donorSpheres.Attributes)
@@ -819,11 +1124,14 @@ namespace ForzaStudio
                 own.DocumentElement.WriteTo(writer);
             }
             car.Replace(entry, Encoding.UTF8.GetBytes("\r\n" + text.ToString().Replace(" />", "/>") + "\r\n"));
-            this.donorContent.Add(string.Format(CultureInfo.InvariantCulture, "collision: the donor's {0} spheres fitted to the car's box (scale x {1:0.###}, y {2:0.###}, z {3:0.###}), the source's is a placeholder of {4}", spheres.ChildNodes.Count, sx, sy, sz, placeholder));
-            this.Line(string.Format(CultureInfo.InvariantCulture, "  collision: a placeholder of {0} spheres; box from the model x +-{1:0.###}, y {2:0.###}..{3:0.###}, z {4:0.###}..{5:0.###}, the donor's {6} spheres fitted to it", placeholder, maxX, minY, maxY, minZ, maxZ, spheres.ChildNodes.Count - filled));
+            if (donorContent != null)
+            {
+                donorContent.Add(string.Format(CultureInfo.InvariantCulture, "collision: the donor's {0} spheres fitted to the car's box (scale x {1:0.###}, y {2:0.###}, z {3:0.###}), the source's is a placeholder of {4}", spheres.ChildNodes.Count, sx, sy, sz, placeholder));
+            }
+            line(string.Format(CultureInfo.InvariantCulture, "  collision: a placeholder of {0} spheres; box from the model x +-{1:0.###}, y {2:0.###}..{3:0.###}, z {4:0.###}..{5:0.###}, the donor's {6} spheres fitted to it", placeholder, maxX, minY, maxY, minZ, maxZ, spheres.ChildNodes.Count - filled));
             if (filled > 0)
             {
-                this.Line("  collision: {0} spheres added between the side spheres the stretch left apart ({1} in all; FM4 cars have at most 39, more is untested)", filled, spheres.ChildNodes.Count);
+                line(string.Format(CultureInfo.InvariantCulture, "  collision: {0} spheres added between the side spheres the stretch left apart ({1} in all; FM4 cars have at most 39, more is untested)", filled, spheres.ChildNodes.Count));
             }
         }
 
@@ -1104,8 +1412,13 @@ namespace ForzaStudio
         private byte[] GenericBrake(ForzaZip car, string prefix, string name, out string description)
         {
             description = null;
-            bool front = name.Contains("lf_") || name.Contains("rf_");
-            bool right = name.Contains("rf_") || name.Contains("rr_");
+            // The position from the part after the car's name: caliperlf_lod0.carbin (FM4 / FH) or caliperlf.carbin (FM3's own names,
+            // Motorsport3Brakes; "lf_" alone missed them, and matched a car name with "lf_" in it).
+            string brakePart = name.Substring(name.LastIndexOf('/') + 1);
+            brakePart = brakePart.Substring(Math.Min(brakePart.Length, prefix.Length + 1));
+            string position = brakePart.StartsWith("caliper") ? brakePart.Substring(7, Math.Min(2, brakePart.Length - 7)) : brakePart.StartsWith("rotor") ? brakePart.Substring(5, Math.Min(2, brakePart.Length - 5)) : "";
+            bool front = position == "lf" || position == "rf";
+            bool right = position == "rf" || position == "rr";
             bool caliper = name.Contains("_caliper");
             int inches = this.GenericBrakeInches(car, prefix, front);
             int pistons = front ? this.Brakes.FrontPistons : this.Brakes.RearPistons;
@@ -1137,7 +1450,13 @@ namespace ForzaStudio
             // The car's own brake files hold LOD 0 only (the lod buffer is empty in every FM4 _lod0 brake file): the game takes
             // the other LODs from its generic file without the suffix by itself (user 2026-10-24: LOD 0 from _LOD0, the file
             // without LOD for all the others), so only LOD 0 is written here.
-            CarbinModel brake = new CarbinModel(File.ReadAllBytes(path));
+            CarbinModel brake = new CarbinModel(File.ReadAllBytes(path), true);
+            if (brake.IsMotorsport3 && !this.motorsport3Form)
+            {
+                // FM3's own generic brake (direct FH -> FM3, HorizonTrafficBrakes): put in the layout the stage's edits and its FM3
+                // conversion read (layout only: FM3's geometry and UVs, round trip measured lossless, 0.09 mm; fm3brakes README).
+                ConvertToMotorsport4(brake);
+            }
             foreach (CarbinModel.Section section in brake.Sections)
             {
                 if (!caliper)
@@ -1157,7 +1476,12 @@ namespace ForzaStudio
                     brake.MirrorSection(section.Name, 0);
                 }
                 string part = name.Substring(name.LastIndexOf('/') + 1);
-                part = part.Substring(prefix.Length + 1, part.IndexOf("_lod0") - prefix.Length - 1);   // caliperlf
+                int end = part.IndexOf("_lod0");
+                if (end < 0)
+                {
+                    end = part.IndexOf(".carbin");   // FM3's own car brake files have no _lod0 (<car>_caliperlf.carbin, Motorsport3Brakes)
+                }
+                part = part.Substring(prefix.Length + 1, end - prefix.Length - 1);   // caliperlf
                 section.Name = part.Substring(0, part.Length - 2) + part.Substring(part.Length - 2).ToUpperInvariant();
             }
             description = string.Format(CultureInfo.InvariantCulture, "the game's generic brake {0} ({1}; angle {2:0.00} rad; on the car's LOD 0 atlas, BrakeAtlas)", file, why, angle);
@@ -1261,29 +1585,17 @@ namespace ForzaStudio
             bool lod0Rebuilt = false;
             bool cockpitRebuilt = false;
             CarbinModel cockpitModel = null;
-            string driverSeat = DriverSeat(main);
             CarbinModel source = main;
-            if (driverSeat != null)
+            string keptDriver;
+            CarbinModel withoutDriver = new CarbinModel(main.ToBytes());
+            string driverSeat = ReplaceTrafficDriverSeat(withoutDriver, false, out keptDriver);
+            if (keptDriver != null)
             {
-                // A bus has no passenger seat: the other seat is an empty part (BUS_TOUR_12 seatR, the
-                // 0.2 m cube). Mirrored, it would take the driver's seat away: the seat stays as it is.
-                CarbinModel.Section other = main.Find((driverSeat == "seatL") ? "seatR" : "seatL");
-                if (other == null || IsEmptyPartSection(other))
-                {
-                    this.Line("  {0}: the traffic driver is part of it, but the other seat is {1}: kept as it is, with the driver", driverSeat, (other == null) ? "missing" : "an empty part");
-                    driverSeat = null;
-                }
+                this.Line("  {0}", keptDriver);
             }
             if (driverSeat != null)
             {
-                // The driver's seat becomes the other seat mirrored across the body's center plane
-                // (decided by the user 2026-10-17).
-                string twin = (driverSeat == "seatL") ? "seatR" : "seatL";
-                CarbinModel.Section body = main.Find("body");
-                source = new CarbinModel(main.ToBytes());
-                source.RemoveSection(driverSeat);
-                source.DuplicateSection(twin, driverSeat);
-                source.MirrorSection(driverSeat, (body != null) ? body.Bounds[0] : 0);
+                source = withoutDriver;
             }
             int mainVertices = 0;
             foreach (CarbinModel.Section section in main.Sections)
@@ -1306,6 +1618,7 @@ namespace ForzaStudio
                 ForzaZip.Entry own = car.Find(name);
                 byte[] head = null;
                 int vertices = 0;
+                bool dummyBody = false;
                 if (own != null)
                 {
                     CarbinModel model = new CarbinModel(car.Read(own));
@@ -1314,8 +1627,16 @@ namespace ForzaStudio
                     {
                         vertices += section.Lod0.Count;
                     }
+                    // FH2 FOR_Fiesta_09: every _lod0 part is the 17-vertex dummy, body too, but undercarriagea is real (1025
+                    // vertices): over 2% of the main file, so it was kept and FM3 drew the car up close without its body (R24,
+                    // 2026-12-12). A _lod0 whose body is the dummy is a placeholder whatever the count (no body at all: the 2% rule).
+                    if (kind == "_lod0")
+                    {
+                        CarbinModel.Section body = model.Find("body");
+                        dummyBody = body != null && body.Lod0.Count < 64;
+                    }
                 }
-                if (own != null && vertices >= mainVertices * 0.02)
+                if (own != null && vertices >= mainVertices * 0.02 && !dummyBody)
                 {
                     continue;
                 }
@@ -1354,6 +1675,10 @@ namespace ForzaStudio
                         pillar.Name = "a_pillar";
                         this.Line("  {0}: the body's copy is named a_pillar", name);
                     }
+                }
+                if (cockpit)
+                {
+                    this.MirrorGlass(built, name);
                 }
                 foreach (CarbinModel.Section section in built.Sections)
                 {
@@ -1414,6 +1739,14 @@ namespace ForzaStudio
             if (driverSeat != null)
             {
                 this.Line("  {0}: the traffic driver is part of it (FM4 draws its own); in the close-up models it is the other seat mirrored", driverSeat);
+                // The main model's LOD 1-5 too (R25 2026-12-12: the FH1 Yukon in FM3 still showed its driver from outside): the same
+                // seat, with the part kept at its index in the main model.
+                CarbinModel mainWithoutDriver = new CarbinModel(main.ToBytes());
+                if (ReplaceTrafficDriverSeat(mainWithoutDriver, true, out keptDriver) != null)
+                {
+                    car.Replace(mainEntry, mainWithoutDriver.ToBytes());
+                    this.Line("  {0}: {1} LOD 1-5 is the other seat mirrored too, without the traffic driver", mainEntry.Name, driverSeat);
+                }
             }
             // The close-up models sample the _lod0 textures (every FM4 car, 313, has all four); FH traffic cars'
             // are laid out for the placeholders (GMC_YukonXL_01: white wheel arches, another car's hood
@@ -1903,7 +2236,7 @@ namespace ForzaStudio
 
         // sRGB byte -> Xbox 360 gamma byte: sRGB to linear, then the inverse of the PWL curve the
         // texture unit decodes gamma textures with (64 -> 16, 96 -> 32, 128 -> 64, 192 -> 128, 255 -> 255).
-        private static readonly byte[] SrgbToGamma360 = BuildSrgbToGamma360();
+        internal static readonly byte[] SrgbToGamma360 = BuildSrgbToGamma360();
         private static readonly int[] Endpoint5 = BuildEndpointMap(5);
         private static readonly int[] Endpoint6 = BuildEndpointMap(6);
 
@@ -2112,6 +2445,156 @@ namespace ForzaStudio
         }
 
         // True when every LOD 1 subsection of the section is an empty part.
+        // Cockpit mirror glass of a cockpit rebuilt from LOD 1 (FH1 / FH2 traffic, FM2 cars; user 2026-12-12, the 918 rule, replaces
+        // the manual step of 2026-11-30): FM4, FM3 and FH cockpits draw the reflection on mirrorLeft (in mirrorL), mirrorRight (in
+        // mirrorR) and mirrorMiddle (in interior), each with UV1 over the whole 0..1 square, U growing with model x, V with model y
+        // (FM4 / FH cars, fm4dev\CloseUp uvfit). On these sources the glass is the one `chrome` mesh of each of those parts (all 37
+        // FH1 / FH2 traffic cars and the FM2 ports checked, fm4dev\DirectPorts\traffic\chrome.exe): it gets the material and the UV.
+        // Main model and _lod0 stay chrome (seen from outside). A part with no chrome mesh, or more than one, is left as it is.
+        private void MirrorGlass(CarbinModel model, string fileName)
+        {
+            List<string> lines = new List<string>();
+            MirrorGlassMeshes(model, fileName, lines);
+            RearViewMirrorBox(model, fileName, lines);
+            foreach (string line in lines)
+            {
+                this.Line("{0}", line);
+            }
+        }
+
+        // R30 (2026-12-13): the header's RearViewMirrorBox (body header version 2+: FM4 2, FH 5; FM3's version 1 has none) of a
+        // cockpit is the box of its mirrorMiddle glass, axes x / y / z, w 0: x / y = the glass's bounds; z = glass min z .. 0 when the
+        // glass is at negative z (150 cockpits), the glass's own z bounds when it is at positive z (13): 163 of 163 FM4 / FH1 / FH2
+        // cockpits with a mirrorMiddle in interior (fm4dev\DirectPorts\mirrors box_*.txt, within 1 mm). A cockpit rebuilt from LOD 1
+        // kept the donor's box (FM2 Viper -> FH1: 31 cm in front of its glass) or none (FH traffic -> FM4: zero). Returns true when
+        // written; leaves the header alone with no glass or no box.
+        internal static bool RearViewMirrorBox(CarbinModel model, string fileName, List<string> lines)
+        {
+            const int At = 260;   // version (4) + wheel lighting (4 x 16 floats)
+            byte[] head = model.Head;
+            if (head == null || head.Length < At + 80)
+            {
+                return false;
+            }
+            uint version = ((uint) head[0] << 24) | ((uint) head[1] << 16) | ((uint) head[2] << 8) | head[3];
+            if (version < 2 || version > 5)
+            {
+                return false;
+            }
+            CarbinModel.Section section = model.Find("interior");
+            CarbinModel.SubSection glass = (section == null) ? null : section.SubSections.Find(delegate(CarbinModel.SubSection s) { return s.Lod == 0 && s.Name == "mirrorMiddle"; });
+            if (glass == null)
+            {
+                lines.Add(string.Format("  {0}: rear-view mirror box: no mirrorMiddle glass, the header's kept", fileName));
+                return false;
+            }
+            CarbinModel.VertexBuffer buffer = section.Lod0;
+            double[] p = CarbinModel.Positions(section, buffer);
+            double[] lo = { double.MaxValue, double.MaxValue, double.MaxValue }, hi = { double.MinValue, double.MinValue, double.MinValue };
+            foreach (int v in glass.Indices)
+            {
+                if (v < 0 || v >= buffer.Count)
+                {
+                    continue;
+                }
+                for (int k = 0; k < 3; k++)
+                {
+                    lo[k] = Math.Min(lo[k], p[(v * 3) + k]);
+                    hi[k] = Math.Max(hi[k], p[(v * 3) + k]);
+                }
+            }
+            if (lo[0] > hi[0])
+            {
+                return false;
+            }
+            if ((lo[2] + hi[2]) / 2 < 0)
+            {
+                hi[2] = 0;
+            }
+            float[] box = new float[20];
+            for (int k = 0; k < 3; k++)
+            {
+                box[k] = (float) ((lo[k] + hi[k]) / 2);
+                box[4 + (k * 4) + k] = 1f;
+                box[16 + k] = (float) ((hi[k] - lo[k]) / 2);
+            }
+            for (int i = 0; i < 20; i++)
+            {
+                byte[] b = BitConverter.GetBytes(box[i]);
+                head[At + (i * 4)] = b[3];
+                head[At + (i * 4) + 1] = b[2];
+                head[At + (i * 4) + 2] = b[1];
+                head[At + (i * 4) + 3] = b[0];
+            }
+            lines.Add(string.Format(CultureInfo.InvariantCulture, "  {0}: rear-view mirror box = the mirrorMiddle glass: centre ({1:0.###} {2:0.###} {3:0.###}), half ({4:0.###} {5:0.###} {6:0.###})", fileName, box[0], box[1], box[2], box[16], box[17], box[18]));
+            return true;
+        }
+
+        // The mirror glass meshes (see MirrorGlass); also the FM2 -> FM3 route (CarPortToFm3.Motorsport2, R30). Returns how many.
+        internal static int MirrorGlassMeshes(CarbinModel model, string fileName, List<string> lines)
+        {
+            int named = 0;
+            foreach (string[] glass in new string[][] { new string[] { "mirrorL", "mirrorLeft" }, new string[] { "mirrorR", "mirrorRight" }, new string[] { "interior", "mirrorMiddle" } })
+            {
+                CarbinModel.Section section = model.Find(glass[0]);
+                if (section == null)
+                {
+                    continue;
+                }
+                List<CarbinModel.SubSection> chrome = section.SubSections.FindAll(delegate(CarbinModel.SubSection s) { return s.Lod == 0 && string.Equals(s.Name, "chrome", StringComparison.OrdinalIgnoreCase); });
+                if (section.SubSections.Exists(delegate(CarbinModel.SubSection s) { return s.Name == glass[1]; }))
+                {
+                    continue;   // the part has its glass already
+                }
+                if (chrome.Count != 1)
+                {
+                    lines.Add(string.Format("  {0}: mirror glass {1}: {2} chrome meshes in {3}, left as it is (by hand: docs/MANUAL.md)", fileName, glass[1], chrome.Count, glass[0]));
+                    continue;
+                }
+                CarbinModel.SubSection sub = chrome[0];
+                CarbinModel.VertexBuffer buffer = section.Lod0;
+                double[] p = CarbinModel.Positions(section, buffer);
+                List<int> used = new List<int>(new HashSet<int>(sub.Indices.FindAll(delegate(int i) { return i >= 0 && i < buffer.Count; })));
+                bool shared = section.SubSections.Exists(delegate(CarbinModel.SubSection o) { return o != sub && o.Lod == 0 && o.Indices.Exists(delegate(int i) { return used.Contains(i); }); });
+                if (used.Count < 3 || shared)
+                {
+                    lines.Add(string.Format("  {0}: mirror glass {1}: the chrome mesh of {2} {3}, left as it is", fileName, glass[1], glass[0], shared ? "shares vertices with other meshes" : "has no surface"));
+                    continue;
+                }
+                double x0 = double.MaxValue, x1 = double.MinValue, y0 = double.MaxValue, y1 = double.MinValue;
+                foreach (int v in used)
+                {
+                    x0 = Math.Min(x0, p[v * 3]);
+                    x1 = Math.Max(x1, p[v * 3]);
+                    y0 = Math.Min(y0, p[(v * 3) + 1]);
+                    y1 = Math.Max(y1, p[(v * 3) + 1]);
+                }
+                if (x1 - x0 < 1e-4 || y1 - y0 < 1e-4)
+                {
+                    lines.Add(string.Format("  {0}: mirror glass {1}: the chrome mesh of {2} is flat on x or y, left as it is", fileName, glass[1], glass[0]));
+                    continue;
+                }
+                // UV set 0 over 0..1: the mesh's range offset 0, scale 1 (FM4 / FH unorm16; FM3 halves need no range)
+                if (sub.Uv != null && sub.Uv.Length >= 4)
+                {
+                    sub.Uv[0] = 0f;
+                    sub.Uv[1] = 1f;
+                    sub.Uv[2] = 0f;
+                    sub.Uv[3] = 1f;
+                }
+                foreach (int v in used)
+                {
+                    float u = (float) ((p[v * 3] - x0) / (x1 - x0));
+                    float w = (float) ((p[(v * 3) + 1] - y0) / (y1 - y0));
+                    CarbinModel.WriteLayoutUv(section, buffer, v, sub, 0, u, w);
+                }
+                sub.Name = glass[1];
+                lines.Add(string.Format("  {0}: mirror glass {1} = the chrome mesh of {2} ({3} vertices), UV1 0..1 (U with x, V with y)", fileName, glass[1], glass[0], used.Count));
+                named++;
+            }
+            return named;
+        }
+
         private static bool IsEmptyPartSection(CarbinModel.Section section)
         {
             bool any = false;
@@ -2142,6 +2625,36 @@ namespace ForzaStudio
         // FH traffic models mark "no geometry at this LOD" with a dummy: material <part>_LOD<n> (exhaustLa_LOD1, winga_LOD3,
         // seatR_LOD4, wheel_LOD5...) on a 0.2 m cube at the origin, 13-17 vertices, 6 distinct (DOD_Durango_99 2026-11-30;
         // BUS_TOUR_12 exhaustLa / Ra). FM4 has no such material: it rendered black and filled the review (user 2026-11-30).
+        // The dummies out of a model as ConvertModel takes them out (a part left with only dummies keeps one subsection, named
+        // black), for the direct FH -> FM3 port that has no ConvertModel step. Returns how many were removed.
+        internal static int RemoveHorizonLodDummies(CarbinModel model)
+        {
+            List<string[]> remove = new List<string[]>();
+            foreach (CarbinModel.Section section in model.Sections)
+            {
+                foreach (CarbinModel.SubSection sub in section.SubSections)
+                {
+                    if (IsHorizonLodDummy(section, sub))
+                    {
+                        remove.Add(new string[] { section.Name, sub.Name });
+                    }
+                }
+            }
+            foreach (string[] pair in remove)
+            {
+                CarbinModel.Section owner = model.Find(pair[0]);
+                if (owner.SubSections.Count > 1)
+                {
+                    model.RemoveSubSections(pair[0], pair[1]);
+                }
+                else
+                {
+                    owner.SubSections[0].Name = "black";
+                }
+            }
+            return remove.Count;
+        }
+
         private static bool IsHorizonLodDummy(CarbinModel.Section section, CarbinModel.SubSection sub)
         {
             string name = sub.Name ?? "";
@@ -2173,6 +2686,15 @@ namespace ForzaStudio
                     report.AppendLine("  " + line);
                 }
             }
+            PortMaterialNames(model, lod0, report, materials, renames, unknownOut);
+            return model.ToBytes();
+        }
+
+        // The name step of ConvertModel on a model in any layout (vertices untouched): FH LOD dummies out, material names by the
+        // user's renames / AutoMap (deprecated ones out), the unknown-material report. Direct ports (FH -> FM2 2026-12-11) run it
+        // on the source in its own layout: the same names the FM4-form step gave, without the FM4 vertex form.
+        internal static void PortMaterialNames(CarbinModel model, bool lod0, StringBuilder report, List<string> materials, Dictionary<string, string> renames, Dictionary<string, List<string>> unknownOut)
+        {
             Dictionary<string, int> renamed = new Dictionary<string, int>();
             List<string[]> remove = new List<string[]>();
             int dummies = 0;
@@ -2302,7 +2824,6 @@ namespace ForzaStudio
                     report.AppendLine("  WARNING materials no FM4 car uses, may render black: " + string.Join(", ", text.ToArray()));
                 }
             }
-            return model.ToBytes();
         }
 
         // FM4 CarAttribs version 17: the donor's file with the car's own gauges, driver placement,
@@ -2552,7 +3073,8 @@ namespace ForzaStudio
             }
 
             // User 2026-10-27 (Bowler in a pack, C7 Stingray): +1 on the damage of every DamageScalars point deforms
-            // a ported car much better than FM4's standard curve.
+            // a ported car much better than FM4's standard curve. (2026-12-10: Turn 10's own FM4 WRX 11, DLC, has the
+            // standard curve with no bonus and the same damage words as FH1's; the user keeps the target game's values.)
             double bonus = horizon ? PortSettings.GetDouble("Damage", "ScalarBonus", 1) : 0;
             if (bonus != 0)
             {
@@ -3072,6 +3594,24 @@ namespace ForzaStudio
         private const int RigAxis = 0x238;
         private const int RigRest = 0x248;
         private const int RigEnd = 0x300;
+
+        // The rig offsets above are FM4's. The same block sits elsewhere in the other games' close-up headers (measured on the Supra
+        // cockpit of the three games, 2026-12-11): FH after its light records (format block at 0x158 + 0x20 per record, FM4's at 0x154:
+        // +4 in a cockpit file), FM3 without FM4's 0x50 bytes (-0x50). Used by the direct FH -> FM3 port, which works on FH models and
+        // takes the rig of an FM3 donor; 0 for FM4 models, so the FM4 port is unchanged.
+        internal static int RigShift(CarbinModel model)
+        {
+            if (model.IsMotorsport3)
+            {
+                return -0x50;
+            }
+            if (model.IsHorizon && model.Head.Length >= 0x158)
+            {
+                int lights = (model.Head[0x154] << 24) | (model.Head[0x155] << 16) | (model.Head[0x156] << 8) | model.Head[0x157];
+                return 4 + (lights * 0x20);
+            }
+            return 0;
+        }
         // Grip radii against the measured rim (289 FM4 cockpits, fm4dev\Traffic\tools\handsurvey, medians):
         // outer edge x 0.995, inner edge x 1.083, tube middle x 1.031. Rim = vertices beyond 75% of the
         // largest radius about the pivot, in the wheel's plane.
@@ -3094,12 +3634,13 @@ namespace ForzaStudio
             }
             CarbinModel cockpit = new CarbinModel(car.Read(entry));
             CarbinModel.Section wheel = cockpit.Find("steering_wheel");
-            if (wheel == null || cockpit.Head.Length < RigEnd)
+            int s = RigShift(cockpit);   // 0 for FM4 models
+            if (wheel == null || cockpit.Head.Length < RigEnd + s)
             {
                 return;
             }
             Microsoft.Xna.Framework.Vector3 pivot = new Microsoft.Xna.Framework.Vector3(wheel.Bounds[0], wheel.Bounds[1], wheel.Bounds[2]);
-            Microsoft.Xna.Framework.Vector3 old = RigVector(cockpit.Head, RigPivot);
+            Microsoft.Xna.Framework.Vector3 old = RigVector(cockpit.Head, RigPivot + s);
             string reason;
             if (old == Microsoft.Xna.Framework.Vector3.Zero)
             {
@@ -3120,38 +3661,26 @@ namespace ForzaStudio
                 return;
             }
             Microsoft.Xna.Framework.Vector3 axis = WheelNormal(wheel);
-            Microsoft.Xna.Framework.Vector3 up = Microsoft.Xna.Framework.Vector3.Normalize(Microsoft.Xna.Framework.Vector3.Cross(axis, Microsoft.Xna.Framework.Vector3.UnitX));
-            if (up.Y < 0)
-            {
-                up = -up;
-            }
-            float[] rim = RimRadii(wheel, pivot, axis, up);
-            float[] radii = { rim[0], rim[1], (rim[0] + rim[1]) / 2 };
-            for (int g = 0; g < GripRadii.Length; g++)
-            {
-                float across = (float) (GripRadii[g] * radii[g] * Math.Cos(GripAngle));
-                float above = (float) (GripRadii[g] * radii[g] * Math.Sin(GripAngle));
-                WriteRigVector(cockpit.Head, RigGrips + (g * 32), pivot + (across * Microsoft.Xna.Framework.Vector3.UnitX) + (above * up));
-                WriteRigVector(cockpit.Head, RigGrips + (g * 32) + 16, pivot - (across * Microsoft.Xna.Framework.Vector3.UnitX) + (above * up));
-            }
-            WriteRigVector(cockpit.Head, RigPivot, pivot);
-            WriteRigVector(cockpit.Head, RigAxis, axis);
+            RimGrips(cockpit.Head, s, wheel, pivot, axis);
+            WriteRigVector(cockpit.Head, RigPivot + s, pivot);
+            WriteRigVector(cockpit.Head, RigAxis + s, axis);
             string rest = "left as they were (the donor has none)";
             ForzaZip.Entry template = donor.Find(donorPrefix + "_cockpit.carbin");
-            CarbinModel donorCockpit = (template != null) ? new CarbinModel(donor.Read(template)) : null;
+            CarbinModel donorCockpit = (template != null) ? new CarbinModel(donor.Read(template), true) : null;   // an FM3 donor's too (direct FH -> FM3)
             CarbinModel.Section donorWheel = (donorCockpit != null) ? donorCockpit.Find("steering_wheel") : null;
-            if (donorWheel != null && donorCockpit.Head.Length >= RigEnd && RigVector(donorCockpit.Head, RigPivot) != Microsoft.Xna.Framework.Vector3.Zero)
+            int ds = (donorCockpit != null) ? RigShift(donorCockpit) : 0;
+            if (donorWheel != null && donorCockpit.Head.Length >= RigEnd + ds && RigVector(donorCockpit.Head, RigPivot + ds) != Microsoft.Xna.Framework.Vector3.Zero)
             {
-                Microsoft.Xna.Framework.Vector3 donorPivot = RigVector(donorCockpit.Head, RigPivot);
+                Microsoft.Xna.Framework.Vector3 donorPivot = RigVector(donorCockpit.Head, RigPivot + ds);
                 bool mirror = Math.Sign(donorPivot.X) != Math.Sign(pivot.X);
-                Buffer.BlockCopy(donorCockpit.Head, RigRest, cockpit.Head, RigRest, RigEnd - RigRest);
-                // Points: 0x248, 0x258, then the four records (point, direction, value) from 0x270, 36 bytes apart.
-                List<int> points = new List<int> { 0x248, 0x258 };
+                Buffer.BlockCopy(donorCockpit.Head, RigRest + ds, cockpit.Head, RigRest + s, RigEnd - RigRest);
+                // Points: 0x248, 0x258, then the four records (point, direction, value) from 0x270, 36 bytes apart (FM4 offsets, + s).
+                List<int> points = new List<int> { 0x248 + s, 0x258 + s };
                 List<int> directions = new List<int>();
                 for (int r = 0; r < 4; r++)
                 {
-                    points.Add(0x270 + (r * 36));
-                    directions.Add(0x270 + (r * 36) + 16);
+                    points.Add(0x270 + s + (r * 36));
+                    directions.Add(0x270 + s + (r * 36) + 16);
                 }
                 foreach (int offset in points)
                 {
@@ -3175,6 +3704,52 @@ namespace ForzaStudio
             }
             car.Replace(entry, cockpit.ToBytes());
             this.Line("  {0}: {1}: pivot {2:F4}, {3:F4}, {4:F4}, axis {5:F4}, {6:F4}, {7:F4}, hand grips from the wheel; other points {8}", entry.Name, reason, pivot.X, pivot.Y, pivot.Z, axis.X, axis.Y, axis.Z, rest);
+        }
+
+        // The three grip pairs (outer edge, inner edge, tube middle, GripRadii) on the measured rim of the wheel about pivot, in the
+        // plane of axis, GripAngle above the centre. head: a close-up header, s: its RigShift.
+        private static void RimGrips(byte[] head, int s, CarbinModel.Section wheel, Microsoft.Xna.Framework.Vector3 pivot, Microsoft.Xna.Framework.Vector3 axis)
+        {
+            Microsoft.Xna.Framework.Vector3 up = Microsoft.Xna.Framework.Vector3.Normalize(Microsoft.Xna.Framework.Vector3.Cross(axis, Microsoft.Xna.Framework.Vector3.UnitX));
+            if (up.Y < 0)
+            {
+                up = -up;
+            }
+            float[] rim = RimRadii(wheel, pivot, axis, up);
+            float[] radii = { rim[0], rim[1], (rim[0] + rim[1]) / 2 };
+            for (int g = 0; g < GripRadii.Length; g++)
+            {
+                float across = (float) (GripRadii[g] * radii[g] * Math.Cos(GripAngle));
+                float above = (float) (GripRadii[g] * radii[g] * Math.Sin(GripAngle));
+                WriteRigVector(head, RigGrips + s + (g * 32), pivot + (across * Microsoft.Xna.Framework.Vector3.UnitX) + (above * up));
+                WriteRigVector(head, RigGrips + s + (g * 32) + 16, pivot - (across * Microsoft.Xna.Framework.Vector3.UnitX) + (above * up));
+            }
+        }
+
+        // DIRECT FM2 -> FM3 (R17, 2026-12-12): the _cockpit built from FM2's LOD 1 keeps FM2's own steering pivot and axis (header
+        // points 12 / 13, Motorsport3HeadFromMotorsport2), but the LOD 0 grips 6-11 were the FM3 donor's moved with the pivot: they
+        // belong to the donor's wheel (Supra RZ 98 rim 0.179 m), so on the VeilSide's 0.234 m rim they sat at 0.76 of the radius,
+        // on the spokes. FM3's own grips follow FM4's rule (12 FM3 cockpits, fm4dev\DirectPorts\cockpit\grips: outer 0.93-1.00,
+        // inner 0.71-0.86, middle 0.82-0.93 of the outer radius, all 20-21 degrees above the centre about the header pivot / axis):
+        // they are rebuilt on this wheel's rim about the header's pivot and axis. Returns the report line, null when nothing changed.
+        internal static string Motorsport3GripsOnRim(CarbinModel cockpit)
+        {
+            CarbinModel.Section wheel = cockpit.Find("steering_wheel");
+            int s = RigShift(cockpit);
+            if (wheel == null || cockpit.Head.Length < RigEnd + s)
+            {
+                return null;
+            }
+            Microsoft.Xna.Framework.Vector3 pivot = RigVector(cockpit.Head, RigPivot + s);
+            Microsoft.Xna.Framework.Vector3 axis = RigVector(cockpit.Head, RigAxis + s);
+            if (pivot == Microsoft.Xna.Framework.Vector3.Zero || axis.LengthSquared() < 1e-6f)
+            {
+                return null;
+            }
+            axis.Normalize();
+            RimGrips(cockpit.Head, s, wheel, pivot, axis);
+            Microsoft.Xna.Framework.Vector3 grip = RigVector(cockpit.Head, RigGrips + s);
+            return string.Format(CultureInfo.InvariantCulture, "LOD 0 hand grips rebuilt on this steering wheel's rim (pivot {0:F4}, {1:F4}, {2:F4}, outer grip {3:F4}, {4:F4}, {5:F4})", pivot.X, pivot.Y, pivot.Z, grip.X, grip.Y, grip.Z);
         }
 
         // An FM4 pivot sits on the steering_wheel origin: x exact, y / z within 1-4 cm.
@@ -3410,9 +3985,15 @@ namespace ForzaStudio
         // carattribs is the donor's, FH without it) gets the override off = flames to the rear.
         private byte[] BackfireDirection(string source, byte[] converted)
         {
+            return BackfireDirection(source, converted, this.fm2Stage, delegate(string format, object[] args) { this.Line(format, args); });
+        }
+
+        // Shared with the direct FH -> FM3 port (CarPortToFm3: the FM3 donor's file as the base).
+        internal static byte[] BackfireDirection(string source, byte[] converted, bool fm2Stage, LogLine line)
+        {
             float pitch = 0f;
             float yaw = 0f;
-            bool own = !this.fm2Stage && CarAttribsBackfire.Read(source, out pitch, out yaw);
+            bool own = !fm2Stage && CarAttribsBackfire.Read(source, out pitch, out yaw);
             string text = Encoding.UTF8.GetString(converted);
             float donorPitch;
             float donorYaw;
@@ -3420,11 +4001,11 @@ namespace ForzaStudio
             string written = CarAttribsBackfire.Write(text, own, pitch, yaw);
             if (own)
             {
-                this.Line(string.Format(CultureInfo.InvariantCulture, "  carattribs backfire direction: the car's own (yaw {0:0.###}, pitch {1:0.###} rad)", yaw, pitch));
+                line("{0}", string.Format(CultureInfo.InvariantCulture, "  carattribs backfire direction: the car's own (yaw {0:0.###}, pitch {1:0.###} rad)", yaw, pitch));
             }
             else if (donor)
             {
-                this.Line(string.Format(CultureInfo.InvariantCulture, "  carattribs backfire direction: the donor's (yaw {0:0.###}, pitch {1:0.###} rad) switched off, flames to the rear like the source", donorYaw, donorPitch));
+                line("{0}", string.Format(CultureInfo.InvariantCulture, "  carattribs backfire direction: the donor's (yaw {0:0.###}, pitch {1:0.###} rad) switched off, flames to the rear like the source", donorYaw, donorPitch));
             }
             return (written == text) ? converted : Encoding.UTF8.GetBytes(written);
         }
@@ -3508,7 +4089,8 @@ namespace ForzaStudio
             {
                 return;
             }
-            Microsoft.Xna.Framework.Vector3 pivot = (model.Head.Length >= RigEnd) ? RigVector(model.Head, RigPivot) : Microsoft.Xna.Framework.Vector3.Zero;
+            int s = RigShift(model);   // 0 for FM4 models
+            Microsoft.Xna.Framework.Vector3 pivot = (model.Head.Length >= RigEnd + s) ? RigVector(model.Head, RigPivot + s) : Microsoft.Xna.Framework.Vector3.Zero;
             string text = Encoding.UTF8.GetString(car.Read(attributes));
             // The attributes come in any order (FM4 writes w, z, y, x).
             Match match = Regex.Match(text, "<DriverHandsOffset\\b[^>]*/>");
@@ -3546,6 +4128,41 @@ namespace ForzaStudio
             values = Regex.Replace(values, "value\\.z=\"[^\"]*\"", string.Format(CultureInfo.InvariantCulture, "value.z=\"{0:F6}\"", hands.Z));
             car.Replace(attributes, Encoding.UTF8.GetBytes(text.Substring(0, match.Index) + values + text.Substring(match.Index + match.Length)));
             this.Line("  carattribs DriverHandsOffset {0}, {1}, {2} is not at the steering wheel ({3:F6}, {7:F6}, {8:F6}): now {4:F6}, {5:F6}, {6:F6} ({9} + FM4's median offset)", mx.Groups[1].Value, my.Groups[1].Value, mz.Groups[1].Value, wheel.Bounds[0], hands.X, hands.Y, hands.Z, wheel.Bounds[1], wheel.Bounds[2], (pivot != Microsoft.Xna.Framework.Vector3.Zero) ? "rig pivot" : "wheel origin");
+        }
+
+        // FH traffic models carry their driver merged into the driver's seat (DriverSeat); the FM games draw their own. That seat
+        // becomes the other seat mirrored across the body's center plane, in every LOD of the given model (decided by the user
+        // 2026-10-17 for the close-up models; R25 2026-12-12: the main model's LOD 1-5 too, the driver stayed visible in FM3 and in
+        // FM2, which draws LOD 1 up close). keepIndex puts the new seat back at the old part's index (the main model; the close-up
+        // models are built by part name and keep the order they always had). A bus has no passenger seat: the other seat is an
+        // empty part (BUS_TOUR_12 seatR, the 0.2 m cube) or missing; mirrored, it would take the driver's seat away, so the seat
+        // stays as it is and 'kept' says so. Returns the replaced seat, or null.
+        internal static string ReplaceTrafficDriverSeat(CarbinModel model, bool keepIndex, out string kept)
+        {
+            kept = null;
+            string driverSeat = DriverSeat(model);
+            if (driverSeat == null)
+            {
+                return null;
+            }
+            string twin = (driverSeat == "seatL") ? "seatR" : "seatL";
+            CarbinModel.Section other = model.Find(twin);
+            if (other == null || IsEmptyPartSection(other))
+            {
+                kept = string.Format("{0}: the traffic driver is part of it, but the other seat is {1}: kept as it is, with the driver", driverSeat, (other == null) ? "missing" : "an empty part");
+                return null;
+            }
+            CarbinModel.Section body = model.Find("body");
+            double plane = (body != null) ? body.Bounds[0] : 0;
+            int index = model.Sections.IndexOf(model.Find(driverSeat));
+            model.RemoveSection(driverSeat);
+            model.DuplicateSection(twin, driverSeat);
+            model.MirrorSection(driverSeat, plane);
+            if (keepIndex)
+            {
+                model.MoveSection(driverSeat, index);
+            }
+            return driverSeat;
         }
 
         // FH traffic models carry a low-poly driver merged into the driver's seat: seatL has 594-926 LOD 1
@@ -3730,6 +4347,92 @@ namespace ForzaStudio
         // close as a small white triangle with no wheel. As for the car's close-up models
         // (RebuildCloseUpModels), LOD 0 is rebuilt from LOD 1 and wheel_lod0.xds becomes a copy of
         // wheel.xds, the texture the LOD 1 UVs map; the tire becomes outer_rim (Lod0TireToOuterRim).
+        // Direct FH -> FM3 port (CarPortToFm3): the same LOD 0 rebuild on an in-memory copy of the FH wheel zip (FH models, before
+        // their FM3 conversion): FH traffic wheels have a one-triangle LOD 0.
+        internal static void HorizonWheelLod0(ForzaZip wheel, string media, StringBuilder report)
+        {
+            CarPort port = new CarPort();
+            port.Report = report;
+            port.RebuildWheelLod0(wheel, media);
+        }
+
+        // Direct FM2 -> FH port (CarPortToFh.BuildWheelZip, R4 2026-12-12): the FM2 wheel written in FH form has LOD 1-5 only and FH
+        // draws a wheel's LOD 0 up close (rims missing in game). The FM2 -> FM4 port's rebuild (fm2Stage): LOD 0 from LOD 1 at the 15"
+        // reference with the morph table (FM4 and FH share it), tire -> outer_rim, round rim edge, wheel_lod0.xds = wheel.xds.
+        internal static void Motorsport2WheelLod0(ForzaZip wheel, string media, StringBuilder report)
+        {
+            CarPort port = new CarPort();
+            port.Report = report;
+            port.fm2Stage = true;
+            port.RebuildWheelLod0(wheel, media);
+        }
+
+        // R5 (2026-12-13 FH, 2026-12-15 FM3 / FM4): FM2 wheel textures have no mipmaps (59 / 60 FM2 wheel zips: level 0 only);
+        // every native FH / FM3 / FM4 wheel has the full chain at the same size (256 -> 9 levels, 512 -> 10; survey 2026-12-15: FM3
+        // 389 zips, FM4 442 zips, none without). Shared by the FM2 -> FH (CarPortToFh.WheelMips), FM2 -> FM3 (Motorsport2WheelZip)
+        // and FM2 -> FM4 (Fm2Source.StageWheel) wheel zips. A mip-less texture is made again at its size, codec and gamma flag with
+        // the full chain (texconv, as the brake atlas does); already mipped or tiny (<= 16) textures come back unchanged (null).
+        internal static byte[] WheelTextureMips(byte[] xds, out int levels)
+        {
+            levels = 0;
+            XdsTexture old = new XdsTexture(xds);
+            if (old.LevelCount > 1 || Math.Min(old.Width, old.Height) <= 16)
+            {
+                return null;
+            }
+            levels = 1;
+            for (int size = Math.Max(old.Width, old.Height); size > 1; size >>= 1)
+            {
+                levels++;
+            }
+            string texconv = Path.Combine(Path.GetDirectoryName(typeof(CarPort).Assembly.Location), "texconv.exe");
+            string temp = Path.Combine(Path.GetTempPath(), "ForzaStudio_wheelmips_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temp);
+            try
+            {
+                string png = Path.Combine(temp, "wheel.png");
+                using (System.Drawing.Bitmap level0 = old.GetLevelBitmap(0))
+                {
+                    level0.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                XdsTexture made = XdsTexture.Create(old.Width, old.Height, old.Codec, old.IsGamma, levels);
+                made.ImportImage(png, texconv);
+                levels = made.LevelCount;
+                return made.ToBytes();
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(temp, true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        }
+
+        // The same for every .xds of a wheel zip (FM2 -> FH); returns "name levels" for each texture made.
+        internal static List<string> WheelZipMips(ForzaZip wheel)
+        {
+            List<string> done = new List<string>();
+            foreach (ForzaZip.Entry e in new List<ForzaZip.Entry>(wheel.Entries))
+            {
+                if (!e.Name.EndsWith(".xds", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                int levels;
+                byte[] made = WheelTextureMips(wheel.Read(e), out levels);
+                if (made != null)
+                {
+                    wheel.Replace(e, made);
+                    done.Add(Path.GetFileName(e.Name) + " " + levels);
+                }
+            }
+            return done;
+        }
+
         private void RebuildWheelLod0(ForzaZip wheel, string media)
         {
             foreach (ForzaZip.Entry entry in new List<ForzaZip.Entry>(wheel.Entries))
@@ -3780,7 +4483,7 @@ namespace ForzaStudio
                     }
                 }
                 wheel.Replace(entry, model.ToBytes());
-                this.Line("    wheel {0} {1}: LOD 0 {2}, rebuilt from LOD 1: {3} vertices{4}", media, entry.Name, (lod0 > 0) ? "a placeholder of " + lod0 + " vertices" : "missing (LOD 1-4 only; draw lists now LOD 0-5 as in FM4)", built, outerRim ? ", tire -> outer_rim (FM4 tire)" : "");
+                this.Line("    wheel {0} {1}: LOD 0 {2}, rebuilt from LOD 1: {3} vertices{4}", media, entry.Name, (lod0 > 0) ? "a placeholder of " + lod0 + " vertices" : this.fm2Stage ? "empty (the FM2 wheel has LOD 1-5)" : "missing (LOD 1-4 only; draw lists now LOD 0-5 as in FM4)", built, outerRim ? ", tire -> outer_rim (FM4 tire)" : "");
                 if (tire != null)
                 {
                     this.Line("    wheel {0} {1}: tire fit in the header rebuilt from LOD 1: {2}", media, entry.Name, tire);

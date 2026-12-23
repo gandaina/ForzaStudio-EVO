@@ -88,17 +88,19 @@ drops it, the rest of an FH header is the FM4 layout (walk checked on FH2 Supra 
 
 Trailer (24 bytes): `00000001 00000000` three times in every file: three empty containers - hypothesis.
 
-## 5. The damage word = morph direction
+## 5. The damage word = the move of the vertex
 
 - The car vertex declaration (in the .fxobj) has stream 0 only; the vertex shader fetches the morph itself:
   `vfetch` from constant vf90, **stride 4 bytes, Xenos format 10_11_11, signed normalized -> xyz** (12 car vertex
   shaders of `shaders_v16.fxobj`). Wheels use the same vf90 with 16 bytes, 16_16_16_16_FLOAT: the wheel morph table.
 - Bits: X = 0-10, Y = 11-21, Z = 22-31, two's complement (`CarbinModel.NormalizeDamage`, removed 2026-11-10, packed
-  it one bit off until 2026-11-10). FH uses the same bits for an offset in metres: `CARBIN_ALL_GAMES.md` section 5.
-- In the deformable vertices of the DLC files the vector has a length from 0 to 1 (mostly zero or about 1, see
-  section 7): a **direction with a weight**; the amount comes from shader constants (`MorphDamageScale`, `damageClamps`...). It is not the normal nor a direction
-  to the car or part centre: it cannot be computed from the shape (copying from the nearest original vertex stays the
-  rule). How the shader scales it is not decoded (needs a Xenos ALU disassembler).
+  it one bit off until 2026-11-10).
+- **Decoded from the shader ALU code (2026-12-10, `xenos2wgsl.exe` as disassembler, technique `body` and others):**
+  move = 2y (x, +sqrt(1 - x^2 - z^2), z) metres, i.e. a unit direction with Y >= 0 and the signed half length in y;
+  position += clamp(trilinear damage grid (vf94, from `boundingBoxOffset` / `boundingBoxScale`), `damageClamps.x`,
+  `.y`) x `damageClamps.w` x move. FH1 / FH2 store the move itself (move = 2 (x, y, z)); FM3 and FM2 use the FM4
+  form. Full table, data checks and the exact conversion: `CARBIN_ALL_GAMES.md` section 5, `ForzaStudio\DamageWords.cs`.
+  The grid values and `damageClamps` are set by the CPU (not traced).
 
 ## 6. Analogue gauges (used by the GAUGES tab and the port, 2026-11-07)
 
@@ -131,8 +133,8 @@ Trailer (24 bytes): `00000001 00000000` three times in every file: three empty c
 - Measured on those 240 files: UnpackingData is always the identity (offset 0, scale 1, UV 0 0 1 1), the two spare
   CCarMaterialData vec4 are zero, RemoveFromShadow off, MaterialIndex 0, meshFlags 0, emitters type 0 / parent -1.
 - **Morph words correction**: the vector is not only zero or unit length. Of the 2.8 million words: 53% below 0.1
-  (mostly zero), 38% length 0.9-1.0, the rest spread over 0.1-0.9, never above 1.05. So a length up to 1 (the shader
-  scales it), and copying from the nearest original vertex stays the rule.
+  (mostly zero), 38% length 0.9-1.0, the rest spread over 0.1-0.9, never above 1.05. (Read as a plain vector; the
+  real meaning is the move of section 5: these lengths mix the direction and the half length.)
 - **Validator** `CarbinValidator.cs`: object versions, header walk and its values, emitters, StartLOD / EndLOD per file
   kind, trailer, glass particles (indices % 3, in range, main file only), HasMorphs against the morph tables (counts
   and stride), morph words longer than 1, mesh fields, PrimitiveType, UnpackingData identity, index range. No finding on
@@ -147,5 +149,5 @@ Trailer (24 bytes): `00000001 00000000` three times in every file: three empty c
   original ones included, so the shards cannot be seen there (emulation); to see on real hardware if ever possible.
 - DRIVER tab and EXHAUST tab use the game names.
 - Still unknown: the meaning of the 4 matrices + 5 vec4 (described in section 2), of the 2 floats (empty field
-  names), the owner of the last 8 header bytes and of the trailer, the shader's morph scaling, wheels (type 3) and
+  names), the owner of the last 8 header bytes and of the trailer, the CPU values of the damage grid and `damageClamps`, wheels (type 3) and
   brakes (type 1) traced the same way (their fields already pass the same checks).

@@ -712,6 +712,12 @@ namespace ForzaStudio
                     // FM4: its own lap of Media\Physics\PI.xml (docs/FM4/PI_AND_RATINGS.md), as a whole set.
                     Fm4Perf.Update(db, original, sourceId, this.NewId, this.PerfMedia ?? this.Media, this.Data.Keys, plan);
                 }
+                else if ((this.Engine != null || this.Gearbox != null) && (this.game == ForzaGame.Horizon1 || this.game == ForzaGame.Horizon2))
+                {
+                    // FH1 / FH2: their own lap of media\physics.zip PI.xml (FM4's code + two FH gear rules; FH2 its own rating ranges;
+                    // E:\DEV\fm4dev\ST02\perf\fh\README.md), as a whole set.
+                    FhPerf.Update(db, original, sourceId, this.NewId, this.PerfMedia ?? this.Media, this.game, this.Data.Keys, plan);
+                }
                 else if (this.Engine != null || this.Gearbox != null)
                 {
                     CarPerformance.Update(db, original, sourceId, this.NewId, this.Data.Keys, plan);

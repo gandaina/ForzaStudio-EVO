@@ -302,7 +302,7 @@ namespace ForzaStudio
             this.damageWords.Width = 400;
             y = LabelledRow(page, "Damage words:", this.damageWords, y);
             this.LoadDamage();
-            Label damageNote = Note(page, "The deformation of every part comes from an FM4 car; a part that car lacks takes the words of its nearest part. FH's own words are never used (they made a car explode in game).", y);
+            Label damageNote = Note(page, "convert: every part keeps the deformation of the FH car itself (the same move in FM4's encoding). donor / donorcar: it comes from an FM4 car; a part that car lacks takes the words of its nearest part.", y);
             y += damageNote.Height + 14;
 
             Button reset = DefaultsButton(PortSettings.FileName, delegate { this.ResetIni(PortSettings.IniPath, PortSettings.DefaultIni, true); });
@@ -314,6 +314,7 @@ namespace ForzaStudio
         // Port.ini [Damage] Words values, shown as "value - meaning".
         private static readonly object[] DamageWordChoices =
         {
+            "convert - the car's own FH words, converted exactly to FM4's form",
             "donor - an FM4 car's words (the same car if FM4 has it, else the donor)",
             "donorcar - always the donor car's words",
         };
@@ -353,7 +354,7 @@ namespace ForzaStudio
 
         private void LoadDamage()
         {
-            SelectChoice(this.damageWords, PortSettings.Get("Damage", "Words", "donor").Trim());
+            SelectChoice(this.damageWords, PortSettings.Get("Damage", "Words", "convert").Trim());
         }
 
         private static Button DefaultsButton(string file, EventHandler click)
@@ -712,7 +713,7 @@ namespace ForzaStudio
                 }
                 string[][] damage =
                 {
-                    new string[] { "Words", ChoiceValue(this.damageWords), "donor" },
+                    new string[] { "Words", ChoiceValue(this.damageWords), "convert" },
                 };
                 foreach (string[] value in damage)
                 {

@@ -33,13 +33,14 @@ DragLevel = 4
 DragPrice = 10000
 
 [Damage]
-; How the per-vertex damage words (crash deformation) of a ported FH car are written (ROADMAP B1, checked in game 2026-10-25).
+; How the per-vertex damage words (crash deformation) of a ported FH car are written (ROADMAP B1).
+; convert = the FH car's own words. FH stores the move of each vertex, FM4 the same move as a direction and a signed
+; length (read from the game shaders 2026-12-10): the words are converted exactly, so the car deforms as in FH.
 ; donor = the words of an FM4 car, vertex by vertex: the same car's own FM4 file when FM4 has it (nearest vertex of the same
 ; section), else the chosen donor car's, matched by place in each section's box. A part the FM4 car lacks takes the words
-; of the nearest part. FH's own words are another quantity (crushed offset in metres): FM4 barely deforms a car with them
-; as they are, and turned into FM4 directions they made the car explode in game (2026-11-10), so they are never used.
+; of the nearest part (checked in game 2026-10-25).
 ; donorcar = always the donor car, even when FM4 has the car itself (to try that approximation on a car both games have).
-Words = donor
+Words = convert
 ; Added to the `damage` of every DamageScalars point in the CarAttribs of a car ported from FH1 / FH2 (speed 5 / 35 / 98).
 ; FM4's standard is 0.5 / 1.5 / 2.5; +1 on all levels deforms a ported car much better (checked in game 2026-10-27: Bowler in
 ; a pack). FM3 and FM2 ports are fine as they are and never get it. 0 = leave the values as they are.

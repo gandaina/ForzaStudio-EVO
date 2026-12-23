@@ -29,7 +29,52 @@ namespace ForzaStudio
     {
         private readonly HashSet<string> genericBrakeFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        // Direct FH -> FM3 (HorizonTrafficBrakes): the rotor page in the stage's texture form (FM3's own rotor0.xds, colour-encoded as
+        // the FH textures it is pasted into are; the car's textures then go to FM3's form with it) and the game whose material ->
+        // texture table describes the stage's models (FH's: they are still FH models). Null: Shared.zip of TargetRoot and TargetRoot's table.
+        private byte[] rotorPageOverride;
+        private string atlasTableRoot;
+
         public bool BrakeAtlasOn = true;   // off for an FM4-form step towards another game (CarPortViaFm4): checked in FM4 only
+
+        // Direct FM2 -> FM3 (Motorsport3Brakes): the car zip already holds FM3 models (FM3 vertex layout, UVs as halves without a
+        // range per mesh) and FM3-form textures (FM2's own, FM3's header and curve): the generic brakes stay FM3's files as they are,
+        // the atlas is painted in FM3's form (FM3 rotor0.xds as it is, the caliper colour through FM3's curve) and keeps FM3's header.
+        private bool motorsport3Form;
+
+        // A texture the atlas made, in the car's form (FM3: FM3's header, Fm3Textures.PlainHeader).
+        private byte[] AtlasBytes(XdsTexture made)
+        {
+            return this.motorsport3Form ? Fm3Textures.PlainHeader(made.ToBytes()) : made.ToBytes();
+        }
+
+        // U x factor on a mesh: FM4 / FH meshes through their UV range (sub.Uv: no vertex change); FM3 meshes have no range (the UV
+        // itself is in the vertex), so every vertex the mesh draws gets U x factor, once per buffer ('done': a vertex two meshes share).
+        private static void ScaleAtlasU(CarbinModel.Section section, CarbinModel.SubSection sub, float factor, Dictionary<CarbinModel.VertexBuffer, HashSet<int>> done)
+        {
+            CarbinModel.VertexBuffer buffer = (sub.Lod == 0) ? section.Lod0 : section.Lod;
+            if (!CarbinModel.IsMotorsport3Buffer(section, buffer))
+            {
+                sub.Uv[0] *= factor;
+                sub.Uv[1] *= factor;
+                return;
+            }
+            HashSet<int> scaled;
+            if (!done.TryGetValue(buffer, out scaled))
+            {
+                scaled = new HashSet<int>();
+                done[buffer] = scaled;
+            }
+            foreach (int index in sub.Indices)
+            {
+                if (index < 0 || index >= buffer.Count || CarbinModel.IsRestart(sub, index) || !scaled.Add(index))
+                {
+                    continue;
+                }
+                Microsoft.Xna.Framework.Vector2 uv = CarbinModel.LayoutUv(section, buffer, index, sub, 0);
+                CarbinModel.WriteLayoutUv(section, buffer, index, sub, 0, uv.X * factor, uv.Y);
+            }
+        }
 
         private sealed class AtlasIsland
         {
@@ -126,8 +171,13 @@ namespace ForzaStudio
             return (value == null || value is DBNull) ? "none" : Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString("X6", CultureInfo.InvariantCulture);
         }
 
-        private static float AtlasUv(CarbinModel.VertexBuffer buffer, int v, CarbinModel.SubSection sub, int axis)
+        private static float AtlasUv(CarbinModel.Section section, CarbinModel.VertexBuffer buffer, int v, CarbinModel.SubSection sub, int axis)
         {
+            if (CarbinModel.IsMotorsport3Buffer(section, buffer))
+            {
+                Microsoft.Xna.Framework.Vector2 uv = CarbinModel.LayoutUv(section, buffer, v, sub, 0);   // FM3: the UV itself as halves
+                return (axis == 0) ? uv.X : uv.Y;
+            }
             int o = (v * buffer.Stride) + 8 + (axis * 2);
             return ((((buffer.Data[o] << 8) | buffer.Data[o + 1]) / 65535f) * sub.Uv[(axis * 2) + 1]) + sub.Uv[axis * 2];
         }
@@ -156,9 +206,10 @@ namespace ForzaStudio
             {
                 rotorEntry = shared.Find("rotor0.xds");
             }
-            if (textures.Count == 0 || rotorEntry == null)
+            byte[] rotorData = this.rotorPageOverride ?? ((rotorEntry != null) ? shared.Read(rotorEntry) : null);
+            if (textures.Count == 0 || rotorData == null)
             {
-                this.Line("  brake atlas: {0}; the generic brakes read the car's LOD 0 atlas as they are", (rotorEntry == null) ? "no rotor0.xds in Shared.zip" : "no nodamage_lod0.xds");
+                this.Line("  brake atlas: {0}; the generic brakes read the car's LOD 0 atlas as they are", (rotorData == null) ? "no rotor0.xds in Shared.zip" : "no nodamage_lod0.xds");
                 return;
             }
             XdsTexture first = new XdsTexture(car.Read(textures.FirstOrDefault(e => e.Name.ToLowerInvariant().StartsWith("nodamage")) ?? textures[0]));
@@ -180,7 +231,7 @@ namespace ForzaStudio
             foreach (ForzaZip.Entry entry in brakes)
             {
                 bool caliperFile = caliperRgb.HasValue && entry.Name.ToLowerInvariant().Contains("_caliper");
-                CarbinModel model = new CarbinModel(car.Read(entry));
+                CarbinModel model = new CarbinModel(car.Read(entry), this.motorsport3Form);
                 models[entry.Name] = model;
                 foreach (CarbinModel.Section section in model.Sections)
                 {
@@ -206,8 +257,8 @@ namespace ForzaStudio
                                 byRoot[find(v)] = island;
                             }
                             island.Vertices.Add(v);
-                            float x = AtlasUv(buffer, v, sub, 0) * RotorPage;
-                            float y = AtlasUv(buffer, v, sub, 1) * RotorPage;
+                            float x = AtlasUv(section, buffer, v, sub, 0) * RotorPage;
+                            float y = AtlasUv(section, buffer, v, sub, 1) * RotorPage;
                             island.X0 = Math.Min(island.X0, x);
                             island.X1 = Math.Max(island.X1, x);
                             island.Y0 = Math.Min(island.Y0, y);
@@ -298,7 +349,7 @@ namespace ForzaStudio
 
             // 4. the rotor0 page with the chosen disc in the slotted one's place, then every _lod0 texture
             Point quadrant = RotorQuadrant(this.Brakes.Rotor);
-            XdsTexture rotor = new XdsTexture(shared.Read(rotorEntry));
+            XdsTexture rotor = new XdsTexture(rotorData);
             string texconv = Path.Combine(Path.GetDirectoryName(typeof(CarPort).Assembly.Location), "texconv.exe");   // next to the program
             string temp = Path.Combine(Path.GetTempPath(), "ForzaStudio_atlas_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temp);
@@ -339,13 +390,14 @@ namespace ForzaStudio
                             }
                             if (caliperRgb.HasValue)
                             {
-                                TintCalipers(atlas, pieces.Where(p => p.Caliper).Select(p => new Rectangle(width + p.DX, p.DY, p.DestWidth, p.DestHeight)).ToList(), caliperRgb.Value);
+                                TintCalipers(atlas, pieces.Where(p => p.Caliper).Select(p => new Rectangle(width + p.DX, p.DY, p.DestWidth, p.DestHeight)).ToList(),
+                                    this.motorsport3Form ? Fm3Textures.ColourFromMotorsport4(caliperRgb.Value) : caliperRgb.Value);   // FM3 form: the colour in FM3's curve
                             }
                             atlas.Save(png, ImageFormat.Png);
                         }
                         XdsTexture made = XdsTexture.Create(newWidth, height, old.Codec, old.IsGamma, old.LevelCount);
                         made.ImportImage(png, texconv);
-                        car.Replace(entry, made.ToBytes());
+                        car.Replace(entry, this.AtlasBytes(made));
                     }
                 }
             }
@@ -376,10 +428,19 @@ namespace ForzaStudio
                         {
                             continue;
                         }
-                        float x = Math.Max(p.X0, Math.Min(p.X1, AtlasUv(buffer, v, island.Sub, 0) * RotorPage));
-                        float y = Math.Max(p.Y0, Math.Min(p.Y1, AtlasUv(buffer, v, island.Sub, 1) * RotorPage));
+                        float x = Math.Max(p.X0, Math.Min(p.X1, AtlasUv(group.Key, buffer, v, island.Sub, 0) * RotorPage));
+                        float y = Math.Max(p.Y0, Math.Min(p.Y1, AtlasUv(group.Key, buffer, v, island.Sub, 1) * RotorPage));
                         uv[v] = new float[] { (width + p.DX + ((x - p.X0) * p.K)) / newWidth, (p.DY + ((y - p.Y0) * p.K)) / height };
                     }
+                }
+                if (CarbinModel.IsMotorsport3Buffer(group.Key, buffer))
+                {
+                    // FM3 vertices hold the UV itself (halves, no range per mesh): each vertex gets its place in the strip
+                    foreach (KeyValuePair<int, float[]> kv in uv)
+                    {
+                        CarbinModel.WriteLayoutUv(group.Key, buffer, kv.Key, group.First().Sub, 0, kv.Value[0], kv.Value[1]);
+                    }
+                    continue;
                 }
                 float u0 = uv.Values.Min(q => q[0]), u1 = uv.Values.Max(q => q[0]);
                 float v0 = uv.Values.Min(q => q[1]), v1 = uv.Values.Max(q => q[1]);
@@ -408,7 +469,7 @@ namespace ForzaStudio
             }
 
             // 6. everything else on nodamage_LOD0 (body, cockpit, the car's own brakes): U x width / newWidth
-            ShaderTextures table = ShaderTextures.For(this.TargetRoot);
+            ShaderTextures table = ShaderTextures.For(this.atlasTableRoot ?? this.TargetRoot);
             int scaled = 0;
             float factor = (float) width / newWidth;
             foreach (ForzaZip.Entry entry in car.Entries.ToList())
@@ -431,7 +492,8 @@ namespace ForzaStudio
                 {
                     continue;
                 }
-                CarbinModel model = new CarbinModel(car.Read(entry));
+                CarbinModel model = new CarbinModel(car.Read(entry), this.motorsport3Form);
+                Dictionary<CarbinModel.VertexBuffer, HashSet<int>> done = new Dictionary<CarbinModel.VertexBuffer, HashSet<int>>();
                 int here = 0;
                 foreach (CarbinModel.Section section in model.Sections)
                 {
@@ -445,8 +507,7 @@ namespace ForzaStudio
                         {
                             continue;
                         }
-                        sub.Uv[0] *= factor;
-                        sub.Uv[1] *= factor;
+                        ScaleAtlasU(section, sub, factor, done);
                         here++;
                     }
                 }

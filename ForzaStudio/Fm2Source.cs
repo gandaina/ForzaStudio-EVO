@@ -7,12 +7,13 @@ namespace ForzaStudio
     using System.Drawing.Imaging;
     using System.Globalization;
     using System.IO;
+    using System.Linq;
     using System.Text;
 
     // Forza Motorsport 2 as a port source (2026-10-21). FM2 files are not in FM4's form (a .carbin chunk tree, a much
     // older database), so one FM2 car is first laid out as a DlcSource-style stage CarPort reads like the FM3 / FH ones:
-    //   model     the FM2 main .carbin exported to OBJ (CarModelFolder.ExportLegacy) and imported onto the FM4 donor's
-    //             main .carbin (Prepare / Apply); donor parts the FM2 car lacks are removed but wheel and undercarriage;
+    //   model     the FM2 main .carbin written directly in FM4 form (CarbinModel.FromMotorsport2, direct ports 2026-12-12),
+    //             its stock wheel as the "wheel" part; no donor model (no undercarriage: FM2 cars have none);
     //             no _lod0 / _cockpit (the port rebuilds them from LOD 1, as for traffic cars);
     //   textures  FM2's nodamage / damage / lights / damagelights (CarPort.ConvertMotorsport3Texture);
     //   wheel     the car's own wheel (FM2 StockWheelID -> List_Wheels) rebuilt on the donor's wheel, a new List_Wheels row;
@@ -85,63 +86,24 @@ namespace ForzaStudio
             ForzaZip donorZip = new ForzaZip(donorZipPath);
             try
             {
-                // --- model
-                string objDir = Path.Combine(work, carLow);
-                int objs = CarModelFolder.ExportLegacy(source.Read(carbinEntry), carLow + ".carbin", objDir, "FM2");
-                List<string> fm2Parts = new List<string>();
-                foreach (string lod in Directory.GetDirectories(objDir))
-                {
-                    foreach (string file in Directory.GetFiles(lod, "*.obj"))
-                    {
-                        string part = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
-                        if (!fm2Parts.Contains(part))
-                        {
-                            fm2Parts.Add(part);
-                        }
-                    }
-                }
-                log.Add(string.Format("FM2 model {0}: {1} OBJ files, {2} parts", car, objs, fm2Parts.Count));
-                CarbinModel main = new CarbinModel(donorZip.Read(donorZip.Find(donorLow + ".carbin")));
-                float donorRear = RearEnd(main);
+                // --- model: the FM2 .carbin written directly in FM4 form (CarbinModel.FromMotorsport2, direct ports 2026-12-12,
+                // docs/DIRECT_PORTS.md): FM2's parts, meshes, positions, UVs, normals, damage words, baked light, glass shards,
+                // emitters and LOD 1..5 driver anchors; tangent frames from the faces' UVs; the FM2 stock wheel as the "wheel"
+                // part. No donor model and no OBJ round trip (before: ExportLegacy + CarModelFolder onto the donor's main model,
+                // LightingFromMotorsport2, DriverPointsFromFm2).
+                Fm2CarbinModel fm2Model = new Fm2CarbinModel(source.Read(carbinEntry));
+                List<string> modelNotes = new List<string>();
+                CarbinModel main = CarbinModel.FromMotorsport2(fm2Model, StockWheelModel(fm2Root, overlay, fm2DbPath, car, log), modelNotes);
+                log.AddRange(modelNotes);
+                // The donor's model only for the last fallback of the backfire points (a car without exhaust parts and
+                // without FM2 emitters).
+                CarbinModel donorMain = new CarbinModel(donorZip.Read(donorZip.Find(donorLow + ".carbin")));
+                float donorRear = RearEnd(donorMain);
                 List<float[]> donorTips = new List<float[]>();
-                for (int i = 0; i < main.ExhaustCount; i++)
+                for (int i = 0; i < donorMain.ExhaustCount; i++)
                 {
-                    donorTips.Add(main.GetExhaustTip(i));
+                    donorTips.Add(donorMain.GetExhaustTip(i));
                 }
-                Dictionary<string, CarbinModel> models = new Dictionary<string, CarbinModel>();
-                models[CarModelFolder.Main] = main;
-                Dictionary<string, string> folders = new Dictionary<string, string>();
-                folders[CarModelFolder.Main] = objDir;
-                CarModelFolder.Plan plan = CarModelFolder.Prepare(folders, models, true, true);
-                if (plan.Errors.Count > 0)
-                {
-                    throw new InvalidOperationException("The FM2 model does not fit the donor: " + string.Join("; ", plan.Errors.ToArray()));
-                }
-                StringBuilder report = new StringBuilder();
-                CarModelFolder.Apply(plan, models, report);
-                main = models[CarModelFolder.Main];
-                // 2026-11-21: baked light = the FM2 vertices' own values (CarbinModelLighting.cs), not an estimate
-                try
-                {
-                    log.Add(main.LightingFromMotorsport2(new Fm2CarbinModel(source.Read(carbinEntry))));
-                }
-                catch (Exception exception)
-                {
-                    log.Add("baked light: the FM2 values could not be read (" + exception.Message + "), the open-panel estimate stays");
-                }
-                List<string> removed = new List<string>();
-                foreach (CarbinModel.Section section in new List<CarbinModel.Section>(main.Sections))
-                {
-                    string name = section.Name.ToLowerInvariant();
-                    if (fm2Parts.Contains(name) || name == "wheel" || name.StartsWith("undercarriage"))
-                    {
-                        continue;
-                    }
-                    main.RemoveSection(section.Name);
-                    removed.Add(section.Name);
-                }
-                log.Add(string.Format("model: {0} parts rebuilt or added, donor parts removed: {1}", plan.Parts.Count, string.Join(" ", removed.ToArray())));
-                log.Add(DriverPointsFromFm2(main, source.Read(carbinEntry)));
                 float rear = RearEnd(main);
 
                 string carFolder = Path.Combine(Path.Combine(media, "cars"), car);
@@ -171,6 +133,20 @@ namespace ForzaStudio
                     }
                     File.WriteAllText(Path.Combine(stageDir, "exhaust.txt"), tips.ToString());
                     log.Add(string.Format(CultureInfo.InvariantCulture, "exhaust.txt: {0} point(s) computed from the car's exhaust parts", modelTips.Count));
+                }
+                else if (main.ExhaustCount > 0)
+                {
+                    // the FM2 model's own emitter records (now in the FM4 header as they are)
+                    StringBuilder tips = new StringBuilder();
+                    tips.AppendLine("# backfire points, x y z (model axes): the FM2 model's own exhaust emitters.");
+                    tips.AppendLine("# Edit them in the EXHAUST tab of the model view or here (one line per pipe).");
+                    for (int i = 0; i < main.ExhaustCount; i++)
+                    {
+                        float[] tip = main.GetExhaustTip(i);
+                        tips.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0:0.####} {1:0.####} {2:0.####}", tip[0], tip[1], tip[2]));
+                    }
+                    File.WriteAllText(Path.Combine(stageDir, "exhaust.txt"), tips.ToString());
+                    log.Add(string.Format(CultureInfo.InvariantCulture, "exhaust.txt: {0} point(s) of the FM2 model's own emitters (the car has no exhaust parts)", main.ExhaustCount));
                 }
                 else if (donorTips.Count > 0)
                 {
@@ -237,16 +213,22 @@ namespace ForzaStudio
                 // the game's tga. Only when the FM2 car has none that read are the donor's taken.
                 bool ownMasks = OwnLiveryMasks(source, carFolder, log);
 
-                // --- the donor's files
+                // --- the car's own files (direct ports 2026-12-12; before: the donor's brakes, carattribs, shadersettings,
+                // physics and versiondata): FM2's ShaderSettings.xml as it is (the port keeps the parameters FM4 has for the
+                // materials the models use), FM2's Physics\MAXData.xml in FM4's form, carattribs.xml = FM4's standard (FM2 has
+                // no per-car carattribs, only the game-wide Media\cars\GlobalCarAttribs.xml). No brake files: FM2 cars have none,
+                // the port adds FM4's generic brakes with the FM2 car's own pistons (ReplacePlaceholderBrakes, fm2Stage).
+                OwnCarFiles(source, carFolder, log);
+                // --- from the donor only: its livery masks when the FM2 car has none that read (versiondata.xml, build
+                // metadata FM2 has none of, is added by the port as for every source without one)
                 foreach (ForzaZip.Entry entry in donorZip.Entries)
                 {
                     string name = entry.Name.ToLowerInvariant();
-                    bool brake = name.Contains("_caliper") || name.Contains("_rotor");
-                    if (!(brake || name == "carattribs.xml" || name == "shadersettings.xml" || name.StartsWith("physics/") || (name.StartsWith("liverymasks/") && !ownMasks) || name == "versiondata.xml"))
+                    if (!(name.StartsWith("liverymasks/") && !ownMasks))
                     {
                         continue;
                     }
-                    string target = brake ? carLow + name.Substring(donorLow.Length) : entry.Name;
+                    string target = entry.Name;
                     string path = Path.Combine(carFolder, target.Replace('/', '\\'));
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
                     File.WriteAllBytes(path, donorZip.Read(entry));
@@ -283,7 +265,7 @@ namespace ForzaStudio
                     Thumbnail(overlay, fm2Root, media, fm2Id, log);
                 }
 
-                // --- strings (FM2's), empty audio zips, marker
+                // --- strings (FM2's), audio (FM2's engine sound converted, StageSound), marker
                 string tables = Path.Combine(media, "StringTables");
                 Directory.CreateDirectory(tables);
                 string tablesRoot = (overlay != null && Directory.Exists(Path.Combine(Path.Combine(overlay, "Media"), "StringTables"))) ? overlay : fm2Root;
@@ -293,10 +275,21 @@ namespace ForzaStudio
                 }
                 string audio = Path.Combine(Path.Combine(media, "audio"), "cars");
                 string engines = Path.Combine(audio, "Engines");
+                // The FM2 car's own engine sound for FM4 (Fm2SoundToNewer): ET / HTs / CMT in the stage zips, the banks loose in
+                // Engines\Soundbanks\LOD1; CarPort.PortSound imports them as from any FM4 source. Empty zips when FM2 has none.
+                Dictionary<string, Dictionary<string, byte[]>> sound = StageSound(fm2Root, overlay, fm4Root, car, fm2DbPath, Path.Combine(Path.Combine(engines, "Soundbanks"), "LOD1"), log);
                 foreach (string folder in new string[] { Path.Combine(audio, "CarModelTuning"), Path.Combine(engines, "EngineTuning"), Path.Combine(engines, "HarmonicTuning") })
                 {
                     Directory.CreateDirectory(folder);
-                    File.WriteAllText(Path.Combine(folder, "readme.txt"), "empty");
+                    Dictionary<string, byte[]> entries = sound[Path.GetFileName(folder)];
+                    foreach (KeyValuePair<string, byte[]> entry in entries)
+                    {
+                        File.WriteAllBytes(Path.Combine(folder, entry.Key), entry.Value);
+                    }
+                    if (entries.Count == 0)
+                    {
+                        File.WriteAllText(Path.Combine(folder, "readme.txt"), "empty");
+                    }
                     DlcPackage.WriteStoredZip(folder, folder + ".zip");
                     Directory.Delete(folder, true);
                 }
@@ -318,7 +311,8 @@ namespace ForzaStudio
         // The FM2 car's LiveryMasks (Masks.xml + front / back / top / left / right / wing .xds, A8R8G8B8 Size x Size) written
         // into the staged car folder as FM4 keeps them (Masks.xml + lowercase .tga). False, nothing written, when the car has
         // no Masks.xml or a mask its Masks.xml calls valid is missing or does not read: the donor's are taken then.
-        private static bool OwnLiveryMasks(ForzaZip source, string carFolder, List<string> log)
+        // (internal: also the FM2 -> FH port, CarPortToFh.Sources.cs)
+        internal static bool OwnLiveryMasks(ForzaZip source, string carFolder, List<string> log)
         {
             ForzaZip.Entry xml = null;
             foreach (ForzaZip.Entry entry in source.Entries)
@@ -379,28 +373,242 @@ namespace ForzaStudio
             return true;
         }
 
+        // The car zip's own files from the FM2 car (direct ports 2026-12-12, E:\DEV\fm4dev\DirectPorts\fm2tofm4 README round 2).
+        internal static void OwnCarFiles(ForzaZip source, string carFolder, List<string> log)
+        {
+            ForzaZip.Entry shader = FindEntry(source, "ShaderSettings.xml");
+            if (shader != null)
+            {
+                File.WriteAllBytes(Path.Combine(carFolder, "shadersettings.xml"), source.Read(shader));
+                log.Add("  shadersettings.xml: the FM2 car's own");
+            }
+            else
+            {
+                File.WriteAllText(Path.Combine(carFolder, "shadersettings.xml"), "<ShaderSettings>\r\n</ShaderSettings>\r\n");
+                log.Add("  shadersettings.xml: the FM2 car has none, an empty one (every material at its shader's default)");
+            }
+            File.WriteAllText(Path.Combine(carFolder, "carattribs.xml"), Fm4StandardCarAttribs);
+            log.Add("  carattribs.xml: FM4's standard (the most common value of every element over FM4's 313 cars; FM2 has no per-car file)");
+            ForzaZip.Entry max = FindEntry(source, "Physics/MAXData.xml");
+            if (max == null)
+            {
+                throw new InvalidOperationException("The FM2 car has no Physics\\MAXData.xml (its collision).");
+            }
+            Directory.CreateDirectory(Path.Combine(carFolder, "physics"));
+            File.WriteAllText(Path.Combine(carFolder, Path.Combine("physics", "maxdata.xml")), MaxDataToMotorsport4(source.Read(max), log));
+        }
+
+        private static ForzaZip.Entry FindEntry(ForzaZip zip, string name)
+        {
+            foreach (ForzaZip.Entry entry in zip.Entries)
+            {
+                if (string.Equals(entry.Name.Replace('\\', '/'), name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return entry;
+                }
+            }
+            return null;
+        }
+
+        // FM4's per-car carattribs.xml made of the most common value of every element and attribute over FM4's 313 car files
+        // (fm2tofm4 attrsurvey, 2026-12-12): shares 97-100% except Damage (249-273 of 301, FM4's standard curve) and the gauges'
+        // tick counts (0 on 116-280 of 301: FM2 cars have no analogue needles). DriverHandsOffset is set by the port from the
+        // steering wheel (DriverHandsFromSteeringWheel); the Driver offsets stay 0 for FM2 cars (NeutralDriverOffsets). The
+        // part drop list = FM4's Media\cars\CarAttribs.xml (the game-wide default) and the most common per-car list.
+        private const string Fm4StandardCarAttribs =
+            "<CarAttributes Version=\"15\">\r\n" +
+            "  <DriverHandsSteeringWheelOverride value=\"0.000000\" />\r\n" +
+            "  <Use10_2Animations value=\"0\" />\r\n" +
+            "  <SteeringWheelAngleOverride value=\"0.000000\" />\r\n" +
+            "  <CockpitNearPlane value=\"0.100000\" />\r\n" +
+            "  <DriverHandsOffset value.x=\"0.000000\" value.y=\"0.000000\" value.z=\"0.000000\" value.w=\"0.000000\" />\r\n" +
+            "  <DriverHandsScale value=\"1.000000\" />\r\n" +
+            "  <CockpitShadowScale value=\"0.500000\" />\r\n" +
+            "  <Gauges>\r\n" +
+            "    <Speed NumTicks=\"0\" />\r\n" +
+            "    <Tach NumTicks=\"0\" />\r\n" +
+            "    <Fuel NumTicks=\"0\" />\r\n" +
+            "    <Boost NumTicks=\"0\" />\r\n" +
+            "  </Gauges>\r\n" +
+            "  <CarDebris>\r\n" +
+            "    <Mechanical MaxDropCount_DamageCosmetic=\"1000\" MaxDropCount_DamageLimited=\"1000\" MaxDropCount_DamageFull=\"1000\" MinDropForce=\"1.000000\" MaxDropForce=\"100.000000\" Area=\"\" />\r\n" +
+            "    <Fiber MaxDropCount_DamageCosmetic=\"1000\" MaxDropCount_DamageLimited=\"1000\" MaxDropCount_DamageFull=\"1000\" MinDropForce=\"1.000000\" MaxDropForce=\"100.000000\" Area=\"\" />\r\n" +
+            "    <Frame MaxDropCount_DamageCosmetic=\"1000\" MaxDropCount_DamageLimited=\"1000\" MaxDropCount_DamageFull=\"1000\" MinDropForce=\"1.000000\" MaxDropForce=\"100.000000\" Area=\"\" />\r\n" +
+            "    <Crumb MaxDropCount_DamageCosmetic=\"1000\" MaxDropCount_DamageLimited=\"1000\" MaxDropCount_DamageFull=\"1000\" MinDropForce=\"1.000000\" MaxDropForce=\"100.000000\" Area=\"\" />\r\n" +
+            "  </CarDebris>\r\n" +
+            "  <UseDamageValues />\r\n" +
+            "  <Damage Version=\"3\" value=\"1.000000\">\r\n" +
+            "    <DamageScalars speed=\"5.000000\" radius=\"0.300000\" damage=\"0.500000\" />\r\n" +
+            "    <DamageScalars speed=\"35.000000\" radius=\"1.300000\" damage=\"1.500000\" />\r\n" +
+            "    <DamageScalars speed=\"98.000000\" radius=\"3.200000\" damage=\"2.500000\" />\r\n" +
+            "    <PartDropValues>\r\n" +
+            "      <partDrop partName=\"bumperF\" dropValue=\"0.400000\" />\r\n" +
+            "      <partDrop partName=\"bumperR\" dropValue=\"0.300000\" />\r\n" +
+            "      <partDrop partName=\"exhaust\" dropValue=\"0.400000\" />\r\n" +
+            "      <partDrop partName=\"exhaustL\" dropValue=\"0.400000\" />\r\n" +
+            "      <partDrop partName=\"exhaustR\" dropValue=\"0.400000\" />\r\n" +
+            "      <partDrop partName=\"mirrorL\" dropValue=\"0.100000\" />\r\n" +
+            "      <partDrop partName=\"mirrorR\" dropValue=\"0.100000\" />\r\n" +
+            "      <partDrop partName=\"wing\" dropValue=\"0.300000\" />\r\n" +
+            "    </PartDropValues>\r\n" +
+            "    <PartDropGlobalScalar value=\"1.000000\" />\r\n" +
+            "    <DamageScrape ScrapeMinSpeed=\"0.010000\" ScrapeMaxSpeed=\"0.300000\" ScrapeRadius=\"1.300000\" ScrapeDamage=\"0.080000\" DamageBias=\"0.750000\" ScrapeBias=\"0.700000\" GlassDamageCausingBreak=\"0.005000\" />\r\n" +
+            "  </Damage>\r\n" +
+            "  <Tires FrontTireScale=\"1.000000\" RearTireScale=\"1.000000\" />\r\n" +
+            "  <Driver Version=\"6\" BodyLean=\"0.000000\" ButtOffset.x=\"0.000000\" ButtOffset.y=\"0.000000\" ButtOffset.z=\"0.000000\" ButtOffset.w=\"0.000000\" BodyScale=\"1.000000\" " +
+            "LeftHandOffset.x=\"0.000000\" LeftHandOffset.y=\"0.000000\" LeftHandOffset.z=\"0.000000\" LeftHandOffset.w=\"0.000000\" RightHandOffset.x=\"0.000000\" RightHandOffset.y=\"0.000000\" RightHandOffset.z=\"0.000000\" RightHandOffset.w=\"0.000000\" " +
+            "ShifterOffset.x=\"0.000000\" ShifterOffset.y=\"0.000000\" ShifterOffset.z=\"0.000000\" ShifterOffset.w=\"0.000000\" HandBrakeOffset.x=\"0.000000\" HandBrakeOffset.y=\"0.000000\" HandBrakeOffset.z=\"0.000000\" HandBrakeOffset.w=\"0.000000\" " +
+            "HasPaddleShifter=\"0\" HasNoHandBrake=\"0\" ForwardAccelerationScale=\"0.500000\" LateralAccelerationScale=\"1.000000\" IKGuideScale.x=\"2.000000\" IKGuideScale.y=\"1.000000\" IKGuideScale.z=\"-2.000000\" IKGuideScale.w=\"0.000000\" " +
+            "IKGuideTranslation.x=\"0.000000\" IKGuideTranslation.y=\"-0.500000\" IKGuideTranslation.z=\"0.000000\" IKGuideTranslation.w=\"0.000000\" ButtOffsetLOD0.x=\"0.000000\" ButtOffsetLOD0.y=\"0.000000\" ButtOffsetLOD0.z=\"0.000000\" ButtOffsetLOD0.w=\"0.000000\" " +
+            "LeftHandOffsetLOD0.x=\"0.000000\" LeftHandOffsetLOD0.y=\"0.000000\" LeftHandOffsetLOD0.z=\"0.000000\" LeftHandOffsetLOD0.w=\"0.000000\" RightHandOffsetLOD0.x=\"0.000000\" RightHandOffsetLOD0.y=\"0.000000\" RightHandOffsetLOD0.z=\"0.000000\" RightHandOffsetLOD0.w=\"0.000000\" />\r\n" +
+            "  <General OpenCockpit=\"0\" />\r\n" +
+            "</CarAttributes>\r\n";
+
+        // FM4's contact spheres (Flags 1, radius 0.05) in the car's bounding box: medians over the 219 FM4 cars with 12 of them
+        // (fm2tofm4 contact; quartiles within 0.01-0.05 of the box), left and right averaged; x / half width, (y - MinY) /
+        // height, (z - MinZ) / length (z forward). Order as FM4 lists them: left low front, low rear, mid front, mid rear, top
+        // front, top rear, then the right side mirrored in reverse.
+        private static readonly double[][] Fm4ContactLayout = new double[][]
+        {
+            new double[] { -0.946, 0.135, 0.986 }, new double[] { -0.948, 0.145, 0.013 }, new double[] { -0.946, 0.510, 0.974 },
+            new double[] { -0.943, 0.696, 0.025 }, new double[] { -0.594, 0.957, 0.542 }, new double[] { -0.591, 0.961, 0.320 },
+            new double[] { 0.591, 0.961, 0.320 }, new double[] { 0.594, 0.957, 0.542 }, new double[] { 0.943, 0.696, 0.025 },
+            new double[] { 0.946, 0.510, 0.974 }, new double[] { 0.948, 0.145, 0.013 }, new double[] { 0.946, 0.135, 0.986 },
+        };
+
+        // FM2's Physics\MAXData.xml in FM4's form (the reverse of CarPortToFm2.MaxDataToFm2; fm2tofm4 maxsurvey on the 79 cars both
+        // games have): Misc, BottomCenterWheelbasePos, CollSpheres scales and the box as FM2 has them; FM2's spheres are FM4's
+        // body spheres (Flags 2: on 57 of the 79 cars FM4 has exactly FM2's 20); FM4's 12 contact spheres (Flags 1, every FM4
+        // car has 12-23) laid out in the box (Fm4ContactLayout); BoundingBox MinY = FM4's rule, the ground: - ride height
+        // + 0.004 (median over FM4's 313 cars, MinY + FrontStockRideHeight), FM2's MinY being the body's bottom.
+        private static string MaxDataToMotorsport4(byte[] data, List<string> log)
+        {
+            System.Xml.XmlDocument doc = new System.Xml.XmlDocument();
+            doc.LoadXml(Encoding.UTF8.GetString(data).Trim('\uFEFF', ' ', '\r', '\n', '\t', '\0'));
+            System.Xml.XmlElement misc = (System.Xml.XmlElement) doc.SelectSingleNode("/MAXData/Misc");
+            System.Xml.XmlElement box = (System.Xml.XmlElement) doc.SelectSingleNode("/MAXData/Collision/BoundingBox");
+            System.Xml.XmlElement spheres = (System.Xml.XmlElement) doc.SelectSingleNode("/MAXData/Collision/CollSpheres");
+            if (misc == null || box == null || spheres == null)
+            {
+                throw new InvalidOperationException("The FM2 car's MAXData.xml has no Misc, BoundingBox or CollSpheres.");
+            }
+            StringBuilder xml = new StringBuilder();
+            xml.Append("<MAXData>\r\n  <Misc").Append(Attributes(misc, null, null)).Append(">\r\n");
+            System.Xml.XmlElement centre = (System.Xml.XmlElement) misc.SelectSingleNode("BottomCenterWheelbasePos");
+            if (centre != null)
+            {
+                xml.Append("    <BottomCenterWheelbasePos").Append(Attributes(centre, null, null)).Append("/>\r\n");
+            }
+            xml.Append("  </Misc>\r\n  <Collision>\r\n");
+            double ride = MaxValue(misc, "FrontStockRideHeight", double.NaN);
+            double minY = double.IsNaN(ride) ? MaxValue(box, "MinY", 0) : -ride + 0.004;
+            string minYText = minY.ToString("0.000000", CultureInfo.InvariantCulture);
+            xml.Append("    <BoundingBox").Append(Attributes(box, "MinY", minYText)).Append("/>\r\n");
+            xml.Append("    <CollSpheres").Append(Attributes(spheres, null, null)).Append(">\r\n");
+            int n = 0;
+            foreach (System.Xml.XmlNode node in spheres.ChildNodes)
+            {
+                System.Xml.XmlElement sphere = node as System.Xml.XmlElement;
+                if (sphere == null)
+                {
+                    continue;
+                }
+                xml.AppendFormat(CultureInfo.InvariantCulture, "      <Sphere{0}{1} Flags=\"2\"/>\r\n", n++, Attributes(sphere, "Flags", null));
+            }
+            int body = n;
+            double minX = MaxValue(box, "MinX", 0), maxX = MaxValue(box, "MaxX", 0), maxY = MaxValue(box, "MaxY", 0), minZ = MaxValue(box, "MinZ", 0), maxZ = MaxValue(box, "MaxZ", 0);
+            double cx = 0, hw = (maxX - minX) / 2;   // FM4 lays its contact spheres out mirrored about x = 0 (BMW_M3E30_91: +-0.8)
+            foreach (double[] c in Fm4ContactLayout)
+            {
+                xml.AppendFormat(CultureInfo.InvariantCulture, "      <Sphere{0} Radius=\"0.050000\" PosX=\"{1:0.000000}\" PosY=\"{2:0.000000}\" PosZ=\"{3:0.000000}\" Flags=\"1\"/>\r\n",
+                    n++, cx + (c[0] * hw), minY + (c[1] * (maxY - minY)), minZ + (c[2] * (maxZ - minZ)));
+            }
+            xml.Append("    </CollSpheres>\r\n  </Collision>\r\n</MAXData>\r\n");
+            log.Add(string.Format(CultureInfo.InvariantCulture, "  physics/maxdata.xml: the FM2 car's own collision in FM4's form: {0} body spheres (Flags 2), 12 contact spheres by FM4's layout in its box (Flags 1), box MinY {1} -> {2} (- ride height {3:0.000000} + 0.004)", body, box.GetAttribute("MinY"), minYText, ride));
+            return xml.ToString();
+        }
+
+        // The element's attributes as text, ' name="value"' each, one replaced (value null: left out).
+        private static string Attributes(System.Xml.XmlElement element, string replace, string value)
+        {
+            StringBuilder text = new StringBuilder();
+            foreach (System.Xml.XmlAttribute attribute in element.Attributes)
+            {
+                if (replace != null && attribute.Name == replace)
+                {
+                    if (value != null)
+                    {
+                        text.AppendFormat(" {0}=\"{1}\"", attribute.Name, value);
+                    }
+                    continue;
+                }
+                text.AppendFormat(" {0}=\"{1}\"", attribute.Name, System.Security.SecurityElement.Escape(attribute.Value));
+            }
+            return text.ToString();
+        }
+
+        private static double MaxValue(System.Xml.XmlElement element, string name, double missing)
+        {
+            double value;
+            return double.TryParse(element.GetAttribute(name), NumberStyles.Float, CultureInfo.InvariantCulture, out value) ? value : missing;
+        }
+
+        // The FM2 model of the car's stock wheel (FM2 Data_Car.StockWheelID -> List_Wheels.MediaName, Media\wheels; the DLC
+        // overlay's first), for the "wheel" part of the main model (CarbinModel.FromMotorsport2). null when it is not found.
+        internal static Fm2CarbinModel StockWheelModel(string fm2Root, string overlay, string fm2DbPath, string car, List<string> log)
+        {
+            try
+            {
+                string media;
+                using (SqliteDatabase fm2Db = SqliteDatabase.FromBytes(File.ReadAllBytes(fm2DbPath)))
+                {
+                    media = fm2Db.Scalar("SELECT w.MediaName FROM Data_Car c JOIN List_Wheels w ON w.ID = c.StockWheelID WHERE c.MediaName = ? COLLATE NOCASE", car) as string;
+                }
+                if (string.IsNullOrEmpty(media))
+                {
+                    log.Add("main model: the FM2 car's stock wheel is not in the FM2 database");
+                    return null;
+                }
+                string low = media.ToLowerInvariant();
+                string zip = Path.Combine(Path.Combine(Path.Combine(fm2Root, "Media"), "wheels"), low + ".zip");
+                if (overlay != null && File.Exists(Path.Combine(Path.Combine(Path.Combine(overlay, "Media"), "wheels"), low + ".zip")))
+                {
+                    zip = Path.Combine(Path.Combine(Path.Combine(overlay, "Media"), "wheels"), low + ".zip");
+                }
+                if (!File.Exists(zip))
+                {
+                    log.Add("main model: the FM2 stock wheel " + media + " has no zip");
+                    return null;
+                }
+                ForzaZip wheel = new ForzaZip(zip);
+                ForzaZip.Entry entry = wheel.Find(low + ".carbin");
+                return (entry == null || !Fm2CarbinModel.CanRead(wheel.Read(entry))) ? null : new Fm2CarbinModel(wheel.Read(entry));
+            }
+            catch (Exception exception)
+            {
+                log.Add("main model: the FM2 stock wheel is not read (" + exception.Message + ")");
+                return null;
+            }
+        }
+
         private static void StageWheel(string overlay, string fm2Root, string fm4Root, SqliteDatabase fm2Db, SqliteDatabase stageDb, string media, string work, string car, string donor, object stockWheel, List<string> log, string donorRoot)
         {
             SqliteDatabase.Result wheel = fm2Db.Query("SELECT MediaName, Mass FROM List_Wheels WHERE ID = ?", stockWheel);
-            SqliteDatabase.Result donorWheel = stageDb.Query("SELECT w.MediaName FROM Data_Car c JOIN List_Wheels w ON w.ID = c.StockWheelID WHERE c.MediaName = ? COLLATE NOCASE", car);
-            if (wheel.Rows.Count == 0 || !(wheel.Rows[0][0] is string) || donorWheel.Rows.Count == 0 || !(donorWheel.Rows[0][0] is string))
+            if (wheel.Rows.Count == 0 || !(wheel.Rows[0][0] is string))
             {
-                log.Add("wheel: the FM2 car's wheel or the donor's is not in the databases, the donor's stays");
+                log.Add("wheel: the FM2 car's wheel is not in the FM2 database, the donor's stays");
                 return;
             }
             string wheelMedia = (string) wheel.Rows[0][0];
             string wheelLow = wheelMedia.ToLowerInvariant();
-            string donorWheelMedia = (string) donorWheel.Rows[0][0];
             string fm2WheelZip = Path.Combine(Path.Combine(Path.Combine(fm2Root, "Media"), "wheels"), wheelLow + ".zip");
             if (overlay != null && File.Exists(Path.Combine(Path.Combine(Path.Combine(overlay, "Media"), "wheels"), wheelLow + ".zip")))
             {
                 fm2WheelZip = Path.Combine(Path.Combine(Path.Combine(overlay, "Media"), "wheels"), wheelLow + ".zip");
             }
-            string donorWheelZip = ((donorRoot != null) ? GamePaths.FindMedia(donorRoot, "wheels", donorWheelMedia) : null)
-                ?? Path.Combine(Path.Combine(Path.Combine(fm4Root, "Media"), "wheels"), donorWheelMedia + ".zip");
-            if (!File.Exists(fm2WheelZip) || !File.Exists(donorWheelZip))
+            if (!File.Exists(fm2WheelZip))
             {
-                log.Add("wheel: " + wheelMedia + " or the donor's wheel zip is missing, the donor's stays");
+                log.Add("wheel: " + wheelMedia + "'s zip is missing, the donor's stays");
                 return;
             }
             ForzaZip wheelSource = new ForzaZip(fm2WheelZip);
@@ -410,39 +618,33 @@ namespace ForzaStudio
                 log.Add("wheel: " + wheelMedia + " has no carbin, the donor's stays");
                 return;
             }
-            string objDir = Path.Combine(work, wheelLow);
-            CarModelFolder.ExportLegacy(wheelSource.Read(wheelCarbin), wheelLow + ".carbin", objDir, "FM2");
-            ForzaZip wheelDonor = new ForzaZip(donorWheelZip);
-            CarbinModel model = new CarbinModel(wheelDonor.Read(wheelDonor.Find(donorWheelMedia.ToLowerInvariant() + ".carbin")));
-            // FM2 models its rims smaller than the car's declared size (AB Flug RX-7 18": rim 0.967 x the nominal radius, FM4's
-            // stock wheels 1.084 x, tire 0.955 x the declared tire, FM4's 1.000 x; FHtoFM3\wheel4.exe, 337 FM4 wheels, 2026-11-22).
-            // The rim goes to FM4's size and the tire to the declared one, so LOD 0's morph and the tire fit agree.
-            ClampRimToTireSeat(objDir, log);
-            double tireOuter = SizeFm2Wheel(objDir, fm2Db, car, log);
-            DonorTires(objDir, model, log, tireOuter);
-            // The donor's LOD 0 (a different mesh) is dropped, the port rebuilds it from LOD 1.
-            File.AppendAllText(Path.Combine(objDir, CarModelFolder.ManifestName), "obj 0 lod0/" + model.Sections[0].Name + ".obj\r\n");
-            Dictionary<string, CarbinModel> models = new Dictionary<string, CarbinModel>();
-            models[CarModelFolder.Main] = model;
-            Dictionary<string, string> folders = new Dictionary<string, string>();
-            folders[CarModelFolder.Main] = objDir;
-            CarModelFolder.Plan plan = CarModelFolder.Prepare(folders, models, true, true);
-            if (plan.Errors.Count > 0)
+            // The FM2 wheel written directly in FM4 form (CarbinModel.WheelFromMotorsport2, direct ports 2026-12-12): FM2's own
+            // rim AND tire (its tire UVs are FM4's tire layout), sized for the car's declared rim / tire by the rules the OBJ route
+            // applied (rim seat, FM4's 1.084 x rim, tire to the declared radius); no donor wheel. FM2 models its rims smaller than
+            // the car's declared size (AB Flug RX-7 18": rim 0.967 x the nominal radius, FM4's stock wheels 1.084 x, tire 0.955 x
+            // the declared tire, FM4's 1.000 x; FHtoFM3\wheel4.exe, 337 FM4 wheels, 2026-11-22). LOD 0: the port rebuilds it.
+            double nominal = 0, tireOuter = 0;
+            SqliteDatabase.Result spec = fm2Db.Query("SELECT \"StockTire-FrontWheel-in\", \"StockTire-FrontWidth-mm\", \"StockTire-FrontAspect-pct\" FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", car);
+            if (spec.Rows.Count > 0 && spec.Rows[0][0] != null && !(spec.Rows[0][0] is DBNull))
             {
-                log.Add("wheel: " + wheelMedia + " does not fit the donor's wheel (" + string.Join("; ", plan.Errors.ToArray()) + "), the donor's stays");
+                nominal = Convert.ToDouble(spec.Rows[0][0], CultureInfo.InvariantCulture) * 0.0127;
+                tireOuter = (spec.Rows[0][1] is DBNull || spec.Rows[0][2] is DBNull) ? 0
+                    : nominal + (Convert.ToDouble(spec.Rows[0][1], CultureInfo.InvariantCulture) / 1000 * Convert.ToDouble(spec.Rows[0][2], CultureInfo.InvariantCulture) / 100);
+            }
+            List<string> wheelNotes = new List<string>();
+            CarbinModel model;
+            try
+            {
+                model = CarbinModel.WheelFromMotorsport2(new Fm2CarbinModel(wheelSource.Read(wheelCarbin)), nominal, tireOuter, wheelNotes);
+            }
+            catch (Exception exception)
+            {
+                // 407 of FM2's 411 wheel zips convert (fm2tofm4 wheelcheck): por_550_56 has 64-byte vertices, three
+                // aftermarket wheels (5zigen_hyper_5zr_02, enkei_rs5, mht_crossover_wheel) another header.
+                log.Add("wheel: " + wheelMedia + " cannot be read as an FM2 wheel (" + exception.Message + "), the donor's stays");
                 return;
             }
-            CarModelFolder.Apply(plan, models, new StringBuilder());
-            model = models[CarModelFolder.Main];
-            // Header floats 0x18..: empty (+-3.4e38) so the port rebuilds the tyre fit from the new LOD 1.
-            for (int i = 0; i < 12; i++)
-            {
-                byte[] bytes = BitConverter.GetBytes(3.4e38f);
-                for (int k = 0; k < 4; k++)
-                {
-                    model.Head[0x18 + (i * 4) + k] = bytes[3 - k];
-                }
-            }
+            log.AddRange(wheelNotes);
             // The wheel is sized for this car's declared tire. When another FM2 car uses the same wheel with a different tire
             // (RX-7 AB Flug 245/40 R18 and Supra S900 255/35 R18; 6 FM2 wheels, 2026-11-22), one wheel zip for both made the
             // last staged car win: this car gets its own wheel, named after the car as FM2 names its wheels and as
@@ -462,7 +664,18 @@ namespace ForzaStudio
                 ForzaZip.Entry entry = wheelSource.Find(texture + ".xds");
                 if (entry != null)
                 {
-                    File.WriteAllBytes(Path.Combine(wheelFolder, texture + ".xds"), CarPort.ConvertMotorsport3Texture(wheelSource.Read(entry), texture + ".xds"));
+                    byte[] xds = CarPort.ConvertMotorsport3Texture(wheelSource.Read(entry), texture + ".xds");
+                    // R5 (2026-12-15): FM2 wheel textures have no mipmaps, every FM4 native wheel texture has the full chain (survey of
+                    // 442 FM4 wheel zips: same size and codec, 256 -> 9 levels, 512 -> 10): made again with the gamma flag the
+                    // conversion set (CarPort.WheelTextureMips).
+                    int mipLevels;
+                    byte[] mipped = CarPort.WheelTextureMips(xds, out mipLevels);
+                    if (mipped != null)
+                    {
+                        xds = mipped;
+                        log.Add("wheel: " + texture + ".xds mipmaps made (" + mipLevels + " levels)");
+                    }
+                    File.WriteAllBytes(Path.Combine(wheelFolder, texture + ".xds"), xds);
                 }
             }
             DlcPackage.WriteStoredZip(wheelFolder, wheelFolder + ".zip");
@@ -484,7 +697,7 @@ namespace ForzaStudio
                 stageDb.Execute("DELETE FROM WheelNormOffsets WHERE Id = ?", id);
                 stageDb.Execute("INSERT INTO WheelNormOffsets (Id, NormOffset) VALUES (?, ?)", id, offset.Rows[0][0]);
             }
-            log.Add("wheel: " + stagedMedia + " rebuilt on the donor's " + donorWheelMedia + ", List_Wheels " + id);
+            log.Add("wheel: " + stagedMedia + " written directly from the FM2 wheel (no donor wheel), List_Wheels " + id);
         }
 
         // Another FM2 car uses this wheel with a different declared front tire (rim, width or aspect).
@@ -530,6 +743,84 @@ namespace ForzaStudio
             Directory.CreateDirectory(folder);
             File.WriteAllBytes(Path.Combine(folder, "Thumbnail_" + fm2Id.ToString(CultureInfo.InvariantCulture) + ".xds"), converted);
             log.Add("thumbnail: FM2 " + new XdsTexture(new ForzaZip(zipPath).Read(entry)) + " -> FM4 " + new XdsTexture(converted));
+        }
+
+        // The FM2 car's own engine sound for the FM4 stage (fm2sound study, docs/DIRECT_PORTS.md): every stock engine of the car with an
+        // FM2 DSPTuning (Data_Engine.MediaName; Fm2CarPowertrain gives the FM4 car that engine name) -> <engine>_ET.xml + role HTs +
+        // FSB4 XMA2 banks (FM2's XMA frames, no re-encode) written to bankFolder; the car's ED -> <car>_CMT.xml. Values FM2 has no place
+        // for = FM4's median (Fm2SoundToNewer); FM2 has no burbles: the HTs carry FM4's most common Burble block (logged). Returns the
+        // entries per zip folder name (CarModelTuning, EngineTuning, HarmonicTuning); empty when FM2 has nothing (CarPort: donor's sound).
+        private static Dictionary<string, Dictionary<string, byte[]>> StageSound(string fm2Root, string overlay, string fm4Root, string car, string fm2DbPath, string bankFolder, List<string> log)
+        {
+            Dictionary<string, Dictionary<string, byte[]>> zips = new Dictionary<string, Dictionary<string, byte[]>>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in new string[] { "CarModelTuning", "EngineTuning", "HarmonicTuning" })
+            {
+                zips[name] = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            }
+            List<string> engines = new List<string>();
+            using (SqliteDatabase fm2Db = SqliteDatabase.FromBytes(File.ReadAllBytes(fm2DbPath)))
+            {
+                foreach (object[] row in fm2Db.Query("SELECT DISTINCT e.MediaName FROM Data_Car c JOIN List_UpgradeEngine u ON u.Ordinal = c.Id JOIN Data_Engine e ON e.EngineID = u.EngineID WHERE c.MediaName = ? COLLATE NOCASE AND u.IsStock = 1", car).Rows)
+                {
+                    if (row[0] is string)
+                    {
+                        engines.Add((string) row[0]);
+                    }
+                }
+            }
+            Fm2SoundToNewer converter = new Fm2SoundToNewer();
+            converter.Fm2Root = fm2Root;
+            converter.Fm2PackRoot = overlay;
+            converter.TargetRoot = fm4Root;
+            converter.Target = ForzaGame.Motorsport4;
+            converter.Banks = Fm2SoundToNewer.BankFormat.Auto;   // FM4: FSB4 XMA2
+            converter.Log = delegate(string line) { log.Add(line); };
+            // FM4's own tuning of an engine name is kept (an FM4 car of that name uses it): nothing staged for it, the port does as before.
+            HashSet<string> fm4Own = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string fm4Engines = Path.Combine(Path.Combine(Path.Combine(Path.Combine(fm4Root, "Media"), "audio"), "cars"), "Engines");
+            string fm4Et = Directory.Exists(fm4Engines) ? Directory.GetFiles(fm4Engines).FirstOrDefault(delegate(string f) { return string.Equals(Path.GetFileName(f), "EngineTuning.zip", StringComparison.OrdinalIgnoreCase); }) : null;
+            if (fm4Et != null)
+            {
+                foreach (ForzaZip.Entry entry in new ForzaZip(fm4Et).Entries)
+                {
+                    fm4Own.Add(Path.GetFileName(entry.Name.Replace('/', '\\')));
+                }
+            }
+            bool cmt = false;
+            foreach (string engine in engines)
+            {
+                if (fm4Own.Contains(engine + "_ET.xml"))
+                {
+                    log.Add("sound: FM4 has its own " + engine + "_ET.xml (an FM4 car of that name): FM2's not staged for that engine");
+                    continue;
+                }
+                Fm2SoundToNewer.Result result;
+                try
+                {
+                    result = converter.Convert(engine, cmt ? null : car, engine, car);
+                }
+                catch (Exception e)   // no DSPTuning / HT / bank for this engine, or a file that does not parse: never stops the port
+                {
+                    log.Add("sound: " + e.Message + ": the port takes the donor's sound for engine " + engine);
+                    continue;
+                }
+                cmt = cmt || result.CarModelTunings.Count > 0;
+                foreach (KeyValuePair<string, byte[]> kv in result.EngineTunings) zips["EngineTuning"][kv.Key] = kv.Value;
+                foreach (KeyValuePair<string, byte[]> kv in result.HarmonicTunings) zips["HarmonicTuning"][kv.Key] = kv.Value;
+                foreach (KeyValuePair<string, byte[]> kv in result.CarModelTunings) zips["CarModelTuning"][kv.Key] = kv.Value;
+                Directory.CreateDirectory(bankFolder);
+                foreach (KeyValuePair<string, byte[]> kv in result.SoundBanks)
+                {
+                    File.WriteAllBytes(Path.Combine(bankFolder, kv.Key), kv.Value);
+                }
+                log.Add(string.Format("sound: FM2 engine {0}: {1} HTs, {2} banks ({3:0.0} MB) staged; burbles: FM2 has none, the HTs carry FM4's most common Burble block",
+                    engine, result.HarmonicTunings.Count, result.SoundBanks.Count, result.SoundBanks.Values.Sum(delegate(byte[] b) { return (long) b.Length; }) / 1048576.0));
+            }
+            if (engines.Count == 0)
+            {
+                log.Add("sound: the FM2 car has no stock engine row: the port takes the donor's sound");
+            }
+            return zips;
         }
 
         // The FM4 list thumbnail is 768x288 A8R8G8B8 (the FM2 one 256x128 DXT5): the picture scaled to the height,
@@ -589,435 +880,6 @@ namespace ForzaStudio
 
         // The model's rear end: the largest z of its parts' boxes (Section.Bounds = centre x y z, half extents x y z; z
         // points to the rear), wheels and brakes left out.
-        // FM2's tire (LOD 1-5) has UV for FM2's tire texture, which FM4's tire technique does not read (the UV land
-        // at random). The tire of each LOD is the donor's own FM4 tire of the same LOD, stretched onto the FM2 tire:
-        // radially from the FM2 tire's inner to its outer radius, along the axle (X) over its width. The OBJ files of
-        // the FM2 wheel are rewritten before the wheel is built on the donor (the donor's other materials stay out).
-        // FM4's stock wheels: LOD 1 inner_rim radius / nominal rim radius (FrontWheelDiameterIN x 0.0127) median 1.084, 80% within
-        // 1.056 - 1.126; LOD 1 tire radius = the declared tire (rim + width x aspect) within 1-4% (FHtoFM3\wheel4.exe, 337 wheels).
-        private const double Fm4RimRatio = 1.084;
-
-        // Every LOD (1-5) of the FM2 wheel's OBJ files scaled about the axle (Y, Z; X kept) so its rim is FM4's size for the car's
-        // declared front rim, when outside FM4's band. Returns the declared tire's outer radius for DonorTires (0 = unknown).
-        private static double SizeFm2Wheel(string objDir, SqliteDatabase fm2Db, string car, List<string> log)
-        {
-            SqliteDatabase.Result spec = fm2Db.Query("SELECT \"StockTire-FrontWheel-in\", \"StockTire-FrontWidth-mm\", \"StockTire-FrontAspect-pct\" FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", car);
-            if (spec.Rows.Count == 0 || spec.Rows[0][0] == null || spec.Rows[0][0] is DBNull)
-            {
-                return 0;
-            }
-            double nominal = Convert.ToDouble(spec.Rows[0][0], CultureInfo.InvariantCulture) * 0.0127;
-            double tireOuter = (spec.Rows[0][1] is DBNull || spec.Rows[0][2] is DBNull) ? 0
-                : nominal + (Convert.ToDouble(spec.Rows[0][1], CultureInfo.InvariantCulture) / 1000 * Convert.ToDouble(spec.Rows[0][2], CultureInfo.InvariantCulture) / 100);
-            if (nominal < 0.1)
-            {
-                return 0;
-            }
-            foreach (string lodDir in Directory.GetDirectories(objDir))
-            {
-                string folder = Path.GetFileName(lodDir).ToLowerInvariant();
-                uint lod;
-                if (!folder.StartsWith("lod") || !uint.TryParse(folder.Substring(3), out lod) || lod == 0)
-                {
-                    continue;
-                }
-                foreach (string file in Directory.GetFiles(lodDir, "*.obj"))
-                {
-                    ObjMesh mesh = ObjMesh.Load(file);
-                    // The rim: inner_rim when there is one, else every material but the tire.
-                    float rim = 0;
-                    foreach (bool innerOnly in new bool[] { true, false })
-                    {
-                        foreach (ObjMesh.Material material in mesh.Materials)
-                        {
-                            string name = material.Name.ToLowerInvariant();
-                            if (name == "tire" || name == "tyre" || (innerOnly && name != "inner_rim"))
-                            {
-                                continue;
-                            }
-                            rim = Math.Max(rim, TireRange(material)[1]);
-                        }
-                        if (rim > 0)
-                        {
-                            break;
-                        }
-                    }
-                    double ratio = rim / nominal;
-                    if (rim <= 0 || (ratio >= 1.056 && ratio <= 1.126))
-                    {
-                        continue;
-                    }
-                    float fit = (float) (Fm4RimRatio * nominal / rim);
-                    // ObjMesh.Load shares a polygon's first corner between its triangles: each corner object scaled once
-                    Dictionary<ObjMesh.Corner, bool> done = new Dictionary<ObjMesh.Corner, bool>();
-                    foreach (ObjMesh.Material material in mesh.Materials)
-                    {
-                        foreach (ObjMesh.Corner[] triangle in material.Triangles)
-                        {
-                            for (int i = 0; i < 3; i++)
-                            {
-                                if (done.ContainsKey(triangle[i]))
-                                {
-                                    continue;
-                                }
-                                done[triangle[i]] = true;
-                                Microsoft.Xna.Framework.Vector3 p = triangle[i].Position;
-                                triangle[i].Position = new Microsoft.Xna.Framework.Vector3(p.X, p.Y * fit, p.Z * fit);
-                            }
-                        }
-                    }
-                    WriteObj(mesh, file);
-                    log.Add(string.Format(CultureInfo.InvariantCulture, "wheel LOD {0}: rim {1:0.###} = {2:0.###} x the declared {3}\" rim, scaled x{4:0.###} about the axle to FM4's {5} x", lod, rim, ratio, spec.Rows[0][0], fit, Fm4RimRatio));
-                }
-            }
-            return tireOuter;
-        }
-
-        // FM2 hides behind its own tire whatever of the rim goes past the tire's inner edge (AB Flug RX-7: rim face 0.2179, tire
-        // from 0.2176, inner_rim barrel up to 0.2210). FM4 and FM3 draw their own round tire at the rim's LARGEST radius, as on their
-        // own wheels, where rim face, outer_rim and wheel_black all end there (FM3 RX-7 '97, Spirit R, Miata; 8 FM4 wheels), so the
-        // barrel's 3 mm ring showed between rim face and tire (user 2026-11-30, FM3 and FM4). Per LOD: the seat = the larger of the
-        // FM2 tire's inner radius and the rim face's ('rim') outer one; rim vertices past it by at most 8 mm come down to it.
-        // 408 FM2 wheels: past by median 1.3 mm, 50 by more than 8 mm (another build, left as they are, logged).
-        private const double TireSeatMaxClamp = 0.008;
-
-        private static void ClampRimToTireSeat(string objDir, List<string> log)
-        {
-            foreach (string lodDir in Directory.GetDirectories(objDir))
-            {
-                string folder = Path.GetFileName(lodDir).ToLowerInvariant();
-                uint lod;
-                if (!folder.StartsWith("lod") || !uint.TryParse(folder.Substring(3), out lod) || lod == 0)
-                {
-                    continue;
-                }
-                foreach (string file in Directory.GetFiles(lodDir, "*.obj"))
-                {
-                    ObjMesh mesh = ObjMesh.Load(file);
-                    ObjMesh.Material tire = FindTire(mesh);
-                    if (tire == null)
-                    {
-                        continue;
-                    }
-                    double seat = TireRange(tire)[0];
-                    double rimMax = 0;
-                    foreach (ObjMesh.Material material in mesh.Materials)
-                    {
-                        if (material == tire)
-                        {
-                            continue;
-                        }
-                        float[] range = TireRange(material);
-                        rimMax = Math.Max(rimMax, range[1]);
-                        if (material.Name.ToLowerInvariant() == "rim")
-                        {
-                            seat = Math.Max(seat, range[1]);
-                        }
-                    }
-                    if (rimMax <= seat + 1e-5)
-                    {
-                        continue;
-                    }
-                    if (rimMax - seat > TireSeatMaxClamp)
-                    {
-                        log.Add(string.Format(CultureInfo.InvariantCulture, "wheel LOD {0}: rim {1:0.####} goes {2:0.#} mm past the tire seat {3:0.####}, more than {4} mm: left as it is", lod, rimMax, (rimMax - seat) * 1000, seat, TireSeatMaxClamp * 1000));
-                        continue;
-                    }
-                    int clamped = 0;
-                    Dictionary<ObjMesh.Corner, bool> done = new Dictionary<ObjMesh.Corner, bool>();
-                    foreach (ObjMesh.Material material in mesh.Materials)
-                    {
-                        if (material == tire)
-                        {
-                            continue;
-                        }
-                        foreach (ObjMesh.Corner[] triangle in material.Triangles)
-                        {
-                            foreach (ObjMesh.Corner c in triangle)
-                            {
-                                if (done.ContainsKey(c))
-                                {
-                                    continue;
-                                }
-                                done[c] = true;
-                                double r = Math.Sqrt((c.Position.Y * c.Position.Y) + (c.Position.Z * c.Position.Z));
-                                if (r > seat)
-                                {
-                                    float k = (float) (seat / r);
-                                    c.Position = new Microsoft.Xna.Framework.Vector3(c.Position.X, c.Position.Y * k, c.Position.Z * k);
-                                    clamped++;
-                                }
-                            }
-                        }
-                    }
-                    WriteObj(mesh, file);
-                    log.Add(string.Format(CultureInfo.InvariantCulture, "wheel LOD {0}: {1} rim vertices past the tire seat {2:0.####} (up to {3:0.####}) brought down to it", lod, clamped, seat, rimMax));
-                }
-            }
-        }
-
-        private static void DonorTires(string objDir, CarbinModel donor, List<string> log, double tireOuter)
-        {
-            CarbinModel.Section section = donor.Sections[0];
-            foreach (string lodDir in Directory.GetDirectories(objDir))
-            {
-                string folder = Path.GetFileName(lodDir).ToLowerInvariant();
-                uint lod;
-                if (!folder.StartsWith("lod") || !uint.TryParse(folder.Substring(3), out lod) || lod == 0)
-                {
-                    continue;
-                }
-                foreach (string file in Directory.GetFiles(lodDir, "*.obj"))
-                {
-                    string temp = Path.Combine(Path.GetTempPath(), "ForzaStudio_tire_" + Guid.NewGuid().ToString("N") + ".obj");
-                    try
-                    {
-                        ObjMesh fm2 = ObjMesh.Load(file);
-                        ObjMesh.Material own = FindTire(fm2);
-                        if (own == null)
-                        {
-                            log.Add("wheel LOD " + lod + ": the FM2 wheel has no tire material (" + MaterialNames(fm2) + "), left as it is");
-                            continue;
-                        }
-                        if (ObjMesh.ExportLod(section, lod, temp, "donor tire", "x.mtl") == 0)
-                        {
-                            log.Add("wheel LOD " + lod + ": the donor's wheel has no LOD " + lod + ", the FM2 tire stays");
-                            continue;
-                        }
-                        ObjMesh.Material from = FindTire(ObjMesh.Load(temp));
-                        if (from == null)
-                        {
-                            log.Add("wheel LOD " + lod + ": the donor's wheel has no tire in this LOD, the FM2 tire stays");
-                            continue;
-                        }
-                        float[] a = TireRange(own), b = TireRange(from);      // radius min, radius max, x min, x max
-                        if (b[1] - b[0] < 1e-4f || b[3] - b[2] < 1e-4f)
-                        {
-                            continue;
-                        }
-                        if (tireOuter > a[0] + 0.02)
-                        {
-                            a[1] = (float) tireOuter;   // the declared tire's outer radius (FM4's tires are, within 1-4%), not FM2's smaller one
-                        }
-                        // FM2's tire overlaps the rim edge by ~0.6 mm only, with its vertices on the rim's; the donor tire is
-                        // rounder, so between two rim vertices (30 sides = 1.2 mm chord sag in LOD 1) a see-through crack opened.
-                        // The tire's inner edge goes under the rim edge's innermost chord (hidden behind the rim lip).
-                        float edge = RimEdgeChord(fm2);
-                        if (edge > 0 && edge - 0.0005f < a[0])
-                        {
-                            log.Add(string.Format(CultureInfo.InvariantCulture, "wheel LOD {0}: tire inner radius {1:0.####} -> {2:0.####}, under the rim edge's chords", lod, a[0], edge - 0.0005f));
-                            a[0] = edge - 0.0005f;
-                        }
-                        float radial = (a[1] - a[0]) / (b[1] - b[0]), axial = (a[3] - a[2]) / (b[3] - b[2]);
-                        List<ObjMesh.Corner[]> scaled = new List<ObjMesh.Corner[]>();
-                        foreach (ObjMesh.Corner[] triangle in from.Triangles)
-                        {
-                            ObjMesh.Corner[] copy = new ObjMesh.Corner[3];
-                            for (int i = 0; i < 3; i++)
-                            {
-                                ObjMesh.Corner c = triangle[i], d = new ObjMesh.Corner();
-                                float r = (float) Math.Sqrt((c.Position.Y * c.Position.Y) + (c.Position.Z * c.Position.Z));
-                                float factor = (r < 1e-6f) ? 1f : (a[0] + ((r - b[0]) * radial)) / r;
-                                d.Position = new Microsoft.Xna.Framework.Vector3(((c.Position.X - ((b[2] + b[3]) / 2)) * axial) + ((a[2] + a[3]) / 2), c.Position.Y * factor, c.Position.Z * factor);
-                                d.Uv = c.Uv;
-                                d.HasUv = c.HasUv;
-                                d.Normal = c.Normal;
-                                d.HasNormal = c.HasNormal;
-                                copy[i] = d;
-                            }
-                            scaled.Add(copy);
-                        }
-                        own.Triangles = scaled;
-                        WriteObj(fm2, file);
-                        log.Add(string.Format(CultureInfo.InvariantCulture, "wheel LOD {0}: tire = the donor's, radius {1:0.###}..{2:0.###} -> {3:0.###}..{4:0.###} (x{5:0.##}), width x{6:0.##}", lod, b[0], b[1], a[0], a[1], radial, axial));
-                    }
-                    finally
-                    {
-                        if (File.Exists(temp))
-                        {
-                            File.Delete(temp);
-                        }
-                    }
-                }
-            }
-        }
-
-        // The rim edge's innermost radius: per rim material (every one but tire and blur) reaching within 1 mm of the rim's
-        // outer radius, that outer radius x cos(pi / sides), sides = distinct angles of its vertices within 1 mm of it;
-        // the smallest. 0 when there is no rim.
-        private static float RimEdgeChord(ObjMesh mesh)
-        {
-            List<ObjMesh.Material> rims = new List<ObjMesh.Material>();
-            float rmax = 0;
-            foreach (ObjMesh.Material material in mesh.Materials)
-            {
-                string name = material.Name.ToLowerInvariant();
-                if (name == "tire" || name == "tyre" || name.StartsWith("blur"))
-                {
-                    continue;
-                }
-                rims.Add(material);
-                rmax = Math.Max(rmax, OuterRadius(material));
-            }
-            if (rmax <= 0)
-            {
-                return 0;
-            }
-            float edge = rmax;
-            foreach (ObjMesh.Material material in rims)
-            {
-                float outer = OuterRadius(material);
-                if (outer < rmax - 0.001f)
-                {
-                    continue;
-                }
-                HashSet<int> angles = new HashSet<int>();
-                foreach (ObjMesh.Corner[] triangle in material.Triangles)
-                {
-                    foreach (ObjMesh.Corner c in triangle)
-                    {
-                        if (Math.Sqrt((c.Position.Y * c.Position.Y) + (c.Position.Z * c.Position.Z)) >= outer - 0.001f)
-                        {
-                            angles.Add((int) Math.Round(Math.Atan2(c.Position.Z, c.Position.Y) * 1800 / Math.PI));
-                        }
-                    }
-                }
-                if (angles.Count >= 3)
-                {
-                    edge = Math.Min(edge, (float) (outer * Math.Cos(Math.PI / angles.Count)));
-                }
-            }
-            return edge;
-        }
-
-        private static float OuterRadius(ObjMesh.Material material)
-        {
-            float r = 0;
-            foreach (ObjMesh.Corner[] triangle in material.Triangles)
-            {
-                foreach (ObjMesh.Corner c in triangle)
-                {
-                    r = Math.Max(r, (float) Math.Sqrt((c.Position.Y * c.Position.Y) + (c.Position.Z * c.Position.Z)));
-                }
-            }
-            return r;
-        }
-
-        private static ObjMesh.Material FindTire(ObjMesh mesh)
-        {
-            foreach (ObjMesh.Material material in mesh.Materials)
-            {
-                string name = material.Name.ToLowerInvariant();
-                if (name == "tire" || name == "tyre")
-                {
-                    return material;
-                }
-            }
-            return null;
-        }
-
-        private static string MaterialNames(ObjMesh mesh)
-        {
-            List<string> names = new List<string>();
-            foreach (ObjMesh.Material material in mesh.Materials)
-            {
-                names.Add(material.Name);
-            }
-            return string.Join(" ", names.ToArray());
-        }
-
-        // Radius about the axle (min, max) and x (min, max) of a material's vertices.
-        private static float[] TireRange(ObjMesh.Material material)
-        {
-            float[] range = { float.MaxValue, 0f, float.MaxValue, float.MinValue };
-            foreach (ObjMesh.Corner[] triangle in material.Triangles)
-            {
-                foreach (ObjMesh.Corner c in triangle)
-                {
-                    float r = (float) Math.Sqrt((c.Position.Y * c.Position.Y) + (c.Position.Z * c.Position.Z));
-                    range[0] = Math.Min(range[0], r);
-                    range[1] = Math.Max(range[1], r);
-                    range[2] = Math.Min(range[2], c.Position.X);
-                    range[3] = Math.Max(range[3], c.Position.X);
-                }
-            }
-            return range;
-        }
-
-        // A plain OBJ (one vertex, uv and normal per triangle corner, one group per material).
-        private static void WriteObj(ObjMesh mesh, string path)
-        {
-            CultureInfo inv = CultureInfo.InvariantCulture;
-            using (StreamWriter obj = new StreamWriter(path, false, new UTF8Encoding(false)))
-            {
-                int index = 1;
-                foreach (ObjMesh.Material material in mesh.Materials)
-                {
-                    obj.WriteLine("g " + material.Name);
-                    obj.WriteLine("usemtl " + material.Name);
-                    foreach (ObjMesh.Corner[] triangle in material.Triangles)
-                    {
-                        foreach (ObjMesh.Corner c in triangle)
-                        {
-                            obj.WriteLine(string.Format(inv, "v {0:R} {1:R} {2:R}", c.Position.X, c.Position.Y, c.Position.Z));
-                            obj.WriteLine(string.Format(inv, "vt {0:R} {1:R}", c.Uv.X, c.Uv.Y));
-                            obj.WriteLine(string.Format(inv, "vn {0:R} {1:R} {2:R}", c.Normal.X, c.Normal.Y, c.Normal.Z));
-                        }
-                        obj.WriteLine("f {0}/{0}/{0} {1}/{1}/{1} {2}/{2}/{2}", index, index + 1, index + 2);
-                        index += 3;
-                    }
-                }
-            }
-        }
-
-        // The driver points of LOD 1..5: the main file's CDriverControls vectors 0..5 (SteeringWheelPosition / Axis,
-        // Left / RightHandAnchor, ButtAnchor, ShifterAnchor; docs\DRIVER_POSITION.md). The stage's main file is the
-        // donor's, and so were they: from a distance the driver sat at the donor's wheel and seat. The FM2 carbin has
-        // its own six (driver anchors version 1, 6 vec4; FM4's version 3 is the same six followed by the LOD 0 ones),
-        // in the model's axes like its parts. No FM2 file was at hand when this was written (2026-11-17, not run on a
-        // car), so they are taken only when they prove to be this car's, by what FM4's own 313 cars show: the wheel
-        // point on the car's steering_wheel part (x within 2.9 cm, at most 0.26 m from its origin) and a unit axis.
-        // Else the donor's stay and the log says so (the model view's Driver tab sets them by hand).
-        private const float Fm2WheelOffX = 0.05f;
-        private const float Fm2WheelOff = 0.30f;
-
-        private static string DriverPointsFromFm2(CarbinModel main, byte[] fm2Carbin)
-        {
-            const string keep = "; the donor's stay: set them in the model view, Driver tab, with the main model open";
-            CarbinModel.HeaderLayout layout = CarbinModel.HeaderLayout.Walk(main.Head);
-            CarbinModel.Section wheel = main.Find("steering_wheel");
-            if (layout == null || wheel == null)
-            {
-                return "WARNING LOD 1..5 driver points: " + ((layout == null) ? "the donor's header is not read" : "no steering_wheel part to check the FM2 model's points against") + keep;
-            }
-            byte[] anchors;
-            try
-            {
-                anchors = new Fm2CarbinModel(fm2Carbin).DriverAnchors;
-            }
-            catch (Exception exception)
-            {
-                return "WARNING LOD 1..5 driver points: the FM2 model's are not read (" + exception.Message + ")" + keep;
-            }
-            float[,] v = new float[6, 3];
-            for (int i = 0; i < 6; i++)
-            {
-                for (int k = 0; k < 3; k++)
-                {
-                    int at = (i * 16) + (k * 4);
-                    v[i, k] = BitConverter.ToSingle(new byte[] { anchors[at + 3], anchors[at + 2], anchors[at + 1], anchors[at] }, 0);
-                }
-            }
-            double off = Math.Sqrt(Math.Pow(v[0, 0] - wheel.Bounds[0], 2) + Math.Pow(v[0, 1] - wheel.Bounds[1], 2) + Math.Pow(v[0, 2] - wheel.Bounds[2], 2));
-            double axis = Math.Sqrt((v[1, 0] * v[1, 0]) + (v[1, 1] * v[1, 1]) + (v[1, 2] * v[1, 2]));
-            if (!(Math.Abs(v[0, 0] - wheel.Bounds[0]) <= Fm2WheelOffX && off <= Fm2WheelOff && axis > 0.9 && axis < 1.1))
-            {
-                return string.Format(CultureInfo.InvariantCulture, "WARNING LOD 1..5 driver points: the FM2 model's wheel point {0:F4}, {1:F4}, {2:F4} (axis length {3:F2}) is not on this car's steering wheel ({4:F4}, {5:F4}, {6:F4})", v[0, 0], v[0, 1], v[0, 2], axis, wheel.Bounds[0], wheel.Bounds[1], wheel.Bounds[2]) + keep;
-            }
-            Buffer.BlockCopy(anchors, 0, main.Head, layout.DriverVector(0), anchors.Length);
-            return string.Format(CultureInfo.InvariantCulture, "LOD 1..5 driver points: the FM2 model's own, not the donor's (wheel {0:F4}, {1:F4}, {2:F4}, {3:F3} m from the steering wheel part; seat {4:F4}, {5:F4}, {6:F4}; shifter {7:F4}, {8:F4}, {9:F4})", v[0, 0], v[0, 1], v[0, 2], off, v[4, 0], v[4, 1], v[4, 2], v[5, 0], v[5, 1], v[5, 2]);
-        }
-
         private static float RearEnd(CarbinModel model)
         {
             float rear = float.MinValue;

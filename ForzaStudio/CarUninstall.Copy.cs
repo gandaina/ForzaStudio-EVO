@@ -84,6 +84,14 @@ namespace ForzaStudio
                 Dictionary<long, string> engineMedia = new Dictionary<long, string>();
                 // FM2: the lookups the port added (Fm2LookupPort: makes, part makers, cylinders), read before the car goes
                 List<object[]> addedLookups = (game == ForzaGame.Motorsport2) ? Fm2AddedLookups(db) : new List<object[]>();
+                // FM2 (2026-12-15, R29): the car id and its own engine ids, read before the rows go, so that a later install of
+                // the same car takes them back (CarPortFm2Chain): a saved garage car keeps pointing at them
+                List<long> keptIds = (game == ForzaGame.Motorsport2) ? Fm2IdsOf(db, carId) : null;
+                if (keptIds != null)
+                {
+                    plan.Add(string.Format(CultureInfo.InvariantCulture, "ids remembered for a later install of {0}: car {1}, own engines {2} (bak\\{3})",
+                        this.MediaName, carId, (keptIds.Count > 1) ? string.Join(", ", keptIds.GetRange(1, keptIds.Count - 1).ConvertAll(delegate(long e) { return e.ToString(CultureInfo.InvariantCulture); }).ToArray()) : "none", Fm2IdRecordName));
+                }
 
                 // 1. The car's own rows; what they point at becomes a candidate.
                 Dictionary<string, Dictionary<long, bool>> candidates = new Dictionary<string, Dictionary<long, bool>>(StringComparer.OrdinalIgnoreCase);
@@ -221,6 +229,11 @@ namespace ForzaStudio
                 string manifest = ZipManifest.PathFor(this.TargetRoot);
                 this.Backup(manifest);
                 this.Save(dbPath, db.ToBytes());
+                if (keptIds != null)
+                {
+                    Fm2RememberIds(this.BackupFolder, this.TargetRoot, this.MediaName, keptIds);
+                    this.Line("ids remembered in {0}: car {1} and its own engines, for a later install of {2} (R29)", Path.Combine(this.BackupFolder, Fm2IdRecordName), keptIds[0], this.MediaName);
+                }
                 foreach (KeyValuePair<string, ForzaZip> pair in changed)
                 {
                     this.Backup(pair.Key);
@@ -609,6 +622,104 @@ namespace ForzaStudio
                 }
             }
             return null;
+        }
+
+        // ---- FM2 ids kept across uninstall + install (2026-12-15, R29) ----
+        // A saved FM2 career garage car holds the car id and part ids (car x 1000 + n, and the engine parts EngineID x 1000 +
+        // level). On 2026-12-13 an uninstall + fresh install gave the Audi 684 and the Taurus 688 new own engines (2186 -> 2192,
+        // 2191 -> 2193: DbIds.Next = largest + 1) and FM2 crashed when the saved car was selected. The uninstall writes the
+        // car's ids into this record (next to its backups, one line per FM2 folder + car); the install of the same car in the
+        // same folder takes them back when they are still free (CarPortFm2Chain, CarDataToFm2.TakeRememberedEngines).
+        public const string Fm2IdRecordName = "fm2_uninstalled_ids.txt";
+
+        // The car id first, then its own engines (above FM2's ids): the stock engine (0 when it is one of FM2's), then the own
+        // swap engines in id order.
+        private static List<long> Fm2IdsOf(SqliteDatabase db, long carId)
+        {
+            long fm2Engines = GameIdLimits.Max(ForzaGame.Motorsport2, "Data_Engine", "EngineID");
+            List<long> ids = new List<long>();
+            ids.Add(carId);
+            object stock = db.Scalar("SELECT EngineID FROM List_UpgradeEngine WHERE Ordinal = ? AND IsStock = 1 ORDER BY Level LIMIT 1", carId);
+            long stockEngine = (stock == null || stock is DBNull) ? 0 : Convert.ToInt64(stock, CultureInfo.InvariantCulture);
+            ids.Add(stockEngine > fm2Engines ? stockEngine : 0);
+            foreach (long swap in Longs(db, "SELECT DISTINCT EngineID FROM List_UpgradeEngine WHERE Ordinal = ? AND IsStock = 0 AND EngineID > " + fm2Engines.ToString(CultureInfo.InvariantCulture) + " ORDER BY EngineID", carId))
+            {
+                if (swap != stockEngine)
+                {
+                    ids.Add(swap);
+                }
+            }
+            return ids;
+        }
+
+        private static string RecordRoot(string targetRoot)
+        {
+            return Path.GetFullPath(targetRoot).TrimEnd('\\', '/');
+        }
+
+        // Line: FM2 folder TAB car MediaName TAB car id TAB stock engine TAB swap engines (comma separated). The folder's
+        // and car's earlier line is replaced.
+        internal static void Fm2RememberIds(string folder, string targetRoot, string mediaName, List<long> ids)
+        {
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, Fm2IdRecordName);
+            string root = RecordRoot(targetRoot);
+            List<string> lines = new List<string>();
+            if (File.Exists(path))
+            {
+                foreach (string line in File.ReadAllLines(path))
+                {
+                    string[] f = line.Split('\t');
+                    if (line.Length > 0 && !(f.Length >= 2 && string.Equals(f[0], root, StringComparison.OrdinalIgnoreCase) && string.Equals(f[1], mediaName, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        lines.Add(line);
+                    }
+                }
+            }
+            List<string> swaps = new List<string>();
+            for (int i = 2; i < ids.Count; i++)
+            {
+                swaps.Add(ids[i].ToString(CultureInfo.InvariantCulture));
+            }
+            lines.Add(string.Join("\t", new string[] { root, mediaName, ids[0].ToString(CultureInfo.InvariantCulture), ids[1].ToString(CultureInfo.InvariantCulture), string.Join(",", swaps.ToArray()) }));
+            File.WriteAllLines(path, lines.ToArray());
+        }
+
+        // The ids an earlier uninstall of the car in that FM2 folder remembered (car id, stock engine, swap engines), or null.
+        internal static List<long> Fm2RememberedIds(string folder, string targetRoot, string mediaName)
+        {
+            string path = Path.Combine(folder ?? "", Fm2IdRecordName);
+            if (string.IsNullOrEmpty(folder) || !File.Exists(path))
+            {
+                return null;
+            }
+            string root = RecordRoot(targetRoot);
+            List<long> found = null;
+            foreach (string line in File.ReadAllLines(path))
+            {
+                string[] f = line.Split('\t');
+                long car, engine;
+                if (f.Length < 4 || !string.Equals(f[0], root, StringComparison.OrdinalIgnoreCase) || !string.Equals(f[1], mediaName, StringComparison.OrdinalIgnoreCase)
+                    || !long.TryParse(f[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out car) || !long.TryParse(f[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out engine))
+                {
+                    continue;
+                }
+                found = new List<long>();
+                found.Add(car);
+                found.Add(engine);
+                if (f.Length > 4)
+                {
+                    foreach (string swap in f[4].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        long id;
+                        if (long.TryParse(swap, NumberStyles.Integer, CultureInfo.InvariantCulture, out id))
+                        {
+                            found.Add(id);
+                        }
+                    }
+                }
+            }
+            return found;
         }
     }
 }

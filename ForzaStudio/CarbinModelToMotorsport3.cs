@@ -39,13 +39,25 @@ namespace ForzaStudio
             {
                 throw new InvalidOperationException("Not a Forza Motorsport 4 model.");
             }
+            return this.WriteMotorsport3(this.ConvertMotorsport4Head(this.Type == 1, this.Type == 3), false);
+        }
+
+        // The FM3 form of this model, given FM3's header already made from the source's (FM4: ConvertMotorsport4Head; FH:
+        // ConvertHorizonToMotorsport3): every section through ConvertSectionToMotorsport3, the vertices read in the source's
+        // own layout (ReadNeutral) - no FM4 form in between for an FH model (direct ports, 2026-12-10).
+        private string WriteMotorsport3(byte[] head, bool horizon)
+        {
             System.Text.StringBuilder report = new System.Text.StringBuilder();
             bool brake = this.Type == 1;
             bool wheel = this.Type == 3;
-            this.Head = this.ConvertMotorsport4Head(brake, wheel);
+            this.Head = head;
             foreach (Section section in this.Sections)
             {
-                this.ConvertMotorsport4Section(section, brake, wheel, report);
+                if (horizon)
+                {
+                    HorizonSectionToMotorsport3(section);
+                }
+                this.ConvertSectionToMotorsport3(section, brake, wheel, report);
             }
             if (this.morphBaked)
             {
@@ -54,6 +66,7 @@ namespace ForzaStudio
                 Array.Clear(this.Head, 4, 8);
             }
             this.Type = wheel ? 2u : 1u;
+            this.horizon = false;
             this.motorsport3 = true;
             return report.ToString();
         }
@@ -78,7 +91,7 @@ namespace ForzaStudio
             section.Name = flagName ?? own;
             try
             {
-                this.ConvertMotorsport4Section(section, false, false, report);
+                this.ConvertSectionToMotorsport3(section, false, false, report);
             }
             finally
             {
@@ -89,19 +102,27 @@ namespace ForzaStudio
 
         private byte[] ConvertMotorsport4Head(bool brake, bool wheel)
         {
-            byte[] head = this.Head;
             int format = brake ? 4 : (wheel ? 0x18 : 0x104);
             int block = format + (brake ? 0 : (wheel ? 48 : 0x50));
-            if (head.Length < block + 16 || ReadU32(head, block) != 0x10 || ReadU32(head, block + 4) != 0x10)
+            return Motorsport3Head(this.Head, format, block, 0x10, brake, wheel);
+        }
+
+        // FM3's header from an FM4 or an FH header, straight from the source (direct ports, 2026-12-10): 'format' = the prefix
+        // FM3 keeps, 'block' = where the format block both games share starts (FM4: after its 0x50 bytes; FH car files: after
+        // the 0x50 bytes AND the light records, see ConvertHorizonToMotorsport3), 'version' its first word (FM4 0x10, FH 0x11).
+        private static byte[] Motorsport3Head(byte[] head, int format, int block, uint version, bool brake, bool wheel)
+        {
+            string game = (version == 0x11) ? "FH" : "FM4";
+            if (head.Length < block + 16 || ReadU32(head, block) != version || ReadU32(head, block + 4) != 0x10)
             {
-                throw new NotSupportedException("FM4 header layout not recognised.");
+                throw new NotSupportedException(game + " header layout not recognised.");
             }
             int records = (int) ReadU32(head, block + 12);
             int tail = block + 16 + (records * 140);
             int blocks = tail + 0x114;
             if (head.Length != blocks + 0x88 + (11 * 0x24) + 8 + 12 + 8)
             {
-                throw new NotSupportedException("FM4 header layout not recognised.");
+                throw new NotSupportedException(game + " header layout not recognised.");
             }
             using (MemoryStream output = new MemoryStream())
             {
@@ -139,7 +160,7 @@ namespace ForzaStudio
             }
         }
 
-        private void ConvertMotorsport4Section(Section section, bool brake, bool wheel, System.Text.StringBuilder report)
+        private void ConvertSectionToMotorsport3(Section section, bool brake, bool wheel, System.Text.StringBuilder report)
         {
             double[] lod = Positions(section, section.Lod);
             double[] lod0 = Positions(section, section.Lod0);
@@ -167,16 +188,17 @@ namespace ForzaStudio
                 }
             }
             bool deformable = !wheel && section.IsDeformable;
-            SubSection[] lodOwner = Owners(section, false);
-            SubSection[] lod0Owner = Owners(section, true);
+            // The vertices in the source's own layout (FM4 32 bytes, FH 28): no FM4 form for an FH model.
+            NeutralVertex[] lodVertices = this.ReadNeutral(section, false);
+            NeutralVertex[] lod0Vertices = this.ReadNeutral(section, true);
             if (brake)
             {
                 // FM3 brakes carry no bounds: positions are model space.
                 section.Bounds = new float[9];
             }
             int stride = brake ? 16 : (wheel ? 44 : 40);
-            section.Lod = Motorsport3Buffer(section, section.Lod, lod, lodOwner, deformable ? section.DamageLod : null, stride, null);
-            section.Lod0 = Motorsport3Buffer(section, section.Lod0, lod0, lod0Owner, deformable ? section.DamageLod0 : null, stride, morphMove);
+            section.Lod = WriteMotorsport3Vertices(section, lodVertices, stride, lod, null);
+            section.Lod0 = WriteMotorsport3Vertices(section, lod0Vertices, stride, lod0, morphMove);
 
             section.Marker = new byte[] { 0, 0, 0, 2 };
             section.VbTest1 = (section.Pre != null && section.Pre.Length == 4) ? ReadU32(section.Pre, 0) : 0;
@@ -288,6 +310,60 @@ namespace ForzaStudio
         // FM3's rim morph word (inverse of CarbinModel.Motorsport3WheelMorph, docs/CARBIN_ALL_GAMES.md section 5): 11:11:10,
         // x low; the move is 2 * y * (x, +sqrt(1 - x^2 - z^2), z): (x, z) = the move's direction turned to Y >= 0, y = the
         // signed length / 2 (steps of 2 mm). 000003FF = the vertex does not move (moves under one step).
+        // An FM3 wheel that follows the car's rim size, in its own layout (rim packs, 2026-12-16): LOD 0 of every section at the
+        // reference radius, each vertex with the word that moves it outwards by 'growth' times its radius. The rest of the vertex,
+        // LODs 1 to 5 and the header stay.
+        public void MakeMotorsport3WheelMorph(double reference, double growth)
+        {
+            double largest = 0;
+            foreach (Section section in this.Sections)
+            {
+                double[] lod0 = Motorsport3Positions(section, section.Lod0);
+                foreach (SubSection sub in section.SubSections)
+                {
+                    foreach (int index in sub.Indices)
+                    {
+                        if (sub.Lod == 0 && !IsRestart(sub, index) && index >= 0 && (index * 3) + 2 < lod0.Length)
+                        {
+                            largest = Math.Max(largest, Radius(lod0, index));
+                        }
+                    }
+                }
+            }
+            if (largest <= 0)
+            {
+                throw new InvalidOperationException("The wheel has no LOD 0.");
+            }
+            double fit = reference / largest;
+            foreach (Section section in this.Sections)
+            {
+                if (section.Lod0.Count == 0)
+                {
+                    continue;
+                }
+                if (section.Lod0.Stride != 44)
+                {
+                    throw new InvalidOperationException("Not a Forza Motorsport 3 wheel (" + section.Lod0.Stride + " bytes a vertex).");
+                }
+                double[] lod0 = Motorsport3Positions(section, section.Lod0);
+                for (int i = 0; i < section.Lod0.Count; i++)
+                {
+                    lod0[(i * 3) + 1] *= fit;
+                    lod0[(i * 3) + 2] *= fit;
+                }
+                Motorsport3Encode(section, section.Lod0, lod0);
+                for (int i = 0; i < section.Lod0.Count; i++)
+                {
+                    uint word = Motorsport3MorphWord(0, lod0[(i * 3) + 1] * growth, lod0[(i * 3) + 2] * growth);
+                    int at = (i * 44) + 24;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        section.Lod0.Data[at + k] = (byte) (word >> (24 - (8 * k)));
+                    }
+                }
+            }
+        }
+
         private static uint Motorsport3MorphWord(double mx, double my, double mz)
         {
             double length = Math.Sqrt((mx * mx) + (my * my) + (mz * mz));
@@ -406,83 +482,6 @@ namespace ForzaStudio
                 }
             }
             return owner;
-        }
-
-        // morphMove: per vertex the move to the FM4 morph target (WheelMorphMoves), written as FM3's rim morph word; null = none.
-        private static VertexBuffer Motorsport3Buffer(Section section, VertexBuffer buffer, double[] positions, SubSection[] owner, Table damage, int stride, double[] morphMove)
-        {
-            VertexBuffer result = new VertexBuffer();
-            if (buffer.Count == 0)
-            {
-                return result;     // FM3 writes an empty buffer with stride 0
-            }
-            result.Count = buffer.Count;
-            result.Stride = stride;
-            result.Data = new byte[buffer.Count * stride];
-            SubSection plain = new SubSection();
-            plain.Uv = new float[] { 0, 1, 0, 1, 0, 1, 0, 1 };
-            int uvSets = (stride == 40) ? 2 : 1;
-            for (int i = 0; i < buffer.Count; i++)
-            {
-                int o = i * stride;
-                double[] d = new double[3];
-                double length = 0;
-                for (int c = 0; c < 3; c++)
-                {
-                    double center = (section.Bounds[3 + c] + section.Bounds[6 + c]) / 2;
-                    d[c] = positions[(i * 3) + c] - section.Bounds[c] - center;
-                    length += d[c] * d[c];
-                }
-                length = Math.Sqrt(length);
-                for (int c = 0; c < 3; c++)
-                {
-                    WriteHalf(result.Data, o + (c * 2), (length > 1e-12) ? d[c] / length : 0);
-                }
-                WriteHalf(result.Data, o + 6, length);
-                SubSection sub = owner[i] ?? plain;
-                for (int set = 0; set < uvSets; set++)
-                {
-                    Vector2 uv = VertexUv(buffer, i, sub, set);
-                    WriteHalf(result.Data, o + 8 + (set * 4), uv.X);
-                    WriteHalf(result.Data, o + 10 + (set * 4), uv.Y);
-                }
-                Quaternion q = Frame(buffer, i);
-                Vector3 normal = Vector3.Transform(Vector3.UnitX, q);
-                int fm4 = i * buffer.Stride;
-                if (stride == 40)
-                {
-                    WritePacked111110(result.Data, o + 16, normal);
-                    if (buffer.Stride >= 32)
-                    {
-                        Buffer.BlockCopy(buffer.Data, fm4 + 24, result.Data, o + 20, 8);   // a brake part copied into a car file has none: 0
-                    }
-                    if (damage != null && damage.Stride == 4 && i < damage.Count)
-                    {
-                        Buffer.BlockCopy(damage.Data, i * 4, result.Data, o + 28, 4);
-                    }
-                    else
-                    {
-                        WriteBigU32(result.Data, o + 28, Motorsport3PlainDamage);
-                    }
-                    WritePacked111110(result.Data, o + 36, Vector3.Transform(Vector3.UnitZ, q));
-                }
-                else
-                {
-                    WritePacked111110(result.Data, o + 12, normal);
-                    if (stride == 44)
-                    {
-                        Buffer.BlockCopy(buffer.Data, fm4 + 24, result.Data, o + 16, 8);
-                        Buffer.BlockCopy(Motorsport3WheelTail, 0, result.Data, o + 24, 20);
-                        if (morphMove != null && morphMove.Length == buffer.Count * 3)
-                        {
-                            // +28 (the normal change of the morph) stays 0: on FM3's own wheels no rule from the move predicts it
-                            // better than 0 (fm43 study, 962 880 vertices: mean error 0.057 with 0, 0.054-0.071 with scale rules).
-                            WriteBigU32(result.Data, o + 24, Motorsport3MorphWord(morphMove[i * 3], morphMove[(i * 3) + 1], morphMove[(i * 3) + 2]));
-                        }
-                    }
-                }
-            }
-            return result;
         }
 
         private static void WriteHalf(byte[] data, int offset, double value)

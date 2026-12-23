@@ -29,7 +29,7 @@
 //
 // Decoded in the Value column (nothing changes in the file):
 //   Vertex (FM4, FH) -> position in metres (car space), normal, UV / 65535, lighting tail
-//   DamageMorph      -> FM4: unit direction + weight; FH: crushed offset in metres;
+//   DamageMorph      -> the move of the vertex when crushed, metres (FM4: 2y(x, sqrt(1-x2-z2), z); FH: 2(x, y, z));
 //                       both with the vertex it belongs to (index + position)
 //   Part / Mesh / VertexBuffer -> name, deformable flag, counts
 //   Vertex (FM3)     -> position in metres, UV0 (half floats)
@@ -42,8 +42,9 @@
 // Lighting:  FM4 SH0 = 4 x SNORM16 baked ambient; FH Lighting = the same data in 4 signed bytes.
 // Damage:    11:11:10 signed, X in the LOW bits, one word per vertex
 //            (DamageMorph[i] <-> Vertices[i], DamageMorphLOD0[i] <-> VerticesLOD0[i]).
-//            FM4: unit direction (x/1023, y/1023, z/511), length 0..1 = weight, 000003FF = none.
-//            FH:  offset in metres (x/1023*2, y/1023*2, z/511*2), 0 = none.
+//            The move of the vertex when crushed (car vertex shaders, 2026-12-10), x/1023, y/1023, z/511:
+//            FM2 / FM3 / FM4: 2y * (x, +sqrt(1 - x^2 - z^2), z) metres, 000003FF = none.
+//            FH:  2 * (x, y, z) metres, 0 = none.
 //------------------------------------------------
 BigEndian();
 BitfieldRightToLeft();
@@ -577,8 +578,8 @@ typedef struct {
     hfloat       UV1[2];
     Packed111110 Normal;
     ubyte        Lighting[8];       // copied as FM4 SH0 by the FM3 -> FM4 port
-    Packed111110 DamageDirection;   // as the FM4 damage word; 000003FF = none (FM3 has no DamageMorphs tables)
-    NormalDelta  DamageNormalDelta; // deformed normal = Normal + this (see NormalDelta)
+    Packed111110 DamageDirection;   // the FM4 damage word (move = 2y(x, sqrt(1-x2-z2), z) m); 000003FF = none (FM3 has no DamageMorphs tables)
+    NormalDelta  DamageNormalDelta; // normal + this is unit; no FM3 car vertex shader reads it (2026-12-10)
     Packed111110 Bitangent;         // negated
 } VertexFM3_40 <read=VertexFM3_40Read, bgcolor=cLtGreen>;
 
@@ -614,7 +615,8 @@ string VertexFM3_16Read(VertexFM3_16 &v) {
     return FM3VertexText(startof(v));
 }
 
-// Damage word. FM4: unit direction + weight, 000003FF = none. FH: offset in metres, 0 = none.
+// Damage word = the move of the vertex when its place is fully crushed (car vertex shaders, 2026-12-10).
+// FM2 / FM3 / FM4: 2y * (x, +sqrt(1 - x^2 - z^2), z), 000003FF = none. FH: 2 * (x, y, z) metres, 0 = none.
 typedef struct {
     int32 X : 11;
     int32 Y : 11;
@@ -643,14 +645,24 @@ string DamageOffsetRead(DamageOffset &d) {
         if (oz < -1.0)
             oz = -1.0;
         oz = oz * 2.0;
-        return Str("offset (%.4f, %.4f, %.4f) m  |o| %.1f cm", ox, oy, oz, 100.0 * Sqrt(ox * ox + oy * oy + oz * oz)) + vert;
+        return Str("move (%.4f, %.4f, %.4f) m  |m| %.1f cm", ox, oy, oz, 100.0 * Sqrt(ox * ox + oy * oy + oz * oz)) + vert;
     }
     if (raw == 0x3FF)
         return "none (3FF)" + vert;
     local float x = d.X / 1023.0;
     local float y = d.Y / 1023.0;
     local float z = d.Z / 511.0;
-    return Str("dir (%.3f, %.3f, %.3f) w %.3f", x, y, z, Sqrt(x * x + y * y + z * z)) + vert;
+    if (z < -1.0)
+        z = -1.0;
+    // FM2 / FM3 / FM4 (car vertex shaders, 2026-12-10): move = 2y * (x, +sqrt(1 - x^2 - z^2), z) metres
+    local float up = 1.0 - x * x - z * z;
+    if (up < 0)
+        up = 0;
+    up = Sqrt(up);
+    local float mx = 2.0 * y * x;
+    local float my = 2.0 * y * up;
+    local float mz = 2.0 * y * z;
+    return Str("move (%.4f, %.4f, %.4f) m  |m| %.1f cm", mx, my, mz, 100.0 * Sqrt(mx * mx + my * my + mz * mz)) + vert;
 }
 
 // Wheels: LOD0 morph target (rim at max size) + the vertex itself, 8 half floats.
@@ -798,7 +810,7 @@ void DamageStats(string name, int part, int role) {
     local int32 w, x, y, z;
     local float fx, fy, fz, len, sum = 0, big = 0;
     if (gGame == 5) {
-        // FH: offsets in metres
+        // FH: the move in metres = 2 * (x, y, z)
         for (i = 0; i < gBufCount[b]; i++) {
             w = ReadInt(gBufStart[b] + (int64)i * 4);
             if (w == 0) { zero++; continue; }
@@ -812,7 +824,7 @@ void DamageStats(string name, int part, int role) {
             sum += len;
             if (len > big) big = len;
         }
-        Printf("    %-16s %6d words  none(0) %5.1f%%  mean offset %6.2f cm  max %6.2f cm\n",
+        Printf("    %-16s %6d words  none(0) %5.1f%%  mean move %6.2f cm  max %6.2f cm\n",
             name, gBufCount[b], 100.0 * zero / gBufCount[b],
             gBufCount[b] > zero ? 100.0 * sum / (gBufCount[b] - zero) : 0.0, 100.0 * big);
         return;
@@ -825,15 +837,15 @@ void DamageStats(string name, int part, int role) {
         y = (w << 10) >> 21;
         z = w >> 22;
         fx = x / 1023.0; fy = y / 1023.0; fz = z / 511.0;
-        len = Sqrt(fx * fx + fy * fy + fz * fz);
+        len = 2.0 * Abs(fy);            // FM: |move| = 2|y| metres (the direction is a unit vector)
         sum += len;
-        if (len > 0.9)
-            unit++;
+        if (len > big)
+            big = len;
     }
     local int n = gBufCount[b] - none - zero;
-    Printf("    %-16s %6d words  none(3FF) %5.1f%%  zero %5.1f%%  mean weight %.3f  >0.9 %5.1f%%\n",
+    Printf("    %-16s %6d words  none(3FF) %5.1f%%  zero %5.1f%%  mean move %6.2f cm  max %6.2f cm\n",
         name, gBufCount[b], 100.0 * none / gBufCount[b], 100.0 * zero / gBufCount[b],
-        n > 0 ? sum / n : 0.0, n > 0 ? 100.0 * unit / n : 0.0);
+        n > 0 ? 100.0 * sum / n : 0.0, 100.0 * big);
 }
 
 typedef struct {

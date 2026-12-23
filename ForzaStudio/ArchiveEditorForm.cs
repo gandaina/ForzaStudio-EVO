@@ -278,6 +278,11 @@
                 new CarPortFm2Form(mode).Show(this);
                 return;
             }
+            if (targetGame == "FH1" || targetGame == "FH2")
+            {
+                new CarPortFhForm((targetGame == "FH2") ? ForzaGame.Horizon2 : ForzaGame.Horizon1).Show(this);   // CarPortToFh (import only)
+                return;
+            }
             string root = (this.zip == null) ? null : GamePaths.FindRoot(this.zip.FilePath);
             bool fm4 = root != null && GameInfo.Detect(root) == ForzaGame.Motorsport4;
             CarPortForm port = new CarPortForm(fm4 ? root : null, mode);

@@ -22,6 +22,15 @@ namespace ForzaStudio
         // mediaName = the car's MediaName in FM2; targetName = its name in the target when the port renamed it, else null.
         public static List<string> Apply(SqliteDatabase target, SqliteDatabase fm2, string mediaName, string targetName = null)
         {
+            return Apply(target, fm2, mediaName, targetName, -1, -1);
+        }
+
+        // engineId / drivetrainId: the ids the car's own engine and drivetrain get, -1 = the car's Id (the FM4 / FM3 ports, on the
+        // in-memory source copy). The FM2 -> FH port writes into the FH database itself and passes a free id when the car's Id is
+        // taken there (R7, 2026-12-15: car 1692's engine 1692 replaced the rows of another engine 1692); the engine's / drivetrain's
+        // part ids follow it (Id = engine * 1000 + n, FH's and FM4's own rule), List_UpgradeEngine / List_UpgradeDrivetrain keep car * 1000 + n.
+        public static List<string> Apply(SqliteDatabase target, SqliteDatabase fm2, string mediaName, string targetName, long engineId, long drivetrainId)
+        {
             List<string> log = new List<string>();
             object fromObj = fm2.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", mediaName);
             object toObj = target.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", targetName ?? mediaName);
@@ -32,39 +41,44 @@ namespace ForzaStudio
             }
             long from = Convert.ToInt64(fromObj), car = Convert.ToInt64(toObj), idBase = car * 1000;
             SqliteDatabase.Result carRow = fm2.Query("SELECT * FROM Data_Car WHERE Id = ?", from);
-            Drivetrain(target, fm2, from, car, carRow, log);
-            Engine(target, fm2, from, car, carRow, log);
-            WeightDistribution(target, car, log);
+            long engine = (engineId < 0) ? car : engineId;
+            long drivetrain = (drivetrainId < 0) ? car : drivetrainId;
+            Drivetrain(target, fm2, from, car, drivetrain, carRow, log);
+            Engine(target, fm2, from, car, engine, carRow, log);
+            WeightDistribution(target, car, engine, log);
             return log;
         }
 
-        private static void Drivetrain(SqliteDatabase target, SqliteDatabase fm2, long from, long car, SqliteDatabase.Result carRow, List<string> log)
+        private static void Drivetrain(SqliteDatabase target, SqliteDatabase fm2, long from, long car, long drivetrain, SqliteDatabase.Result carRow, List<string> log)
         {
             long id = car * 1000;
+            long partBase = drivetrain * 1000;
             object powertrain = Fm2CarUpgrades.Value(carRow, carRow.Rows[0], "PowertrainID");
             object driveType = fm2.Scalar("SELECT DrivetrainId FROM Powertrains WHERE Id = ?", powertrain);
             object placement = Fm2CarUpgrades.Value(carRow, carRow.Rows[0], "EnginePlacementID");
             // How the engine is mounted is not in FM2: the most common value of the FM4 cars with this drive type
             // and engine placement.
             object mounting = target.Scalar("SELECT d.EngineMountingDirection FROM Data_Car c JOIN List_UpgradeDrivetrain u ON u.Ordinal = c.Id AND u.IsStock = 1 JOIN Data_Drivetrain d ON d.DrivetrainID = u.DrivetrainID WHERE d.DrivetypeID = ? AND c.EnginePlacementID = ? AND c.Id <> ? GROUP BY d.EngineMountingDirection ORDER BY COUNT(*) DESC LIMIT 1", driveType, placement, car);
-            target.Execute("DELETE FROM Data_Drivetrain WHERE DrivetrainID = ?", car);
-            target.Execute("INSERT INTO Data_Drivetrain (DrivetrainID, DrivetypeID, EngineMountingDirection) VALUES (?, ?, ?)", car, driveType, mounting ?? (object) 0L);
+            target.Execute("DELETE FROM Data_Drivetrain WHERE DrivetrainID = ?", drivetrain);
+            target.Execute("INSERT INTO Data_Drivetrain (DrivetrainID, DrivetypeID, EngineMountingDirection) VALUES (?, ?, ?)", drivetrain, driveType, mounting ?? (object) 0L);
             target.Execute("DELETE FROM List_UpgradeDrivetrain WHERE Ordinal = ?", car);
-            target.Execute("INSERT INTO List_UpgradeDrivetrain (Id, Ordinal, DrivetrainID, PowertrainId, MassDiff, WeightDistDiff, Level, ManufacturerId, Price, IsStock) VALUES (?, ?, ?, ?, 0, 0, 0, ?, 0, 1)", id, car, car, powertrain, Fm2CarUpgrades.Value(carRow, carRow.Rows[0], "MakeID"));
-            log.Add("Drivetrain " + car + ": type " + driveType + ", engine mounting " + mounting + " (most common of the FM4 cars with this drive and placement)");
+            target.Execute("INSERT INTO List_UpgradeDrivetrain (Id, Ordinal, DrivetrainID, PowertrainId, MassDiff, WeightDistDiff, Level, ManufacturerId, Price, IsStock) VALUES (?, ?, ?, ?, 0, 0, 0, ?, 0, 1)", id, car, drivetrain, powertrain, Fm2CarUpgrades.Value(carRow, carRow.Rows[0], "MakeID"));
+            log.Add("Drivetrain " + drivetrain + ": type " + driveType + ", engine mounting " + mounting + " (most common of the FM4 cars with this drive and placement)");
 
             Dictionary<string, object> noGear = new Dictionary<string, object>();
             noGear["GearRatio8"] = -1.0;    // FM2 stops at GearRatio7 = -1; FM4's own rows use -1 for the unused ones
             noGear["CVTShiftTime"] = -1.0;
-            Fm2CarUpgrades.CopyRows(target, fm2, "List_UpgradeTransmission", "Ordinal", from, "List_UpgradeDrivetrainTransmission", "DrivetrainID", car, id, null, noGear, log);
-            Fm2CarUpgrades.CopyRows(target, fm2, "List_UpgradeClutch", "Ordinal", from, "List_UpgradeDrivetrainClutch", "DrivetrainID", car, id, null, log);
-            Fm2CarUpgrades.CopyRows(target, fm2, "List_UpgradeDifferential", "Ordinal", from, "List_UpgradeDrivetrainDifferential", "DrivetrainID", car, id, null, log);
-            Fm2CarUpgrades.CopyRows(target, fm2, "List_UpgradeDriveline", "Ordinal", from, "List_UpgradeDrivetrainDriveline", "DrivetrainID", car, id, null, log);
+            Fm2CarUpgrades.CopyRows(target, fm2, "List_UpgradeTransmission", "Ordinal", from, "List_UpgradeDrivetrainTransmission", "DrivetrainID", drivetrain, partBase, null, noGear, log);
+            Fm2CarUpgrades.CopyRows(target, fm2, "List_UpgradeClutch", "Ordinal", from, "List_UpgradeDrivetrainClutch", "DrivetrainID", drivetrain, partBase, null, log);
+            Fm2CarUpgrades.CopyRows(target, fm2, "List_UpgradeDifferential", "Ordinal", from, "List_UpgradeDrivetrainDifferential", "DrivetrainID", drivetrain, partBase, null, log);
+            Fm2CarUpgrades.CopyRows(target, fm2, "List_UpgradeDriveline", "Ordinal", from, "List_UpgradeDrivetrainDriveline", "DrivetrainID", drivetrain, partBase, null, log);
         }
 
-        private static void Engine(SqliteDatabase target, SqliteDatabase fm2, long from, long car, SqliteDatabase.Result carRow, List<string> log)
+        // own = the Data_Engine id the car's engine gets (the car's Id unless Apply was given another).
+        private static void Engine(SqliteDatabase target, SqliteDatabase fm2, long from, long car, long own, SqliteDatabase.Result carRow, List<string> log)
         {
-            long id = car * 1000;
+            long id = car * 1000;           // List_UpgradeEngine (by the car)
+            long partBase = own * 1000;     // the engine's parts and torque curves (by the engine)
             object stock = fm2.Scalar("SELECT EngineID FROM List_UpgradeEngine WHERE Ordinal = ? AND IsStock = 1 ORDER BY Level LIMIT 1", from);
             if (stock == null)
             {
@@ -82,14 +96,14 @@ namespace ForzaStudio
             // Data_Engine of the car's own.
             object config = Fm2CarUpgrades.Value(data, data.Rows[0], "ConfigID");
             object carbureted = fm2.Scalar("SELECT Carbureted FROM List_UpgradeEngineFuelSystem WHERE EngineID = ? AND IsStock = 1 LIMIT 1", engine);
-            target.Execute("DELETE FROM Data_Engine WHERE EngineID = ?", car);
+            target.Execute("DELETE FROM Data_Engine WHERE EngineID = ?", own);
             Dictionary<string, object> extra = new Dictionary<string, object>();
             extra["EngineRotation"] = 0L;
             extra["Carbureted"] = carbureted ?? (object) 0L;
             extra["Diesel"] = 0L;
             extra["Rotary"] = (config != null && Convert.ToInt64(config) == 4) ? 1L : 0L;   // List_EngineConfig 4 = Rotary
-            Fm2CarUpgrades.Insert(target, "Data_Engine", data, data.Rows[0], "EngineID", car, extra);
-            log.Add("Data_Engine " + car + ": " + Fm2CarUpgrades.Value(data, data.Rows[0], "EngineName") + " (FM2 engine " + engine + ")");
+            Fm2CarUpgrades.Insert(target, "Data_Engine", data, data.Rows[0], "EngineID", own, extra);
+            log.Add("Data_Engine " + own + ": " + Fm2CarUpgrades.Value(data, data.Rows[0], "EngineName") + " (FM2 engine " + engine + ")");
 
             // List_UpgradeEngine: the stock engine under the car's Id; a swap stays only when FM4 has that very
             // engine (same id and name), the others have no FM4 data.
@@ -105,7 +119,7 @@ namespace ForzaStudio
                 values["WeightDistDiff"] = 0.0;
                 if (rowEngine == engine)
                 {
-                    values["EngineID"] = car;
+                    values["EngineID"] = own;
                 }
                 else
                 {
@@ -123,19 +137,19 @@ namespace ForzaStudio
             log.Add("List_UpgradeEngine: " + kept + " rows");
             if (Fm2CarUpgrades.Has(target, "Combo_Engines"))
             {
-                target.Execute("UPDATE Combo_Engines SET EngineID = ? WHERE Ordinal = ?", car, car);
+                target.Execute("UPDATE Combo_Engines SET EngineID = ? WHERE Ordinal = ?", own, car);
             }
 
-            // Camshaft + torque curves (FM2 CamValves). Curve Id = car * 1000 + the part's slot.
+            // Camshaft + torque curves (FM2 CamValves). Curve Id = engine * 1000 + the part's slot.
             if (Fm2CarUpgrades.Has(fm2, "List_UpgradeEngineCamValves"))
             {
-                target.Execute("DELETE FROM List_UpgradeEngineCamshaft WHERE EngineID = ?", car);
-                target.Execute("DELETE FROM List_TorqueCurve WHERE TorqueCurveID BETWEEN ? AND ?", id, id + 999);
+                target.Execute("DELETE FROM List_UpgradeEngineCamshaft WHERE EngineID = ?", own);
+                target.Execute("DELETE FROM List_TorqueCurve WHERE TorqueCurveID BETWEEN ? AND ?", partBase, partBase + 999);
                 SqliteDatabase.Result cams = fm2.Query("SELECT * FROM List_UpgradeEngineCamValves WHERE EngineID = ? ORDER BY Level, Id", engine);
                 foreach (object[] cam in cams.Rows)
                 {
                     long slot = Convert.ToInt64(Fm2CarUpgrades.Value(cams, cam, "Id")) - engine * 1000;
-                    long partId = id + slot;
+                    long partId = partBase + slot;
                     SqliteDatabase.Result full = fm2.Query("SELECT * FROM List_TorqueCurve WHERE TorqueCurveID = ?", Fm2CarUpgrades.Value(cams, cam, "TorqueCurveFullThrottleID"));
                     SqliteDatabase.Result zero = fm2.Query("SELECT TorqueScale FROM List_TorqueCurve WHERE TorqueCurveID = ?", Fm2CarUpgrades.Value(cams, cam, "TorqueCurveZeroThrottleID"));
                     if (full.Rows.Count == 0)
@@ -147,7 +161,7 @@ namespace ForzaStudio
                     curve["ZeroThrottleTorqueScale"] = zero.Rows.Count > 0 ? zero.Rows[0][0] : (object) 0.0;
                     Fm2CarUpgrades.Insert(target, "List_TorqueCurve", full, full.Rows[0], "TorqueCurveID", partId, curve);
                     Dictionary<string, object> part = new Dictionary<string, object>();
-                    part["EngineID"] = car;
+                    part["EngineID"] = own;
                     part["TorqueCurveFullThrottleID"] = partId;
                     Fm2CarUpgrades.Insert(target, "List_UpgradeEngineCamshaft", cams, cam, "Id", partId, part);
                 }
@@ -158,7 +172,7 @@ namespace ForzaStudio
             // rows (2JZ: scale 1.055 / 1.122 / 1.195 for 3077 / 3178 / 3400 cc of 2997 = 1 + 0.5 * (scale - 1)).
             if (Fm2CarUpgrades.Has(fm2, "List_UpgradeEngineBlock"))
             {
-                target.Execute("DELETE FROM List_UpgradeEngineDisplacement WHERE EngineID = ?", car);
+                target.Execute("DELETE FROM List_UpgradeEngineDisplacement WHERE EngineID = ?", own);
                 object cc = Fm2CarUpgrades.Value(data, data.Rows[0], "Disp_cc");
                 SqliteDatabase.Result blocks = fm2.Query("SELECT * FROM List_UpgradeEngineBlock WHERE EngineID = ? ORDER BY Level, Id", engine);
                 foreach (object[] block in blocks.Rows)
@@ -166,12 +180,12 @@ namespace ForzaStudio
                     long slot = Convert.ToInt64(Fm2CarUpgrades.Value(blocks, block, "Id")) - engine * 1000;
                     double scale = Convert.ToDouble(Fm2CarUpgrades.Value(blocks, block, "TorqueScale"), CultureInfo.InvariantCulture);
                     Dictionary<string, object> part = new Dictionary<string, object>();
-                    part["EngineID"] = car;
+                    part["EngineID"] = own;
                     if (cc != null)
                     {
                         part["Disp"] = Math.Round(Convert.ToDouble(cc, CultureInfo.InvariantCulture) * (1 + 0.5 * (scale - 1)));
                     }
-                    Fm2CarUpgrades.Insert(target, "List_UpgradeEngineDisplacement", blocks, block, "Id", id + slot, part);
+                    Fm2CarUpgrades.Insert(target, "List_UpgradeEngineDisplacement", blocks, block, "Id", partBase + slot, part);
                 }
                 log.Add("List_UpgradeEngineDisplacement: " + blocks.Rows.Count + " rows (displacement estimated from the block's torque scale)");
             }
@@ -189,18 +203,18 @@ namespace ForzaStudio
             };
             foreach (string[] map in parts)
             {
-                Fm2CarUpgrades.CopyRows(target, fm2, map[0], "EngineID", engine, map[1], "EngineID", car, id, null, log);
+                Fm2CarUpgrades.CopyRows(target, fm2, map[0], "EngineID", engine, map[1], "EngineID", own, partBase, null, log);
             }
             // The flywheel is per car in FM2.
-            Fm2CarUpgrades.CopyRows(target, fm2, "List_UpgradeFlywheel", "Ordinal", from, "List_UpgradeEngineFlywheel", "EngineID", car, id, null, log);
+            Fm2CarUpgrades.CopyRows(target, fm2, "List_UpgradeFlywheel", "Ordinal", from, "List_UpgradeEngineFlywheel", "EngineID", own, partBase, null, log);
             // FM2 has no valves / pistons / oil cooling: FM4 expects them (502 of the FM4 engines have them; an engine
             // without them crashed the game on selecting the car). They are generated: FM4 medians per level.
-            Fm2CarUpgrades.GenerateEngineParts(target, car, new string[] { "List_UpgradeEngineValves", "List_UpgradeEnginePistonsCompression", "List_UpgradeEngineOilCooling" }, log);
+            Fm2CarUpgrades.GenerateEngineParts(target, car, own, new string[] { "List_UpgradeEngineValves", "List_UpgradeEnginePistonsCompression", "List_UpgradeEngineOilCooling" }, log);
         }
 
         // FM4 rows carry WeightDistDiff = MassDiff * (+0.3 front engine, -0.3 mid / rear) / (CurbWeight * 100)
         // (List_UpgradeEngine, hood; checked on the Supra's hood 1510 kg: -2.8086 -> -0.000558). FM2 has none.
-        private static void WeightDistribution(SqliteDatabase target, long car, List<string> log)
+        private static void WeightDistribution(SqliteDatabase target, long car, long engine, List<string> log)
         {
             SqliteDatabase.Result info = target.Query("SELECT CurbWeight, EnginePlacementID FROM Data_Car WHERE Id = ?", car);
             if (info.Rows.Count == 0 || info.Rows[0][0] == null)
@@ -229,7 +243,7 @@ namespace ForzaStudio
             {
                 if (Fm2CarUpgrades.Has(target, table))
                 {
-                    rows += target.Execute("UPDATE " + table + " SET WeightDistDiff = MassDiff * " + engineSign.ToString(CultureInfo.InvariantCulture) + " / " + weight.ToString(CultureInfo.InvariantCulture) + " WHERE EngineID = " + car.ToString(CultureInfo.InvariantCulture) + " AND (WeightDistDiff IS NULL OR WeightDistDiff = 0)");
+                    rows += target.Execute("UPDATE " + table + " SET WeightDistDiff = MassDiff * " + engineSign.ToString(CultureInfo.InvariantCulture) + " / " + weight.ToString(CultureInfo.InvariantCulture) + " WHERE EngineID = " + engine.ToString(CultureInfo.InvariantCulture) + " AND (WeightDistDiff IS NULL OR WeightDistDiff = 0)");
                 }
             }
             log.Add("WeightDistDiff: " + rows + " rows from MassDiff");

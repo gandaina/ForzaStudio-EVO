@@ -65,7 +65,7 @@ namespace ForzaStudio
             return (GameInfo.Detect(sourceRoot) == ForzaGame.Motorsport2) ? "_FM2" : "_FH";
         }
 
-        private static string Renamed(string mediaName, string suffix)
+        internal static string Renamed(string mediaName, string suffix)
         {
             return (mediaName.Length + suffix.Length > 40 ? mediaName.Substring(0, 40 - suffix.Length) : mediaName) + suffix;
         }

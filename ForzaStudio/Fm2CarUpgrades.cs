@@ -241,6 +241,12 @@ namespace ForzaStudio
         // like the FM4 rows (side +0.3 front engine, -0.3 otherwise).
         internal static void GenerateEngineParts(SqliteDatabase target, long car, string[] tables, List<string> log)
         {
+            GenerateEngineParts(target, car, car, tables, log);
+        }
+
+        // engine = the car's own Data_Engine id (the car's Id but in the FM2 -> FH port when that id is taken, R7 2026-12-15); the rows' Id = engine * 1000 + level.
+        internal static void GenerateEngineParts(SqliteDatabase target, long car, long engine, string[] tables, List<string> log)
+        {
             SqliteDatabase.Result info = target.Query("SELECT CurbWeight, EnginePlacementID FROM Data_Car WHERE Id = ?", car);
             double weight = (info.Rows.Count > 0 && info.Rows[0][0] != null) ? Convert.ToDouble(info.Rows[0][0], System.Globalization.CultureInfo.InvariantCulture) * 100 : 0;
             double side = (info.Rows.Count > 0 && info.Rows[0][1] != null && Convert.ToInt64(info.Rows[0][1]) == 1) ? 0.3 : -0.3;
@@ -250,8 +256,8 @@ namespace ForzaStudio
                 {
                     continue;
                 }
-                target.Execute("DELETE FROM " + table + " WHERE EngineID = ?", car);   // a car ported earlier left its own rows
-                SqliteDatabase.Result all = target.Query("SELECT * FROM " + table + " WHERE Level BETWEEN 0 AND 3 AND EngineID <> ?", car);
+                target.Execute("DELETE FROM " + table + " WHERE EngineID = ?", engine);   // a car ported earlier left its own rows
+                SqliteDatabase.Result all = target.Query("SELECT * FROM " + table + " WHERE Level BETWEEN 0 AND 3 AND EngineID <> ?", engine);
                 int count = 0;
                 for (int level = 0; level <= 3; level++)
                 {
@@ -261,7 +267,7 @@ namespace ForzaStudio
                         continue;
                     }
                     Dictionary<string, object> values = new Dictionary<string, object>();
-                    values["EngineID"] = car;
+                    values["EngineID"] = engine;
                     values["Level"] = (long) level;
                     values["IsStock"] = (level == 0) ? 1L : 0L;
                     foreach (string column in all.Columns)
@@ -291,7 +297,7 @@ namespace ForzaStudio
                     {
                         values["WeightDistDiff"] = Convert.ToDouble(values["MassDiff"], System.Globalization.CultureInfo.InvariantCulture) * side / weight;
                     }
-                    Insert(target, table, all, rows[0], "Id", car * 1000 + level, values);
+                    Insert(target, table, all, rows[0], "Id", engine * 1000 + level, values);
                     count++;
                 }
                 log.Add(table + ": " + count + " rows made (median of the FM4 rows per level; FM2 has none)");

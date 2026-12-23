@@ -343,6 +343,8 @@ namespace ForzaStudio
             {
                 case ForzaGame.Motorsport2: return "Forza Motorsport 2";
                 case ForzaGame.Motorsport3: return "Forza Motorsport 3";
+                case ForzaGame.Horizon1: return "Forza Horizon";
+                case ForzaGame.Horizon2: return "Forza Horizon 2";
                 default: return "Forza Motorsport 4";
             }
         }

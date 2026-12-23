@@ -1752,6 +1752,7 @@ namespace ForzaStudio
             }
 
             this.WriteEngine(dropped);
+            this.TakeRememberedEngines();
             this.WriteCar();
             this.SpeedInGears();
             if (this.MakeOverride > 0)
@@ -1765,6 +1766,7 @@ namespace ForzaStudio
             {
                 this.Target.Execute("UPDATE Data_Car SET IsUnicorn = 0 WHERE Id = ?", this.Car);
             }
+            this.LiveryFlag();
             if (this.PriceOverride >= 0)
             {
                 object before = this.Target.Scalar("SELECT BaseCost FROM Data_Car WHERE Id = ?", this.Car);
@@ -1780,6 +1782,47 @@ namespace ForzaStudio
             foreach (string line in dropped)
             {
                 this.Log.Add("not ported: " + line);
+            }
+        }
+
+        // R21 (Audi R10 TDI, FM3 -> FM2, 2026-12-12): FM2 has no race livery column. A car with a factory livery has
+        // HasLivery 1 or 2 and a body texture FM2 does not paint: alpha 255 (all 74 FM2 race cars: 10 DXT1, 55 alpha 255 on
+        // 90 % of the texels; FM3's copies of the same cars, same colours, alpha 0 on 80-92 %, FM3 knows the livery from the
+        // database). A car without one has HasLivery 0 and alpha 0 where the paint goes (309 of 310 FM2 cars agree). The
+        // source's answer, not the template's: FM4 / FH HasRaceLivery; FM3 HasLivery on a race or tuner car (CarTypeID 2, 3:
+        // FM4 has 1 / 1 on all 56 such cars both games have, 0 / 0 on the 19 FM3 production cars with HasLivery 1).
+        internal static bool SourceHasLivery(SqliteDatabase source, string mediaName)
+        {
+            SqliteDatabase.Result r = source.Query("SELECT * FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", mediaName);
+            if (r.Rows.Count == 0)
+            {
+                return false;
+            }
+            int race = Array.FindIndex(r.Columns, delegate(string c) { return string.Equals(c, "HasRaceLivery", StringComparison.OrdinalIgnoreCase); });
+            int livery = Array.FindIndex(r.Columns, delegate(string c) { return string.Equals(c, "HasLivery", StringComparison.OrdinalIgnoreCase); });
+            int type = Array.FindIndex(r.Columns, delegate(string c) { return string.Equals(c, "CarTypeID", StringComparison.OrdinalIgnoreCase); });
+            object[] row = r.Rows[0];
+            if (race >= 0)
+            {
+                return D(row[race]) != 0;
+            }
+            return livery >= 0 && type >= 0 && D(row[livery]) != 0 && D(row[type]) != 1;
+        }
+
+        private void LiveryFlag()
+        {
+            object media = this.Source.Scalar("SELECT MediaName FROM Data_Car WHERE Id = ?", this.SourceCar);
+            object was = this.Target.Scalar("SELECT HasLivery FROM Data_Car WHERE Id = ?", this.Car);
+            if (!(media is string) || was == null || was is DBNull)
+            {
+                return;
+            }
+            bool livery = SourceHasLivery(this.Source, (string) media);
+            long now = livery ? (D(was) != 0 ? Convert.ToInt64(was, CultureInfo.InvariantCulture) : 1) : 0;
+            if (now != Convert.ToInt64(was, CultureInfo.InvariantCulture))
+            {
+                this.Target.Execute("UPDATE Data_Car SET HasLivery = ? WHERE Id = ?", now, this.Car);
+                this.Log.Add(string.Format("HasLivery {0} (the template's was {1}): the source car {2} a factory livery", now, was, livery ? "has" : "has no"));
             }
         }
 
@@ -1858,6 +1901,121 @@ namespace ForzaStudio
                 rows += db.Execute("UPDATE " + q + " SET EngineID = ? WHERE EngineID = ?", to, from);
             }
             return rows;
+        }
+
+        // 2026-12-15, R29: the own engine ids an uninstall of this car remembered (CarUninstall.Fm2RememberedIds: [1] the stock
+        // engine, 0 = none; [2..] the own swap engines in id order); null: a first install or a port again (which keeps them
+        // through DropOldOwnEngine / WriteSwaps). Set by CarPortFm2Chain for a fresh install of a car uninstalled before.
+        public List<long> RememberedEngines;
+
+        // A fresh install of a car that was uninstalled (2026-12-13: Audi 684 / Taurus 688 got engines 2192 / 2193 instead of
+        // 2186 / 2191 and the saved garage cars crashed FM2): the new own engines take the remembered ids back when those are
+        // free (no row of any engine table has them): the stock engine to [1], the own swap engines in id order to [2..]. Moved
+        // through ids above every engine first, so ids that only swap places among the car's own engines move too.
+        private void TakeRememberedEngines()
+        {
+            if (this.RememberedEngines == null || this.RememberedEngines.Count < 2)
+            {
+                return;
+            }
+            long fm2Engines = GameIdLimits.Max(ForzaGame.Motorsport2, "Data_Engine", "EngineID");
+            long stock = CarEngine.StockEngine(this.Target, this.Car);
+            List<long> swaps = new List<long>();
+            foreach (object[] r in this.Target.Query("SELECT DISTINCT EngineID FROM List_UpgradeEngine WHERE Ordinal = ? AND IsStock = 0 AND EngineID > ? ORDER BY EngineID", this.Car, fm2Engines).Rows)
+            {
+                long id = Convert.ToInt64(r[0], CultureInfo.InvariantCulture);
+                if (id != stock)
+                {
+                    swaps.Add(id);
+                }
+            }
+            List<long> from = new List<long>();
+            List<long> to = new List<long>();
+            if (stock > fm2Engines && this.RememberedEngines[1] > fm2Engines)
+            {
+                from.Add(stock);
+                to.Add(this.RememberedEngines[1]);
+            }
+            for (int i = 0; i < swaps.Count && i + 2 < this.RememberedEngines.Count; i++)
+            {
+                if (this.RememberedEngines[i + 2] > fm2Engines)
+                {
+                    from.Add(swaps[i]);
+                    to.Add(this.RememberedEngines[i + 2]);
+                }
+            }
+            for (int i = from.Count - 1; i >= 0; i--)
+            {
+                if (from[i] == to[i])
+                {
+                    from.RemoveAt(i);
+                    to.RemoveAt(i);
+                }
+            }
+            // a remembered id another car took since the uninstall stays that car's: that engine keeps its new id
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                for (int i = from.Count - 1; i >= 0; i--)
+                {
+                    if (!from.Contains(to[i]) && !this.Fm2EngineFree(to[i]))
+                    {
+                        this.Log.Add(string.Format(CultureInfo.InvariantCulture, "WARNING: engine: the id {0} this car had before its uninstall is used again (another car): its engine stays {1}; a saved garage car of it can crash FM2", to[i], from[i]));
+                        from.RemoveAt(i);
+                        to.RemoveAt(i);
+                        changed = true;
+                    }
+                }
+            }
+            if (from.Count == 0)
+            {
+                if (this.RememberedEngines[1] > fm2Engines)
+                {
+                    this.Log.Add(string.Format(CultureInfo.InvariantCulture, "engine: the car's engine ids are the ones before its uninstall (stock {0})", stock));
+                }
+                return;
+            }
+            long spare = DbIds.Next(this.Target, "Data_Engine", "EngineID", ForzaGame.Motorsport2);
+            List<long> through = new List<long>();
+            for (int i = 0; i < from.Count; i++)
+            {
+                while (!this.Fm2EngineFree(spare) || to.Contains(spare))
+                {
+                    spare++;
+                }
+                RenumberFm2Engine(this.Target, from[i], spare);
+                through.Add(spare);
+                spare++;
+            }
+            for (int i = 0; i < from.Count; i++)
+            {
+                int moved = RenumberFm2Engine(this.Target, through[i], to[i]);
+                this.Log.Add(string.Format(CultureInfo.InvariantCulture, "engine: own engine {0} takes the id {1} it had before the car's uninstall back ({2} rows; saved garage cars keep pointing at it)", from[i], to[i], moved));
+            }
+        }
+
+        // No row of any engine table names the FM2 engine id, nor holds a part key of it (EngineID x 1000 + n).
+        private bool Fm2EngineFree(long id)
+        {
+            foreach (KeyValuePair<string, List<string>> table in DbIds.Schema(this.Target))
+            {
+                if (!table.Value.Exists(delegate(string c) { return string.Equals(c, "EngineID", StringComparison.OrdinalIgnoreCase); }))
+                {
+                    continue;
+                }
+                string q = SqliteDatabase.Quote(table.Key);
+                if (Convert.ToInt64(this.Target.Scalar("SELECT count(*) FROM " + q + " WHERE EngineID = ?", id), CultureInfo.InvariantCulture) > 0)
+                {
+                    return false;
+                }
+                if (table.Value.Exists(delegate(string c) { return string.Equals(c, "Id", StringComparison.Ordinal); })
+                    && Convert.ToInt64(this.Target.Scalar("SELECT count(*) FROM " + q + " WHERE Id BETWEEN ? AND ?", id * 1000, (id * 1000) + 999), CultureInfo.InvariantCulture) > 0)
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private void WriteEngine(List<string> dropped)

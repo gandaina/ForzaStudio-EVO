@@ -84,15 +84,12 @@ Twenty converters are not maintainable. Each game gets a **reader** (game → ne
 | Sound | ET / HT like FM4, events in `caranimationevents.xml` (FM4 keeps them inside the gr2). | No tuning format: the car picks an FM2 car's sound. |
 | Main risk | Damage words, `physicsdefinition.bin`, gr2 | Model writer, damage |
 
-### Damage words towards FH (open)
+### Damage words towards FH (solved 2026-12-10)
 
-Corrected 2026-11-10 (`CARBIN_ALL_GAMES.md` section 5): both games pack the word the same way (X bits 0-10,
-Y 11-21, Z 22-31). FM4 word = a direction of length 0 to 1. FH word = the crushed offset of the vertex in metres (field / 1023 x 2),
-7 cm on average, towards the middle of the car, on the line of the FM4 direction on 97 % of the vertices. (The earlier "length about
-90, world = (h_y, h_z, −h_x)" came from reading the fields one bit off.) Two ways, try the rule first:
-
-1. rule: the FM4 direction times a length (FH's mean is 7 cm), signed towards the middle of the car (towards FM4 the conversion made a car explode in game, 2026-11-10: test before relying on it);
-2. donor words: per vertex from the nearest vertex of an FH car (as `CarbinModel` does for rebuilt parts).
+The car vertex shaders give two encodings of the same move (`CARBIN_ALL_GAMES.md` section 5): FM2 / FM3 / FM4 store
+2y (x, +sqrt(1 - x^2 - z^2), z), FH stores 2 (x, y, z). Towards FH: (x, y, z)_FH = move / 2
+(`DamageWords.MotorsportToHorizon`, mean error about 1 mm). From FH: `DamageWords.HorizonToMotorsport`, used by every FH
+port since 2026-12-10 (`[Damage] Words = convert`). FM2, FM3 and FM4 words copy as they are.
 
 ### gr2 animations towards FH (open)
 

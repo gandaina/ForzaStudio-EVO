@@ -400,6 +400,10 @@ namespace ForzaStudio
         private string HeaderFromSource(CarbinModel source)
         {
             this.SetMeanWheelLighting();
+            if (source.Head != null && (source.IsHorizon || source.IsMotorsport3))
+            {
+                return this.HeaderFromNativeSource(source);
+            }
             CarbinModel.HeaderLayout layout = (source.Head != null) ? CarbinModel.HeaderLayout.Walk(source.Head) : null;
             if (layout == null)
             {
@@ -426,6 +430,41 @@ namespace ForzaStudio
             this.Emitters = emitters;
             Buffer.BlockCopy(source.Head, layout.DriverVector(0), this.DriverAnchors, 0, 96);
             return string.Format(CultureInfo.InvariantCulture, "header: {0} exhaust emitters and the driver anchors from the source; wheel lighting = FM2's mean over its cars", emitters.Count);
+        }
+
+        // An FH or FM3 source in its own layout (direct ports 2026-12-11): the same CCarEmitterData records and CDriverControls
+        // vectors as FM4's header, shifted (CarPort.RigShift: FH +4 + 0x20 per light record, FM3 -0x50; toFM2 hdrchk 75 cars equal).
+        private string HeaderFromNativeSource(CarbinModel source)
+        {
+            int s = CarPort.RigShift(source);
+            byte[] head = source.Head;
+            int count = (head.Length >= 0x164 + s) ? (int) ReadU32(head, 0x160 + s) : -1;
+            int anchors = 0x164 + s + (count * 140) + 4;
+            if (count < 0 || count > 64 || head.Length < anchors + 96)
+            {
+                return "WARNING header: the source's emitters and driver anchors are not read; the template's stay (wheel lighting: FM2's mean)";
+            }
+            List<byte[]> emitters = new List<byte[]>();
+            for (int i = 0; i < count; i++)
+            {
+                byte[] e = new byte[140];
+                Buffer.BlockCopy(head, 0x164 + s + (i * 140), e, 0, 140);
+                int parent = (e[8] << 24) | (e[9] << 16) | (e[10] << 8) | e[11];
+                int ours = -1;
+                if (parent >= 0 && parent < source.Sections.Count)
+                {
+                    string name = source.Sections[parent].Name;
+                    ours = this.Parts.FindIndex(delegate(Part p) { return string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase); });
+                }
+                e[8] = (byte) (ours >> 24);
+                e[9] = (byte) (ours >> 16);
+                e[10] = (byte) (ours >> 8);
+                e[11] = (byte) ours;
+                emitters.Add(e);
+            }
+            this.Emitters = emitters;
+            Buffer.BlockCopy(head, anchors, this.DriverAnchors, 0, 96);
+            return string.Format(CultureInfo.InvariantCulture, "header: {0} exhaust emitters and the driver anchors from the source ({1} header, read in its own layout); wheel lighting = FM2's mean over its cars", emitters.Count, source.IsHorizon ? "FH" : "FM3");
         }
 
         // 2026-11-22 (R33 wheel in game: odd sidewall). FM2's 'tire' material samples the shared tire texture

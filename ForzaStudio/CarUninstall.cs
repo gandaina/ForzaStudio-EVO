@@ -68,8 +68,12 @@ namespace ForzaStudio
             ForzaZip.Entry logEntry = zipExists ? carZip.Find("port_log.txt") : null;
             // A ported car has the port's log; a car made by Duplicate Car has none (its rows are found by its Id, its own engine by
             // an EngineID above FM4's). Either way only a car above FM4's own ids goes (checked below).
-            bool ported = logEntry != null;
+            // FH1 / FH2 folders (R7, 2026-12-15): the rows go by SweepHorizon (CarUninstall.Horizon.cs), never by the FM4 log rules
+            // below; the FH port's own log (CarPortToFh, since 2026-12-15) only says which wheel zip it wrote.
+            bool horizon = folderGame == ForzaGame.Horizon1 || folderGame == ForzaGame.Horizon2;
+            bool ported = logEntry != null && !horizon;
             string log = ported ? Encoding.UTF8.GetString(carZip.Read(logEntry)) : "";
+            string horizonLog = (horizon && logEntry != null) ? Encoding.UTF8.GetString(carZip.Read(logEntry)) : null;
             string dbPath = Path.Combine(Path.Combine(this.Media, "db"), "gamedb.slt");
             if (apply)
             {
@@ -84,7 +88,12 @@ namespace ForzaStudio
                     throw new InvalidOperationException("The database has no car " + this.MediaName + ".");
                 }
                 long carId = Convert.ToInt64(idValue);
-                if (!ported && carId <= GameIdLimits.Max(ForzaGame.Motorsport4, "Data_Car", "Id"))
+                if (horizon && (carId <= GameIdLimits.MaxCarBase(folderGame) || DlcCatalog.PackOf(folderGame, this.MediaName) != null))
+                {
+                    // the FH window's rule (CarPortFhForm: a car a port added = above the game's own ids, not an official DLC car)
+                    throw new InvalidOperationException(this.MediaName + " (id " + carId + ") is not above " + CarPortToFh.GameName(folderGame) + "'s own car ids or is an official DLC car: it is a car of the game itself, so it is not deleted.");
+                }
+                if (!horizon && !ported && carId <= GameIdLimits.Max(ForzaGame.Motorsport4, "Data_Car", "Id"))
                 {
                     throw new InvalidOperationException(this.MediaName + (zipExists ? " has no port_log.txt" : " has no zip") + " and its Id " + carId + " is not above FM4's: it is a car of the game itself, so it is not deleted.");
                 }
@@ -130,7 +139,13 @@ namespace ForzaStudio
 
                 // 1. The car's own rows.
                 int carRows = 0;
-                foreach (string table in Tables(db))
+                int shared = 0;
+                if (horizon)
+                {
+                    // FH1 / FH2: the car's rows and every row only they point at that is above the game's own ids (R7)
+                    this.SweepHorizon(db, folderGame, carId, wheelMedia, horizonLog, apply, plan, ref carRows, ref shared, ref log);
+                }
+                foreach (string table in horizon ? new List<string>() : Tables(db))
                 {
                     List<string> columns = Columns(db, table);
                     string where = null;
@@ -166,7 +181,6 @@ namespace ForzaStudio
 
                 // 2. What the port added for the car (the log's "  Table: n rows (Column ids)" and
                 // "  Table: n rows (where, referenced by T)" lines), once nothing else uses it.
-                int shared = 0;
                 foreach (Match line in Regex.Matches(log, @"^  (\w+): \d+ rows \((\w+) ([\d,]+)\)\r?$", RegexOptions.Multiline))
                 {
                     string table = line.Groups[1].Value;
@@ -196,7 +210,7 @@ namespace ForzaStudio
                     }
                     shared += this.Delete(db, table, SqliteDatabase.Quote(column) + " = " + id, apply, plan);
                 }
-                if (!ported)
+                if (!ported && !horizon)   // FH: SweepHorizon, by FH's own ids (FM4's engine / wheel ids say nothing there)
                 {
                     // The own engine of a copy (Data_Engine above FM4's ids, no car left on it).
                     long lastEngine = GameIdLimits.Max(ForzaGame.Motorsport4, "Data_Engine", "EngineID");
@@ -244,8 +258,8 @@ namespace ForzaStudio
                 }
                 // Engine part rows the log does not list (the aspiration conversions CarUpgrades adds to
                 // a naturally aspirated engine, 14.1f): every List_UpgradeEngine* row of an engine whose
-                // Data_Engine row went above.
-                foreach (long engine in engines)
+                // Data_Engine row went above. (FH: done by SweepHorizon; an FH engine without its Data_Engine row is the game's.)
+                foreach (long engine in horizon ? new List<long>() : engines)
                 {
                     if (db.Scalar("SELECT EngineID FROM Data_Engine WHERE EngineID = ?", engine) != null)
                     {
@@ -260,7 +274,7 @@ namespace ForzaStudio
                     }
                 }
                 // FM3 torque curves get new ids the log does not list: the curves of the car's engines.
-                foreach (long curve in curves)
+                foreach (long curve in horizon ? new List<long>() : curves)   // FH: SweepHorizon
                 {
                     if (StillUsed(db, "TorqueCurveID", curve) == null)
                     {
@@ -377,7 +391,8 @@ namespace ForzaStudio
                         plan.Add("file " + zip.Groups[1].Value);
                     }
                 }
-                if (wheel != null && Convert.ToInt64(db.Scalar("SELECT count(*) FROM List_Wheels WHERE ID = ?", Convert.ToInt64(wheel))) == 0)
+                // (FH: the wheel zip line comes from SweepHorizon, also for a zip the port wrote under one of FH's own List_Wheels rows)
+                if (wheel != null && (horizon || Convert.ToInt64(db.Scalar("SELECT count(*) FROM List_Wheels WHERE ID = ?", Convert.ToInt64(wheel))) == 0))
                 {
                     foreach (Match zip in Regex.Matches(log, @"^wheel zip: (Media\\wheels\\[^ \r\n]+\.zip)", RegexOptions.Multiline))
                     {

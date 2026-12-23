@@ -14,8 +14,8 @@ namespace ForzaStudio
     // The target is an FM2 car that already exists in the target folder (a Duplicate Car copy of the FM2 car closest to
     // the source, the template): its database rows are the copy's, its two zips are rewritten here.
     //
-    //   model      Fm2CarbinModel.ReplaceWholeModel: every LOD 1-5 part of the source's main model (FM4 as it is, FM3 in
-    //              FM4 form, FH through the FH -> FM4 conversion: PartSource.ForMotorsport2), but 'wheel' and
+    //   model      Fm2CarbinModel.ReplaceWholeModel: every LOD 1-5 part of the source's main model, each game's model read
+    //              in its own layout (direct ports 2026-12-11, PartSource.NativeForMotorsport2: no FM4 form), but 'wheel' and
     //              'undercarriage*' (no FM2 car has them, user 2026-11-22);
     //   wheel      the same, the source's stock wheel into the copy's own wheel;
     //   textures   by name; FM2 holds them as FM3 does (linear DXT, sRGB values): FM3's as they are, FM4's and FH's through
@@ -40,6 +40,8 @@ namespace ForzaStudio
         public List<string> SkipParts = new List<string>();
 
         private string wheelTemplateMedia;     // RunWheel: the template car's stock wheel (port run again), else null
+
+        private bool liveryCar;                // Run: the source car has a factory livery (CarDataToFm2.SourceHasLivery)
 
         // After Run: the part names of the FM2 car model written (for CarDataToFm2.ModelParts: no upgrade row for a part the
         // model lacks).
@@ -157,10 +159,12 @@ namespace ForzaStudio
             }
             Dictionary<string, byte[]> files = new Dictionary<string, byte[]>();
             files[""] = raw;
-            CarbinModel model4 = new CarbinModel(PartSource.ForMotorsport2(files, new List<string>(), new Dictionary<string, List<string>>())[""]);
+            CarbinModel model4 = PartSource.NativeForMotorsport2(raw, null, new Dictionary<string, List<string>>());   // the source's own layout (direct)
             if (car && TrafficPlates(family, sourceZipPath, sourceName))
             {
                 CarPort.DropMaterial(model4, CarPort.PlateMaterial, null);   // as Run does: the plan counts the car without it
+                string kept;
+                CarPort.ReplaceTrafficDriverSeat(model4, true, out kept);   // as Run does (R25)
             }
             Fm2CarbinModel model = new Fm2CarbinModel(template.Read(to));
             model.PortMaterials = car ? this.CarMaterials : this.WheelMaterials;
@@ -181,6 +185,12 @@ namespace ForzaStudio
             }
             ForzaZip source = new ForzaZip(sourceZipPath);
             ForzaZip target = new ForzaZip(targetZipPath);
+            this.liveryCar = false;
+            string sourceDbPath = Path.Combine(Path.Combine(Path.Combine(this.SourceRoot, "Media"), "db"), "gamedb.slt");
+            if (File.Exists(sourceDbPath))
+            {
+                this.liveryCar = CarDataToFm2.SourceHasLivery(SqliteDatabase.FromBytes(File.ReadAllBytes(sourceDbPath)), this.SourceMediaName);
+            }
             CarbinFamily family = this.Model(source, this.SourceMediaName, target, this.TargetMediaName, "car", true);
 
             foreach (ForzaZip.Entry entry in target.Entries.ToArray())
@@ -285,6 +295,15 @@ namespace ForzaStudio
             "TwoToneColor", "TwoTonePower", "TwoToneBias", "TwoToneScale", "MetalColor", "MetalPower", "MetalBias", "MetalScale",
         }, StringComparer.OrdinalIgnoreCase);
 
+        // R21 (2026-12-13): SpecularAmount2 on a paint material (body, body_2, body2...). No FM2 car sets it above 0 there
+        // (310 cars: only aud_rs4_06 body_2 = 0); FM3 / FM4 set it on their Audi R10 / R8 #2 / Reventon only (3.0 - 3.5), and
+        // FM2 draws such a body washed out white (Audi R10 684 in game). FM2's own value is "not set".
+        private static bool Fm2BodyLeavesOut(string material, string parameter)
+        {
+            return material.StartsWith("body", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(parameter, "SpecularAmount2", StringComparison.OrdinalIgnoreCase);
+        }
+
         private static bool IsShaderSettings(string name)
         {
             string file = Path.GetFileName(name.Replace('/', '\\'));
@@ -358,7 +377,8 @@ namespace ForzaStudio
                     }
                     foreach (System.Xml.Linq.XElement parameter in material.Elements())
                     {
-                        if (!known.Contains(parameter.Name.LocalName) || into.Element(parameter.Name.LocalName) != null)
+                        if (!known.Contains(parameter.Name.LocalName) || into.Element(parameter.Name.LocalName) != null
+                            || Fm2BodyLeavesOut(name, parameter.Name.LocalName))
                         {
                             droppedParameters++;
                             continue;
@@ -453,7 +473,7 @@ namespace ForzaStudio
             Dictionary<string, List<string>> unknown = new Dictionary<string, List<string>>();
             Dictionary<string, byte[]> files = new Dictionary<string, byte[]>();
             files[""] = raw;
-            CarbinModel model4 = new CarbinModel(PartSource.ForMotorsport2(files, notes, unknown)[""]);
+            CarbinModel model4 = PartSource.NativeForMotorsport2(raw, notes, unknown);   // the source's own layout (direct ports 2026-12-11)
             if (car && TrafficPlates(family, source.FilePath, sourceName))
             {
                 List<string> plateParts = new List<string>();
@@ -461,6 +481,18 @@ namespace ForzaStudio
                 if (plates > 0)
                 {
                     this.Log.Add(string.Format(CultureInfo.InvariantCulture, "car model: FH traffic car, number plate removed ({0} meshes in {1}), as the FM4 and FM3 ports do", plates, string.Join(" ", plateParts.ToArray())));
+                }
+                // FM2 has no close-up models and draws LOD 1 up close: the seat with the traffic driver merged in becomes the other
+                // seat mirrored, in every LOD, as the FM4 and FM3 ports do (R25 2026-12-12: the FH1 Taurus showed its driver in FM2).
+                string kept;
+                string driverSeat = CarPort.ReplaceTrafficDriverSeat(model4, true, out kept);
+                if (driverSeat != null)
+                {
+                    this.Log.Add("car model: FH traffic car, " + driverSeat + " held the traffic driver: now the other seat mirrored (FM2 draws its own driver)");
+                }
+                else if (kept != null)
+                {
+                    this.Log.Add("car model: " + kept);
                 }
             }
             byte[] template = target.Read(to);
@@ -586,6 +618,7 @@ namespace ForzaStudio
             {
                 data = OpaqueAlpha(data);
             }
+            data = this.LiveryBody(data, entry.Name, what);
             XdsTexture was = new XdsTexture(target.Read(entry));
             XdsTexture now = new XdsTexture(data);
             target.Replace(entry, data);
@@ -599,7 +632,24 @@ namespace ForzaStudio
         // FH wheels carry another alpha (GT-R SpecV: rim texels RGB 79, alpha 24): ported as is, FM2 painted the black rim
         // white while its blur textures (wheel0-3, alpha = see-through, kept) stayed black (user 2026-11-23). The ported
         // stock rim gets alpha 255 everywhere, like FM2's stock rims. DXT5 only (DXT1 rims have no alpha to fix).
-        private static byte[] OpaqueAlpha(byte[] data)
+        // R21: FM2 reads the alpha of the body textures as the PAINT mask too (alpha 0 = Combo_Colors.RGB, 255 = the
+        // texture's colour), FM3 / FM4 decide a factory livery in the database and keep alpha 0 on the whole body (FM3 R10 TDI:
+        // 73 %). Ported as is, FM2 painted the livery over with the stock colour (the "too bright white") and the TDI livery
+        // showed only on damage.xds. A livery car's nodamage / damage textures and their paint variants get alpha 255, as
+        // FM2's 74 race cars (10 DXT1, the rest alpha 255 on the livery; damage.xds carries the same mask as nodamage.xds).
+        private byte[] LiveryBody(byte[] data, string name, string what)
+        {
+            string file = Path.GetFileName(name.Replace('\\', '/')).ToLowerInvariant();
+            if (!this.liveryCar || what != "car" || name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0 || !file.EndsWith(".xds") || file.EndsWith("_lod0.xds")
+                || file.StartsWith("damagelights") || !(file.StartsWith("nodamage") || file.StartsWith("damage")))
+            {
+                return data;
+            }
+            this.Log.Add("car texture " + name + ": alpha 255 (the source car has a factory livery: FM2 must not paint it)");
+            return OpaqueAlpha(data);
+        }
+
+        internal static byte[] OpaqueAlpha(byte[] data)
         {
             XdsTexture texture = new XdsTexture(data);
             if (texture.Codec != DxtFormat.Dxt5)
@@ -651,6 +701,7 @@ namespace ForzaStudio
                         {
                             data = Fm3Textures.FromMotorsport4(data, entry.Name);
                         }
+                        data = this.LiveryBody(data, entry.Name, "car");
                         target.Add(entry.Name, data);
                         this.Log.Add("car texture " + entry.Name + ": added from the source (a paint variant)");
                     }

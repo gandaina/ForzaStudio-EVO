@@ -115,6 +115,12 @@ namespace ForzaStudio
 
         private bool horizon;
 
+        // The FH writer (CarbinModelToHorizon, direct ports into FH 2026-12-11): the model writes FH blocks from now on.
+        internal void MarkHorizonLayout()
+        {
+            this.horizon = true;
+        }
+
         // FM3 files (verified on all 3810 car and wheel carbins and the 120 Media\Brakes files of DVD1):
         //  - cars (main, lod0, cockpit) and brakes are type 1, wheels type 2; the word at 4 is 0xD on
         //    brakes (FM4 0x10, FH 0x11). Header as in the legacy ForzaCarBin reader: 8 bytes, 0x100 more
@@ -221,6 +227,10 @@ namespace ForzaStudio
                 section.Lod0 = WidenVertices(section.Lod0);
                 section.DamageLod.Extra = new byte[0];
                 section.DamageLod0.Extra = new byte[0];
+                // FH damage words hold the move itself, FM4's a direction and a signed length (DamageWords): converted
+                // exactly (2026-12-10). Port.ini [Damage] Words = donor / donorcar still replaces them afterwards.
+                DamageWords.ConvertTable(section.DamageLod.Data, section.DamageLod.Stride, true);
+                DamageWords.ConvertTable(section.DamageLod0.Data, section.DamageLod0.Stride, true);
             }
             this.horizon = false;
         }
@@ -241,7 +251,8 @@ namespace ForzaStudio
         // A section the reference lacks (the FM4 Ford GT has no separate headlights, the FH1 GTX1 does) takes its words
         // from the nearest vertex of ANY deformable section of the reference: in the place of the whole deformable model
         // (0..1 on each axis) for another car, by position for the same car. Before 2026-11-10 it kept its FH words,
-        // which FM4 reads as a direction of length ~0.03: those parts barely deformed.
+        // which FM4 reads as a direction of length ~0.03: those parts barely deformed (since 2026-12-10 the FH words are
+        // converted exactly in ConvertHorizonToMotorsport4, see DamageWords).
         public string BorrowDamageWords(CarbinModel reference, string only)
         {
             int vertices = 0;
@@ -954,7 +965,7 @@ namespace ForzaStudio
             WriteU32(output, (uint) buffer.Stride);
             if (model.IsHorizon)
             {
-                buffer.Extra = BufferExtra(buffer.Extra, buffer.ExtraFor, buffer.Data, buffer.Count, owner);
+                buffer.Extra = BufferExtra(buffer.Extra, buffer.ExtraFor, buffer.Data, buffer.Count, buffer.Stride);
                 buffer.ExtraFor = buffer.Data;
             }
             Write(output, buffer.Extra);
@@ -967,7 +978,7 @@ namespace ForzaStudio
             WriteU32(output, (uint) table.Stride);
             if (model.IsHorizon)
             {
-                table.Extra = BufferExtra(table.Extra, table.ExtraFor, table.Data, table.Count, owner);
+                table.Extra = BufferExtra(table.Extra, table.ExtraFor, table.Data, table.Count, table.Stride);
                 table.ExtraFor = table.Data;
             }
             Write(output, table.Extra);
@@ -975,10 +986,10 @@ namespace ForzaStudio
         }
 
         // FH: flag 0 for an empty buffer; else flag 1 and the ID, kept while the buffer holds the data
-        // it was read with (edits in place keep it too), a new one for a rebuilt or copied buffer: no
-        // two buffers of a car share an ID in the game's files. The new ID is a hash of the owner's
-        // name and the data, so the same edit writes the same bytes.
-        private static byte[] BufferExtra(byte[] extra, byte[] extraFor, byte[] data, int count, string owner)
+        // it was read with (edits in place keep it too), a new one for a rebuilt or copied buffer: FH1's own
+        // rule (CarbinModelToHorizon.BufferId, CRC-32 of the little-endian data + count + stride; 23 764 / 23 764
+        // FH1 buffers, E:\DEV\fm4dev\DirectPorts\toFH1 W3), so the same data has the same ID as in the game's files.
+        private static byte[] BufferExtra(byte[] extra, byte[] extraFor, byte[] data, int count, int stride)
         {
             if (count == 0)
             {
@@ -992,15 +1003,7 @@ namespace ForzaStudio
             {
                 return extra;
             }
-            uint hash = 2166136261;
-            foreach (byte b in Encoding.ASCII.GetBytes(owner))
-            {
-                hash = (hash ^ b) * 16777619;
-            }
-            foreach (byte b in data)
-            {
-                hash = (hash ^ b) * 16777619;
-            }
+            uint hash = CarbinModelToHorizon.BufferId(data, count, stride);
             return new byte[] { 0, 0, 0, 1, (byte) (hash >> 24), (byte) (hash >> 16), (byte) (hash >> 8), (byte) hash };
         }
 
@@ -2128,6 +2131,46 @@ namespace ForzaStudio
                 this.DrawLists[l] = list.ToArray();
             }
             this.Sections.RemoveAt(index);
+            this.CheckDrawLists();
+        }
+
+        // Moves a whole section to another index; the sections between shift by one and the draw lists follow (entries keep their
+        // place in the lists, only their section numbers change).
+        public void MoveSection(string name, int to)
+        {
+            Section section = this.Find(name);
+            if (section == null)
+            {
+                return;
+            }
+            int from = this.Sections.IndexOf(section);
+            if (to < 0 || to >= this.Sections.Count || to == from)
+            {
+                return;
+            }
+            this.Sections.RemoveAt(from);
+            this.Sections.Insert(to, section);
+            for (int l = 0; l < this.DrawLists.Count; l++)
+            {
+                uint[] list = this.DrawLists[l];
+                for (int i = 0; i < list.Length; i++)
+                {
+                    int s = (int) (list[i] >> 16);
+                    if (s == from)
+                    {
+                        s = to;
+                    }
+                    else if (from < to && s > from && s <= to)
+                    {
+                        s--;
+                    }
+                    else if (from > to && s >= to && s < from)
+                    {
+                        s++;
+                    }
+                    list[i] = (uint) ((s << 16) | (list[i] & 0xFFFF));
+                }
+            }
             this.CheckDrawLists();
         }
 
@@ -3369,7 +3412,14 @@ namespace ForzaStudio
                 for (int i = 0; i < buffer.Count; i++)
                 {
                     positions[i * 3] = (2 * plane) - positions[i * 3];
-                    MirrorFrame(buffer.Data, (i * buffer.Stride) + 16);
+                    if (IsMotorsport3Layout(section, buffer))
+                    {
+                        MirrorMotorsport3Frame(buffer, i);   // FM3's own generic brakes (FM2 -> FM3 direct): no quaternion at 16
+                    }
+                    else
+                    {
+                        MirrorFrame(buffer.Data, (i * buffer.Stride) + 16);
+                    }
                 }
                 all[b] = positions;
             }
@@ -3396,6 +3446,24 @@ namespace ForzaStudio
                     flipped.Add(index);
                 }
                 sub.Indices = flipped;
+            }
+        }
+
+        // An FM3 vertex's frame mirrored in X: the 11:11:10 normal (at 16 on 40-byte car vertices, else at 12: brakes, wheels) and the
+        // 40-byte vertices' second axis at 36 get X negated (fm3brakes README: the FM4 MirrorFrame at +16 threw on 16-byte vertices).
+        private static void MirrorMotorsport3Frame(VertexBuffer buffer, int i)
+        {
+            int o = i * buffer.Stride;
+            int[] words = (buffer.Stride == 40) ? new int[] { o + 16, o + 36 } : new int[] { o + 12 };
+            foreach (int at in words)
+            {
+                Microsoft.Xna.Framework.Vector3 v = Packed111110(buffer.Data, at);
+                if (v.LengthSquared() < 1e-6f)
+                {
+                    continue;
+                }
+                v.X = -v.X;
+                WritePacked111110(buffer.Data, at, v);
             }
         }
 

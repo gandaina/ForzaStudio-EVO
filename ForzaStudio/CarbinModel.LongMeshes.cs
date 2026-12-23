@@ -36,9 +36,17 @@ namespace ForzaStudio
         // renamed: material pairs (original, new name of a lower band) for the shadersettings.xml entries.
         public List<string> SplitLongSubSections(out List<string[]> renamed)
         {
+            return this.SplitLongSubSections(out renamed, false);
+        }
+
+        // horizonToo: an FH car (type 5) or wheel model too, for the direct FH -> FM3 port: the chain through FM4 split its
+        // FM4-form copy before the FM3 conversion (user 2026-12-11: "come oggi"); positions and indices are the same in FH.
+        public List<string> SplitLongSubSections(out List<string[]> renamed, bool horizonToo)
+        {
             List<string> report = new List<string>();
             renamed = new List<string[]>();
-            if (this.motorsport3 || this.IsHorizon || (this.Type != 2 && this.Type != 3))
+            bool horizon = horizonToo && this.IsHorizon && (this.Type == 2 || this.Type == 3 || this.Type == 5);
+            if (!horizon && (this.motorsport3 || this.IsHorizon || (this.Type != 2 && this.Type != 3)))
             {
                 return report;
             }

@@ -37,6 +37,9 @@ namespace ForzaStudio
         public bool PackStage;
         public string PerfRoot;             // the FM2 folder whose AI\PerfPrediction gives the performance numbers; null = TargetRoot
         public long? ChosenId;              // the car id (pack: from the First car id on); null = the first free one
+        // 2026-12-15, R29: where the FM2 uninstall remembers a car's ids (CarUninstall.Fm2IdRecordName, its BackupFolder); a
+        // fresh install of a car uninstalled from the same FM2 folder takes its car id and own engine ids back when free
+        public string IdRecordFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bak");
         public List<string> Log = new List<string>();
         public long CarId;
         public bool SoundDone;
@@ -180,6 +183,9 @@ namespace ForzaStudio
             }
 
             // 1. the copy of the template (a port again keeps the installed car: its rows are converted again in step 3)
+            // 2026-12-15, R29: a car uninstalled from this FM2 folder before gets its car id and own engine ids back (a saved
+            // garage car points at them); null: none remembered (a port again keeps its ids anyway, a pack has its own)
+            List<long> remembered = (this.Again || this.PackStage) ? null : CarUninstall.Fm2RememberedIds(this.IdRecordFolder, this.TargetRoot, this.NewMediaName);
             if (this.Again)
             {
                 using (SqliteDatabase target = SqliteDatabase.FromBytes(File.ReadAllBytes(dbPath)))
@@ -208,6 +214,24 @@ namespace ForzaStudio
                 copy.ModelShort = string.IsNullOrEmpty(this.ModelShort) ? this.DisplayName : this.ModelShort;
                 copy.Year = this.Year;
                 copy.ChosenId = this.ChosenId;
+                if (remembered != null && !this.ChosenId.HasValue)
+                {
+                    string problem;
+                    using (SqliteDatabase target = SqliteDatabase.FromBytes(File.ReadAllBytes(dbPath)))
+                    {
+                        DbIds.PackContent = copy.XeniaContent;
+                        problem = DbIds.ChosenCarIdProblem(target, remembered[0], DbIds.PackCarIds(DbIds.PackDatabases(copy.XeniaContent)), ForzaGame.Motorsport2);
+                    }
+                    if (problem == null)
+                    {
+                        copy.ChosenId = remembered[0];
+                        this.Log.Add(string.Format(CultureInfo.InvariantCulture, "car id: {0}, the id {1} had before its uninstall (R29: saved garage cars point at it; \"chosen by the user\" below)", remembered[0], this.NewMediaName));
+                    }
+                    else
+                    {
+                        this.Log.Add(string.Format(CultureInfo.InvariantCulture, "WARNING: car id: the id {0} {1} had before its uninstall cannot be taken back ({2}): a saved garage car of it can crash FM2", remembered[0], this.NewMediaName, problem));
+                    }
+                }
                 if (this.PackStage)
                 {
                     // the stage has no default.xex and no AI\PerfPrediction; the names pack is rebuilt by the pack build
@@ -307,6 +331,7 @@ namespace ForzaStudio
                 data.Swaps = this.Swaps;
                 data.MakeOverride = this.MakeId;
                 data.PriceOverride = this.Price;
+                data.RememberedEngines = (remembered != null && remembered[0] == car) ? remembered : null;     // R29: only on the car's own id
                 try
                 {
                     data.Run();

@@ -581,7 +581,8 @@ namespace ForzaStudio
             ForzaGame game = GameInfo.Detect(source);
             // FH1, FH2 and the FM2 game folder go through their FM4 form (CarPortViaFm4); 'horizon' names that route
             bool horizon = CarPortViaFm4.GoesThroughFm4(source);
-            if (horizon && GameInfo.ConfiguredFolder(ForzaGame.Motorsport4) == null)
+            // FH1 / FH2 go straight to FM3 since 2026-12-11 (CarPortToFm3, direct ports): only the FM2 game folder still needs FM4's.
+            if (horizon && !CarPortViaFm4.IsHorizon(source) && GameInfo.ConfiguredFolder(ForzaGame.Motorsport4) == null)
             {
                 MessageBox.Show(this, "A " + GameInfo.Name(game) + " car reaches Forza Motorsport 3 through its Forza Motorsport 4 form.\n\nSet the Forza Motorsport 4 folder in Tools > Settings > Folders (it is only read).", this.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
@@ -2278,14 +2279,18 @@ namespace ForzaStudio
             return root;
         }
 
-        // One car into 'folder' (the FM3 result, never a game folder): an FM4 car (or a car of an FM4 pack) straight through
-        // CarPortToFm3, a Horizon car through its FM4 form (CarPortViaFm4). Returns the report; 'error' is what stopped it.
+        // One car into 'folder' (the FM3 result, never a game folder): an FM4 car (or a car of an FM4 pack), an FH1 / FH2 car (direct ports,
+        // 2026-12-11) and an FM2 car of the game's own folder (2026-12-12) straight through CarPortToFm3. A car of an FM2 DLC package and a
+        // pack trial (shared stage) still go through the FM4 form (CarPortViaFm4): the direct FM2 path reads the FM2 game's Media\DB and
+        // Media\cars, not tested on a package stage yet.
+        // Returns the report; 'error' is what stopped it.
         private static string RunCar(ForzaGame game, string source, string target, string folder, SourceCar car, string donor, string donorRoot, Dictionary<string, object> fixes, CarChoices choices, string sharedStage, out List<CarPort.Issue> issues, out string reviewText, out Exception error, long? chosenId = null)
         {
             error = null;
             issues = null;
             reviewText = "";
-            if (game == ForzaGame.Horizon1 || game == ForzaGame.Horizon2 || game == ForzaGame.Motorsport2)
+            bool horizon = game == ForzaGame.Horizon1 || game == ForzaGame.Horizon2;
+            if (game == ForzaGame.Motorsport2 && (car.Root != null || sharedStage != null))
             {
                 CarPortViaFm4 chain = new CarPortViaFm4();
                 chain.SourceRoot = car.Root ?? source;   // a car of an FM2 DLC package: its stage (CarPort materializes the car)
@@ -2328,13 +2333,17 @@ namespace ForzaStudio
             port.DonorRoot = donorRoot;
             port.XeniaContent = InstalledDlc.ContentFolder(ForzaGame.Motorsport3);
             port.Fixes = fixes;     // the review's material choices (FM3 names)
-            port.UpgradeChoicesHere = true;     // an FM4 car: the Upgrades tab's swaps left out and drive type are written here (D3)
+            port.UpgradeChoicesHere = true;     // an FM4 / FH car: the Upgrades tab's swaps left out and drive type are written here (D3)
             port.ChosenCarId = chosenId;
             if (choices != null)
             {
                 port.Arcade = choices.Arcade;
                 port.MakeId = choices.MakeId;
                 port.SoundDonorMediaName = choices.Sound;   // (an FM4 car keeps its own brakes and caliper angles)
+                if (horizon || game == ForzaGame.Motorsport2)
+                {
+                    port.Brakes = choices.Brakes;   // the generic brakes of an FH traffic car or an FM2 car (FM3's own, CarPort.Motorsport3Brakes)
+                }
                 port.Price = choices.Price;
             }
             try
@@ -2356,7 +2365,7 @@ namespace ForzaStudio
         }
 
         // Copies the ported tree over the game's, saving each file it replaces to bak\<stamp>_bak_<name> first.
-        private static int CopyWithBackup(string from, string to, string car)
+        internal static int CopyWithBackup(string from, string to, string car)   // also the FH window's install (CarPortFhForm)
         {
             string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
             string backup = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bak");

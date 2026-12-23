@@ -127,6 +127,40 @@ namespace ForzaStudio
             }
         }
 
+        // R32 (user 2026-12-13: the FH1 traffic Yukon had no upgrades in FM3): FH traffic cars come with one stock row per part
+        // (FH1 GMC_YukonXL_01 / TOY_Camry_07: every part table stock only), and the direct route copied them as they are. The old
+        // route (CarPort into FM3, this.motorsport3) and the FM4 route give such a car the generic Street / Sport / Race levels
+        // of CarUpgrades (ForzaStudio.ini upgrade sections, Cars = traffic by default): the same here, after FM3's suspension
+        // tuning, so the levels grow from the FM3 stock parts. A drive type chosen in the Upgrades tab was already written by
+        // DriveConversion (CarUpgrades keeps a car's own conversion); a car the Cars rule leaves out is not touched.
+        private void GenericUpgrades()
+        {
+            List<string> notes = new List<string>();
+            CarUpgrades upgrades = new CarUpgrades(this.target, this.carId, CarUpgrades.LoadIni(notes));
+            string sourcePath = GamePaths.FindCar(this.SourceRoot, this.MediaName);
+            bool traffic = this.IsHorizonSource && sourcePath != null && sourcePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                && CarPort.HasPlaceholderCloseUp(sourcePath, this.MediaName);
+            if (!upgrades.AppliesTo(traffic))
+            {
+                this.Line("upgrades: none generated ({0}: Cars rule, {1})", CarUpgrades.FileName, traffic ? "traffic car" : "not a traffic car");
+                return;
+            }
+            foreach (string note in notes)
+            {
+                this.Line("{0}", note);
+            }
+            object drive;
+            if (this.Fixes != null && this.Fixes.TryGetValue(CarPort.DriveKey, out drive) && drive is string)
+            {
+                upgrades.DriveOverride = (string) drive;
+            }
+            upgrades.Apply();
+            foreach (string line in upgrades.Lines)
+            {
+                this.Line("{0}", line);
+            }
+        }
+
         private static double Number(object value)
         {
             return (value == null || value is string || value is DBNull) ? 0 : Convert.ToDouble(value, CultureInfo.InvariantCulture);

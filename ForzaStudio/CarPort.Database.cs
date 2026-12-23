@@ -838,6 +838,16 @@ namespace ForzaStudio
                         this.target.Execute("UPDATE Data_Car SET " + c + " = round((SELECT " + SqliteDatabase.Quote(body) + " FROM Data_CarBody WHERE Data_CarBody.Id = Data_Car.Id * 1000), 4)" + missing);
                         filled.Add(table.Key + "." + column + " = the car body's");
                     }
+                    else if (table.Key == "Data_Car" && column == "HasRaceLivery" && Has(sourceColumns, "HasLivery") && Has(targetColumns, "CarTypeID"))
+                    {
+                        // R20: FM4 sets HasLivery and HasRaceLivery together, never 1 / 0 (FM4: 392 production
+                        // cars 0 / 0, 101 race and tuner cars 1 / 1). On the cars FM3 and FM4 share, FM3 HasLivery 1
+                        // became 1 / 1 on all 56 race and tuner cars (CarTypeID 2, 3) and 0 / 0 on all 19 production
+                        // cars (CarTypeID 1). The most common value (0) left the 333 SP at 1 / 0: no race livery.
+                        this.target.Execute("UPDATE Data_Car SET HasLivery = 0" + missing + " AND CarTypeID = 1 AND HasLivery <> 0");
+                        this.target.Execute("UPDATE Data_Car SET HasRaceLivery = HasLivery" + missing);
+                        filled.Add(table.Key + "." + column + " = HasLivery (both 0 on a production car, as FM4)");
+                    }
                     else if (table.Key == "CarPartPositions" && column == "ID")
                     {
                         this.target.Execute("UPDATE CarPartPositions SET ID = Ordinal * 1000 + PartId" + missing);
@@ -1612,7 +1622,29 @@ namespace ForzaStudio
         // the source game's here: ComputePerformance writes FM4's own once the car's rows are complete.
         private void PortCarRow(List<string> sourceColumns, List<string> targetColumns)
         {
+            // Body type and model family: FM3 numbers them differently from FM4 (FamilyIds, the rule of the FM4 / FH -> FM3 port the
+            // other way round; review 2026-12-15: FM3 ports copied them raw, FM3 8 Super Car = FM4 8 Superlight). Worked out before the
+            // row goes in, so the car does not vote for its own raw value. FH1 / FH2 number them as FM4 does: unchanged.
+            Dictionary<string, long> family = new Dictionary<string, long>();
+            foreach (string column in this.motorsport3 ? FamilyIds.Columns : new string[0])
+            {
+                object value = (Has(sourceColumns, column) && Has(targetColumns, column)) ? this.source.Scalar("SELECT " + column + " FROM Data_Car WHERE Id = ?", this.carId) : null;
+                object donor = this.DonorScalar("SELECT " + column + " FROM Data_Car WHERE Id = ?", this.donorId);
+                if (value == null || value is DBNull || donor == null || donor is DBNull)
+                {
+                    continue;
+                }
+                long from = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+                string why;
+                family[column] = FamilyIds.Map(this.source, this.SourceRoot, this.target, this.TargetRoot, column, from, this.MediaName, this.carId,
+                    Convert.ToInt64(donor, CultureInfo.InvariantCulture), out why);
+                this.Line("Data_Car {0}: {1} FM3 {2} -> FM4 {3} ({4})", this.carId, column, from, family[column], why);
+            }
             this.CopyRows("Data_Car", sourceColumns, targetColumns, "Id = " + this.carId);
+            foreach (KeyValuePair<string, long> pair in family)
+            {
+                this.target.Execute("UPDATE Data_Car SET " + pair.Key + " = ? WHERE Id = ?", pair.Value, this.carId);
+            }
             // IsUnicorn always 0 (USER RULE 2026-11-30, "non mettere mai isunicorn = 1"): a unicorn is not sold in the dealer; the
             // S900 ported on the unicorn TopSecret Supra carried its 1 and could not be found.
             this.target.Execute("UPDATE Data_Car SET ContentId = 0, IsArcade = ?, IsPurchased = 1, IsInstalled = 1, IsUnicorn = 0 WHERE Id = ?", this.Arcade ? 1L : 0L, this.carId);

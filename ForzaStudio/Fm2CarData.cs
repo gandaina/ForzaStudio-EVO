@@ -158,7 +158,14 @@ namespace ForzaStudio
                     Set(target, "Data_Car", column, common, where, dst, log);
                 }
             }
-            if (!SetFromSharedCars(target, fm2, src, from, dst, where, carId, "FamilyBodyID", new string[] { "FamilyModelID", "FamilyBodyID" }, log))
+            // FM3 gives racing cars body types of their own (11 SuperGT GT500, 19 GT1, 21 GT3...): the road Supras took the JGTC ones'
+            // (user 2026-12-16: the VeilSide is a 5 Coupe). With the car type in the key, 201 of the 242 shared cars come out as FM3 has
+            // them instead of 159 (DirectPorts\appwork\veilside). FM4 and FH keep the rule they were checked with.
+            bool motorsport3 = !Has(dst, "FrontStockRideHeight");
+            if (motorsport3 && SetFromSharedCars(target, fm2, src, from, dst, where, carId, "FamilyBodyID", new string[] { "CarTypeID", "FamilyModelID", "FamilyBodyID" }, log))
+            {
+            }
+            else if (!SetFromSharedCars(target, fm2, src, from, dst, where, carId, "FamilyBodyID", new string[] { "FamilyModelID", "FamilyBodyID" }, log))
             {
                 SetFromSharedCars(target, fm2, src, from, dst, where, carId, "FamilyBodyID", new string[] { "FamilyBodyID" }, log);
             }
@@ -231,7 +238,13 @@ namespace ForzaStudio
                         }
                     }
                 }
-                if (hasClass)
+                if (hasClass && target.Query("PRAGMA table_info(Combo_Colors)").Rows.Find(delegate(object[] c) { return string.Equals((string) c[1], "ID", StringComparison.OrdinalIgnoreCase); }) == null)
+                {
+                    // FM3 (direct FM2 -> FM3 port, 2026-12-12): Combo_Colors has the colour class but no ID column
+                    target.Execute("INSERT INTO Combo_Colors (Ordinal, Sequence, Metallic, RGB, BaseTexture, DamageTexture, ColorClassId) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        carId, sequence, r[1], rgb, r[3], r[4], colorClass);
+                }
+                else if (hasClass)
                 {
                     target.Execute("INSERT INTO Combo_Colors (ID, Ordinal, Sequence, Metallic, RGB, BaseTexture, DamageTexture, ColorClassId) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         (carId * 1000) + sequence, carId, sequence, r[1], rgb, r[3], r[4], colorClass);
@@ -312,7 +325,12 @@ namespace ForzaStudio
             {
                 return;
             }
-            SqliteDatabase.Result car = target.Query("SELECT FrontTireWidthMM, FrontTireAspect, FrontWheelDiameterIN, FrontStockRideHeight, RearTireWidthMM, RearTireAspect, RearWheelDiameterIN, RearStockRideHeight FROM Data_Car WHERE Id = ?", carId);
+            // FM3 (direct FM2 -> FM3 port, 2026-12-12) keeps the ride heights only in Data_CarBody (ApplyBody wrote FM2's above); the same
+            // formula holds there (FM3 Integra Mugen: 0.124103 computed, 0.124093 stored).
+            bool bodyRide = target.Query("PRAGMA table_info(Data_Car)").Rows.Find(delegate(object[] c) { return string.Equals((string) c[1], "FrontStockRideHeight", StringComparison.OrdinalIgnoreCase); }) == null;
+            SqliteDatabase.Result car = bodyRide
+                ? target.Query("SELECT c.FrontTireWidthMM, c.FrontTireAspect, c.FrontWheelDiameterIN, b.ModelFrontStockRideHeight, c.RearTireWidthMM, c.RearTireAspect, c.RearWheelDiameterIN, b.ModelRearStockRideHeight FROM Data_Car c JOIN Data_CarBody b ON b.Id = c.Id * 1000 WHERE c.Id = ?", carId)
+                : target.Query("SELECT FrontTireWidthMM, FrontTireAspect, FrontWheelDiameterIN, FrontStockRideHeight, RearTireWidthMM, RearTireAspect, RearWheelDiameterIN, RearStockRideHeight FROM Data_Car WHERE Id = ?", carId);
             if (car.Rows.Count == 0)
             {
                 return;

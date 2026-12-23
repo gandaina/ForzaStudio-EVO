@@ -1003,12 +1003,20 @@ Every file is backed up to `bak\` first. Use this only if you want the car in th
   tyre is left as it is (the report says so): look at it close up.
 - Report bugs at https://github.com/gandaina/ForzaStudio-EVO/issues, with the car, the donor and `port_log.txt`.
 
-### Cockpit mirrors on FM2 cars and Forza Horizon traffic cars (by hand)
+### Cockpit mirrors on FM2 cars and Forza Horizon traffic cars
 
 FM2 cars have no close-up models, and Horizon traffic cars have only placeholders. The port builds the
-car's `_cockpit.carbin` from the main model, so the mirror glass stays `chrome` and does not reflect
-from the cockpit view. FM4 and FM3 cars draw the reflection on three materials of the cockpit model,
-each with a UV that covers the whole 0-1 square:
+car's `_cockpit.carbin` from the main model. FM4, FM3 and Forza Horizon cars draw the reflection on three
+materials of the cockpit model, each with a UV that covers the whole 0-1 square (table below).
+
+**The port does this by itself**: in each of `mirrorL`, `mirrorR` and `interior` the glass is the one
+`chrome` mesh; it gets the mirror material and a UV stretched to 0-1 (U from left to right, V from bottom
+to top). The report has a line "mirror glass mirrorLeft = the chrome mesh of mirrorL" for each one.
+The port also sets the rear-view mirror box in the `_cockpit` header from the car's own `mirrorMiddle`
+glass (not the donor's box), so the reflection shows. Checked in game on 2026-12-15: FM2 Viper in FH1,
+FM2 Stealth in FH2, FM2 VeilSide and Horizon Yukon in FM3.
+Do the steps below by hand only when the report says "left as it is" (no chrome mesh, or more than one),
+or on a car ported before this rule:
 
 | Mirror | Part in `_cockpit.carbin` | Glass material |
 |---|---|---|
@@ -1019,8 +1027,8 @@ each with a UV that covers the whole 0-1 square:
 1. Open the ported car's `_cockpit.carbin` (in the DLC package or the car zip).
 2. In `mirrorL` and `mirrorR`, find the glass: a small flat mesh, `chrome` on these cars. Rename its
    material to `mirrorLeft` / `mirrorRight`.
-3. The source has no inside rear-view mirror. Add a flat mesh above the windscreen to the `interior`
-   part, for example from an OBJ, with the material `mirrorMiddle`.
+3. The inside rear-view mirror is the `chrome` mesh of `interior` (above the windscreen): rename it to
+   `mirrorMiddle`. If the car has none, add a flat mesh there, for example from an OBJ, with that material.
 4. Select each glass and open the **UV Mapper**. Press **A** to select all the points, then
    **Stretch to 0-1** (**Ctrl+Shift+F**) so the UV fills the square on both axes. **Fit** (Shift+F) is not
    the same: it keeps the proportions and leaves part of the square empty.

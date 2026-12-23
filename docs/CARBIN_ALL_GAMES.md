@@ -87,9 +87,9 @@ index; from version 4 a damage position, from 5 two fade angles.
 |---|---|---|
 | FH1 / FH2 | 28 | as FM4 with a 4-byte lighting tail (SNORM8) |
 | FM4 | 32 | position 4 x int16 (unit direction, radius / S), UV0, UV1 (u16), tangent frame quaternion (4 x int16), lighting SH0 (4 x SNORM16) |
-| FM3 | 40 | position 4 halves (unit direction, radius), UV0, UV1 (halves), normal 11:11:10, lighting (8 bytes), **damage word (+28)**, normal change of the deformed vertex (+32, 11:11:10 with range +-2: deformed normal = normal + value; 99 % unit on 39.8 M words), bitangent 11:11:10. Wheels (44 bytes): after the lighting, rim morph word (+24; LOD 0 buffer of 139 of 389 wheels; 3FF = none): move in metres = 2 * y * (x, +sqrt(1 - x^2 - z^2), z), i.e. the middle value is the signed length, not a direction component; it rebuilds the FM4 / FH 16-byte table within 2 mm on 96 % of 849 118 vertices), its normal change (+28), float 1.0, a second direction + normal change pair (3FF / 0 on 99.9 %) |
+| FM3 | 40 | position 4 halves (unit direction, radius), UV0, UV1 (halves), normal 11:11:10, lighting (8 bytes), **damage word (+28)**, normal change of the deformed vertex (+32, 11:11:10 with range +-2: normal + value is unit on 99 % of 39.8 M words, but no FM3 car vertex shader reads it), bitangent 11:11:10. Wheels (44 bytes): after the lighting, rim morph word (+24; LOD 0 buffer of 139 of 389 wheels; 3FF = none): move in metres = 2 * y * (x, +sqrt(1 - x^2 - z^2), z), i.e. the middle value is the signed length, not a direction component; it rebuilds the FM4 / FH 16-byte table within 2 mm on 96 % of 849 118 vertices), its normal change (+28), float 1.0, a second direction + normal change pair (3FF / 0 on 99.9 %) |
 | FM3 | 44 / 16 | wheels / brakes: position, UV0, normal (+ lighting and 20 bytes on wheels) |
-| FM2 | 60 | position 4 halves, UV0 (sign bit + signed 15-bit magnitude / 1310.72, `ForzaVertex.Fm2Uv`), UV1 (always 0), normal 11:11:10, **damage word (+20)**, normal change of the deformed vertex (+24, as FM3 +32; 97 % unit on 8.2 M words), lighting 16 x SNORM16 |
+| FM2 | 60 | position 4 halves, UV0 (sign bit + signed 15-bit magnitude / 1310.72, `ForzaVertex.Fm2Uv`), UV1 (always 0), normal 11:11:10, **damage word (+20)**, normal change of the deformed vertex (+24, as FM3 +32; 97 % unit on 8.2 M words; the FM2 shader uses it: normal + 2k x word), lighting 16 x SNORM16 |
 
 FM2's lighting is 16 values whose mean size falls in steps of 1, 3, 5, 7 values (0.44 / 0.21-0.27 / 0.08-0.13 / 0.03):
 baked spherical harmonics, bands 0 to 3. FM4 keeps only the first four (its SH0: a level and a direction).
@@ -118,35 +118,48 @@ physics 3: a later form, between FM2 and FM3), `brakes\Circle01` (junk), and the
 ## 5. The damage word
 
 Four bytes per vertex of a deformable part. Every game packs three signed fields the same way: **X in bits 0-10, Y in
-bits 11-21, Z in bits 22-31** (the Xenos 10_11_11 format the car vertex shaders fetch). The meaning differs:
+bits 11-21, Z in bits 22-31** (Xenos format 10_11_11, signed normalised: x, y = field / 1023, z = field / 511).
 
-| | FH1 / FH2 | FM4 (and FM3, FM2 inside the vertex) |
+**What the game does with it (read from the car vertex shaders, 2026-12-10).** The word is the **move of the vertex
+when its place is fully crushed**, in metres, car space. The shader adds `k x move` to the position, k = the crush at
+that place (0 to 1). Two encodings of the same move:
+
+| Game | Where | Move | k | Extra word |
+|---|---|---|---|---|
+| FM2 | vertex +20 | `2y (x, +sqrt(1 - x^2 - z^2), z)` | one value per part (`damageAmount`), no grid | +24: deformed normal = normal + 2k x word (normal only) |
+| FM3 | vertex +28 | `2y (x, +sqrt(1 - x^2 - z^2), z)` | trilinear grid in a cage around the car (`c_CageWidth/Height/Length`), clamped by `damageClamps.x/.y` | +32: read by no car vertex shader |
+| FM4 | DamageLod / DamageLod0 (vf90) | `2y (x, +sqrt(1 - x^2 - z^2), z)` | trilinear grid, clamped, x `damageClamps.w` | none |
+| FH1 / FH2 | DamageLod / DamageLod0 (vf90) | `2 (x, y, z)` | as FM4 | none |
+
+So FM2 / FM3 / FM4 store a unit direction turned to Y >= 0 with the **signed half length in y**; FH (the effects'
+`vsNewDamageFormat`) stores the move itself. "Does not move": FM `000003FF` (x 1, y 0), FH `00000000`.
+FM2 keeps its shaders inside `default.xex` (no .fxobj). Tools and outputs: `E:\DEV\fm4dev\DirectPorts\damage`
+(README.md; `xenos2wgsl.exe` as disassembler).
+
+**On the same car the games hold the same move** (same position vertices, both moving):
+
+| Pair | Same direction (cos > 0.9) | Length ratio (median) |
 |---|---|---|
-| The vector is | the crushed **offset** of the vertex: field / 1023 (Z / 511) x 2 metres | a **direction** of length 0 to 1 (a weight; above 0.9 on 86 % of the vertices) |
-| "Does not move" | `00000000` (19 % of the vertices) | `000003FF` = (1, 0, 0); FH has 0 on 91 % of these |
-| Size | 7 cm on average, towards the middle of the car (mean cos 0.73) | the amount comes from the shader |
+| FM4 / FH1 (8 cars), FM4 / FH2 (8 cars) | 94-99 % | 1.00-1.02 |
+| FM3 / FM4 (12 cars) | 98.5-99.9 % (86-97 % bit-identical) | 1.00 |
+| FM2 / FM3, FM2 / FM4 | 93-98.6 % | 1.00 |
+| FH1 / FH2 (6 cars) | 95-97 % bit-identical | - |
 
-Measured on 25 cars both FM4 and FH1 have (2.9 million vertices at the same position; FH2 gives the same numbers):
-the FM4 direction lies on the line of the FH offset on 97 % of the vertices whose FH offset is above 2 cm, the same
-way on 55 % and the opposite way on 42 %. The sign follows no rule we found: not the axis, the side of the car or the
-part (small parts have one sign throughout, the body is mixed by area).
+The outliers are cars whose damage was re-made in one game (FOR_TaurusSHO_10 in FH, FER_Enzo_02 in FM4, F50 / E46 M3 /
+F40 between FM2 and the later games), not another formula.
 
-So an FH word read by FM4 is a direction of length about 0.03: the car hardly deforms, which is what the first FH
-ports did.
+**Conversion (`ForzaStudio\DamageWords.cs`):** FM2, FM3 and FM4 words copy as they are. FH -> FM: L = |move|,
+s = sign(move.Y): x = s move.x / L, z = s move.z / L, y = s L / 2 (L = 0 -> `000003FF`); FM -> FH: (x, y, z) = move / 2.
+Round trip error 0.2-1.5 mm on average. Ports from FH convert the words (`ConvertHorizonToMotorsport4`, `[Damage]
+Words = convert`, default since 2026-12-10); `donor` / `donorcar` (`CarbinModel.BorrowDamageWords`) are still there.
 
-The sign is not what the game depends on: FM4's own Supra changes sign between neighbouring vertices (5.1 % of the pairs
-within 2 cm, 1 % of the vertices at the very same point on seams) and does not tear. FM4 never writes a zero word.
+What k is in game (the grid values, the cage size, `damageClamps`) is set by the CPU: the same stored move gives the
+same shape, but the strength may differ between the games (FM3 has no `.w` scale, FM2 no grid).
 
-**Converting FH words does not work (tested in game 2026-11-10, FH1 DLC Ford GTX1, DLC pack):** both the word-by-word
-direction and a version smoothed over 5 cm with `000003FF` for FH's zeros made the car explode on a crash (shards metres
-long); the same car with words from an FM4 car deforms well. The GTX1's FH offsets are small and noisy (median 1 cm, 38 %
-zero) where the Supra's are large (median 15 cm, 3 % zero), but why the game explodes is not known. The conversion code
-was removed: a ported FH car always takes its words from an FM4 car (`Port.ini [Damage] Words = donor` or `donorcar`,
-`CarbinModel.BorrowDamageWords`); a part that car lacks takes the words of the nearest vertex of any of its deformable
-parts, in the place of the whole deformable model.
-
-Correction: until 2026-11-10 the code and these docs read the FH word one bit off (X as the top 11 bits, Z as the low 10)
-and so reported "length about 90" and no rule between the two games.
+History, now explained: until 2026-12-10 these notes read the FM word as "a direction with a weight" and the FH word as
+"a crushed offset". The "sign with no rule" (same line, opposite way on 42 %) was the FM sign carried by y. The
+conversion tried on 2026-11-10 (FH1 DLC Ford GTX1) wrote FH offsets as plain unit vectors: every vertex got a move of
+1-2 m and the car exploded on a crash. Until 2026-11-10 the FH word was also read one bit off.
 
 Wheels use the same slot with 16 bytes per vertex: two positions as halves (y / L, x / L, L, z / L), the rim at its
 largest size and the vertex itself (see the wheel notes in `FH_vs_FM4_CARBIN.md` and `TODO.md` topic 10).
@@ -180,6 +193,6 @@ One reader and one writer per game. What this document gives each of them:
 | Game | Reader | Writer | Still missing for a writer |
 |---|---|---|---|
 | FM4 | `CarbinModel` | `CarbinModel` | - |
-| FH1 / FH2 | `CarbinModel` | bytes round trip; no FM4 -> FH conversion | versions and stride from the table, buffer flags + sharing keys, light flares in the header, damage offsets (`DamageWord.Motorsport4ToHorizon`: length and sign to choose) |
+| FH1 / FH2 | `CarbinModel` | bytes round trip; no FM4 -> FH conversion | versions and stride from the table, buffer flags + sharing keys, light flares in the header, damage words written in FH form (`DamageWords.MotorsportToHorizon`, exact; section 5) |
 | FM3 | `CarbinModel` (opt-in) | `CarbinModelToMotorsport3` | - |
 | FM2 | `Fm2CarbinModel` (bytes and structure; positions and damage decoded) | bytes round trip; no conversion | building the two shared buffers from parts (ranges, relative indices), the 60-byte vertex (UV0 rule, 16 lighting values; the +24 normal-change word is written 0 by `FromMotorsport4` since 2026-11-27), FM4's LOD 0 has no place |

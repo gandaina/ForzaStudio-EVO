@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="12.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
   <PropertyGroup>
     <ProjectType>local</ProjectType>
@@ -169,6 +169,8 @@
     <Compile Include="ForzaStudio\CarbinFormat.cs" />
     <Compile Include="ForzaStudio\Fm2CarbinModel.cs" />
     <Compile Include="ForzaStudio\Fm2CarbinModelEdit.cs" />
+    <Compile Include="ForzaStudio\Fm2CarbinModelFromNeutral.cs" />
+    <Compile Include="ForzaStudio\CarbinNeutralFm2.cs" />
     <Compile Include="ForzaStudio\CarbinModelLighting.cs" />
     <Compile Include="ForzaStudio\Fm2CarbinModelLighting.cs" />
     <Compile Include="ForzaStudio\Fm2CarbinModelMesh.cs" />
@@ -206,14 +208,39 @@
     <Compile Include="ForzaStudio\Fm2Perf.cs" />
     <Compile Include="ForzaStudio\Fm3Perf.cs" />
     <Compile Include="ForzaStudio\Fm4Perf.cs" />
+    <Compile Include="ForzaStudio\FamilyIds.cs" />
+    <Compile Include="ForzaStudio\FhPerf.cs" />
     <Compile Include="ForzaStudio\Fm2StockGarage.cs" />
     <Compile Include="ForzaStudio\CarUninstall.Copy.cs" />
+    <Compile Include="ForzaStudio\CarUninstall.Horizon.cs" />
     <Compile Include="ForzaStudio\CarEngine.Fm2.cs" />
     <Compile Include="ForzaStudio\WheelScale.cs" />
     <Compile Include="ForzaStudio\ArchiveEditorForm.WheelScale.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="ForzaStudio\CarbinGlass.cs" />
+    <Compile Include="ForzaStudio\DamageWords.cs" />
+    <Compile Include="ForzaStudio\CarbinNeutral.cs" />
+    <Compile Include="ForzaStudio\CarbinModelToHorizon.cs" />
+    <Compile Include="ForzaStudio\CarbinModelFromMotorsport2.cs" />
+    <Compile Include="ForzaStudio\CarbinModelWheelFromMotorsport2.cs" />
+    <Compile Include="ForzaStudio\CarPortToFm3.Motorsport2.cs" />
+    <Compile Include="ForzaStudio\CarbinModelFm2ToMotorsport3.cs" />
+    <Compile Include="ForzaStudio\CarPortToFh.cs" />
+    <Compile Include="ForzaStudio\CarPortToFh.Dash.cs" />
+    <Compile Include="ForzaStudio\CarPortToFh.Database.cs" />
+    <Compile Include="ForzaStudio\CarPortToFh.Files.cs" />
+    <Compile Include="ForzaStudio\HorizonDlc.cs" />
+    <Compile Include="ForzaStudio\CarPortToFh.Copy.cs" />
+    <Compile Include="ForzaStudio\CarPortToFh.Sources.cs" />
+    <Compile Include="ForzaStudio\CarbinModelMotorsport3ToHorizon.cs" />
+    <Compile Include="ForzaStudio\CarPortFhForm.cs" />
+    <Compile Include="ForzaStudio\Fm2SoundBanks.cs" />
+    <Compile Include="ForzaStudio\Fm2SoundFit.cs" />
+    <Compile Include="ForzaStudio\Fm2SoundToNewer.cs" />
+    <Compile Include="ForzaStudio\HorizonLightRecords.cs" />
+    <Compile Include="ForzaStudio\FhPhysicsDefinitionWriter.cs" />
+    <Compile Include="ForzaStudio\CarbinModelHorizonToMotorsport3.cs" />
     <Compile Include="ForzaStudio\ArchiveEditorForm.ModelFormat.cs">
       <SubType>Form</SubType>
     </Compile>
