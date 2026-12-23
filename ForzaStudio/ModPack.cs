@@ -478,7 +478,7 @@ namespace ForzaStudio
         }
 
         // FM3: above the game's packs (MultiDiscContentPacks), the installed ones and the mod packs (at least 100).
-        private static int FreeOfferFm3(string content, string targetRoot)
+        internal static int FreeOfferFm3(string content, string targetRoot)
         {
             int offer = Math.Max(DlcPackage.FreeOfferFm3(targetRoot, content), MarkerOffers(content) + 1);
             while (Directory.Exists(DlcPackage.PackagePathFm3(content, offer)))
@@ -489,7 +489,7 @@ namespace ForzaStudio
         }
 
         // FM2: above the official packs (DLC1 - DLC7), the installed ones and the mod packs (at least 8, below DLCBeta's 70).
-        private static int FreeOfferFm2(string content)
+        internal static int FreeOfferFm2(string content)
         {
             int offer = Math.Max(DlcPackage.FreeOfferFm2(content), MarkerOffers(content) + 1);
             while (Directory.Exists(DlcPackage.PackagePathFm2(content, offer)))
@@ -504,7 +504,7 @@ namespace ForzaStudio
         }
 
         // A number no installed package (folders, the mod packs' markers, the game's database when its folder is known) uses.
-        private static int FreeOffer(string content, string targetRoot)
+        internal static int FreeOffer(string content, string targetRoot)
         {
             int offer = 0;
             try

@@ -749,6 +749,46 @@ The tabs:
 - **Changes** counts your edits, and its drop-down lists the last ones.
 - **Delete Row** warns when other rows still point at the row.
 
+### Rim packs (Cars > Rim pack for: FM2, FM3, FM4, FH1, FH2)
+
+Puts rims of cars in the upgrade shop of the game you pick, for every car, in a DLC package of their own. The rims can come
+from the cars of any of the five games, whose folders are set in Settings; one pack can mix them.
+
+1. Give the pack a name, press **Add From Cars...**, pick the game under **Cars of** and tick the cars; you can change game and go on
+   ticking (disc 2 and DLC cars need their packages installed in Xenia). A rim of another game is converted: FM2 has no LOD 0,
+   so from FM2 it is made from LOD 1, and to FM2 only LODs 1 to 5 go.
+2. Name, maker and price can be changed in the list. The shop groups the rims by maker. **New Maker...** makes one of your
+   own, with a name and a logo (an image, or the name written out), and gives it to the selected rims. **Edit Maker...** changes the name or the logo of a maker of yours.
+   **Change Icon...** puts an image of yours as the shop icon of a rim, **Icon From Model** draws it from the model again.
+   Your images are tidied up by themselves: a background of one colour is removed, the empty border cut off, the rest centred
+   and scaled. A photo with another background keeps its whole picture.
+   The selected rim is shown in 3D on the right: drag to turn it, pick a LOD, move the slider to see it on rims of 13 to
+   24 inches. The window of Add From Cars... shows the rims the same way.
+3. **Build DLC Package** (with the game closed) writes the pack into Xenia. Open it again from **Open** to change it: the rims
+   keep their ids.
+
+**A rim of your own.** **Empty Rim...** asks a name and a maker and adds a disc that says IMPORT YOUR RIM HERE, with its LOD
+written on it: it works in the game as it is. **Import Model...** puts your 3D file (OBJ, FBX, glTF) in the selected rim, an
+empty one or one from a car:
+
+- model the rim alone, at any size and place: it is turned, centred and scaled to the game's wheel by itself. If it faces the
+  wrong way, tick **Turn the rim around**. A rim without its inside gets the one of the game's rim;
+- the list tells what each material of the file becomes: rim, chrome, inside, or left out (tyres are left out);
+- the picture is one colour, an image on your own UVs, or the one the rim has. With **Takes the rim paint of the game** the
+  player can paint it; without, it is seen as it is;
+- LODs 4 and 5 and the blurred rim of a turning wheel are made from the model. For console use, import a lighter file again
+  with only LODs 2 and 3 ticked.
+
+**Export Model...** writes the selected rim with its tyre as an OBJ, to work on it or as a guide.
+
+Every rim of a pack follows the rim size of the car, also the ones that did not in the game.
+
+The maker of a rim is its car's make; one the game does not have is added with the name and logo of the other game.
+
+FM3 loads all the rims of a maker when you open it in the shop: keep it under about ten rims a maker (the window warns).
+
+**Uninstall...** removes the opened pack. Put other rims on your cars before you uninstall a pack.
+
 ### Duplicating a car (Tools > Duplicate Car)
 
 A wizard that copies any FM4 car under a name of its own, with a new Id, new names in every language, a copy of its zip,

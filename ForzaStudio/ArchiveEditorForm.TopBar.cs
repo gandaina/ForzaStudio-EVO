@@ -202,6 +202,9 @@ namespace ForzaStudio
             perGame("Import car from another Forza, into:", PortMode.Import);
             perGame("Create DLC package for:", PortMode.Dlc);
             wide("Duplicate Car...", delegate { this.ShowDuplicateCar(); });
+            gameRow("Rim pack (rims in the shop) for:",
+                delegate(string t) { return RimPack.GameOfTag(t) != ForzaGame.Unknown; },
+                delegate(string t) { this.ShowRimPack(RimPack.GameOfTag(t)); });
             wide("Change Car Sound...", delegate { this.ShowChangeSound(); });
             wide("Car Performance From Game...", delegate { this.ShowPerformanceFromGame(); });
             wide("Copy Dash From Another Car...", delegate { this.CopyDashFromCar(); });

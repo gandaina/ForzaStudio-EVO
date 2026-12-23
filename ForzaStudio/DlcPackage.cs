@@ -1094,7 +1094,7 @@ namespace ForzaStudio
             return changed;
         }
 
-        private static int FreeKey(List<StrFile> files, int start)
+        internal static int FreeKey(List<StrFile> files, int start)
         {
             for (int key = start; key > 0; key--)
             {
@@ -1676,7 +1676,7 @@ namespace ForzaStudio
         }
 
         // The table in the merge with the game's columns and types, no keys (the official merges' form).
-        private static List<string> CreateLike(SqliteDatabase game, SqliteDatabase merge, string table)
+        internal static List<string> CreateLike(SqliteDatabase game, SqliteDatabase merge, string table)
         {
             List<string> columns = new List<string>();
             List<string> definitions = new List<string>();
@@ -1693,7 +1693,7 @@ namespace ForzaStudio
             return columns;
         }
 
-        private static void Insert(SqliteDatabase merge, string table, List<string> columns, List<object[]> rows)
+        internal static void Insert(SqliteDatabase merge, string table, List<string> columns, List<object[]> rows)
         {
             List<string> quoted = columns.ConvertAll<string>(delegate(string c) { return SqliteDatabase.Quote(c); });
             string marks = string.Join(",", columns.ConvertAll<string>(delegate(string c) { return "?"; }).ToArray());
@@ -1706,7 +1706,7 @@ namespace ForzaStudio
             merge.Execute("COMMIT");
         }
 
-        private static object[] RowOf(List<string> columns, Dictionary<string, object> values)
+        internal static object[] RowOf(List<string> columns, Dictionary<string, object> values)
         {
             object[] row = new object[columns.Count];
             for (int i = 0; i < columns.Count; i++)

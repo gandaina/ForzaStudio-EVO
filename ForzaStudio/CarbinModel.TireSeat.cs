@@ -175,7 +175,9 @@ namespace ForzaStudio
                 return null;
             }
             double grow = 1 / Math.Cos(Math.PI / sides);
-            if ((grow - 1) * rMax < 0.0003)
+            // Under 12 sides it is not the edge's polygon but a few vertices that stand out (9 of 281 FM2 rims, FER_62_F430GT_06: the
+            // edge went out by 24%, 2026-12-16): left as it is.
+            if ((grow - 1) * rMax < 0.0003 || sides < 12)
             {
                 return null;
             }

@@ -352,7 +352,36 @@
     <Compile Include="ForzaStudio\DlcFixer.cs" />
     <Compile Include="ForzaStudio\DlcFixer.Install.cs" />
     <Compile Include="ForzaStudio\DlcInstallForm.cs" />
+    <Compile Include="ForzaStudio\RimPack.cs" />
+    <Compile Include="ForzaStudio\RimIcon.cs" />
+    <Compile Include="ForzaStudio\RimConvert.cs" />
+    <Compile Include="ForzaStudio\RimModel.cs" />
+    <Compile Include="ForzaStudio\RimPictures.cs" />
+    <Compile Include="ForzaStudio\RimModelForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="ForzaStudio\NewRimForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="ForzaStudio\RimShop.cs" />
+    <Compile Include="ForzaStudio\RimSource.cs" />
+    <Compile Include="ForzaStudio\RimIconGpu.cs" />
+    <Compile Include="ForzaStudio\PictureCut.cs" />
+    <Compile Include="ForzaStudio\RimFiles.cs" />
+    <Compile Include="ForzaStudio\RimPreviewControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="ForzaStudio\GameRenderer.Cutout.cs" />
+    <Compile Include="ForzaStudio\MakerLogo.cs" />
+    <Compile Include="ForzaStudio\NewMakerForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="ForzaStudio\RimPackForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="ForzaStudio\ArchiveEditorForm.RimPack.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="ForzaStudio\DlcRelocate.cs" />
     <Compile Include="ForzaStudio\DlcWorld.cs" />
     <Compile Include="ForzaStudio\DlcFixForm.cs" />
