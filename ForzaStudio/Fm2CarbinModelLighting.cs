@@ -270,7 +270,16 @@ namespace ForzaStudio
             return (name.Length > 1 && char.IsLower(name[name.Length - 1])) ? name.Substring(0, name.Length - 1) : name;
         }
 
-        // The parts the game shows by default: alone in their group, or the group's "a" part (else its first part).
+        // A race kit part ("wingrace", "bumperFrace"): an upgrade, never on the car by default, even when it is alone in its
+        // group (a car with no stock wing has only "wingrace"). Counting it as stock baked its shadow into the parts under it
+        // (Wraith XB1 port, 2026-12-21: dark patches on the boot lid where the race wing's struts stand).
+        internal static bool IsRaceVariant(string name)
+        {
+            return name.EndsWith("race", StringComparison.Ordinal) && name.Length > 4;
+        }
+
+        // The parts the game shows by default: alone in their group, or the group's "a" part (else its first part); never a
+        // race kit part.
         private bool[] StockParts()
         {
             bool[] stock = new bool[this.Parts.Count];
@@ -294,7 +303,7 @@ namespace ForzaStudio
                         a = q;
                     }
                 }
-                stock[p] = size == 1 || p == ((a >= 0) ? a : (this.noStockWithoutA ? -1 : first));
+                stock[p] = !IsRaceVariant(this.Parts[p].Name) && (size == 1 || p == ((a >= 0) ? a : (this.noStockWithoutA ? -1 : first)));
             }
             return stock;
         }

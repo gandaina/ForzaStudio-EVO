@@ -92,7 +92,7 @@ namespace ForzaStudio
         }
 
         // The parts the game shows by default: alone in their group of upgrade variants, or the group's "a" part (else its
-        // first part); never the wheel.
+        // first part); never the wheel, never a race kit part (Fm2CarbinModel.IsRaceVariant).
         private bool[] LightStock()
         {
             bool[] stock = new bool[this.Sections.Count];
@@ -120,7 +120,7 @@ namespace ForzaStudio
                         a = q;
                     }
                 }
-                stock[p] = size == 1 || p == ((a >= 0) ? a : first);
+                stock[p] = !Fm2CarbinModel.IsRaceVariant(this.Sections[p].Name) && (size == 1 || p == ((a >= 0) ? a : first));
             }
             return stock;
         }
