@@ -93,3 +93,6 @@ dist/
 
 # Screens of the editor itself for the docs (off-screen renders, no game image)
 !docs/img/*.png
+
+# HaltechDash: pictures drawn by us
+!tools/HaltechDash/png/*.png

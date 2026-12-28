@@ -13,6 +13,7 @@ A car zip holds `digitalgauge/dash_<car>.fbf`, `.bgf`, `.bsg` (all big-endian) a
 - The **id** joins the three. A behaviour element has id 0 (it exists only in the .bgf). Materials and images have a record and an element but no .bsg node; they are in the .bsg table at its end (u32 id + u8 kind 6 material / 7 image, count at header 0x28).
 - A property in the .bgf **wins** over the .bsg value; without the property the .bsg value is used.
 - Elements are listed **depth first** (every file). The .bgf tail counts elements by index: behaviours, animation tracks, events, slides. That is why nothing is inserted in the middle (only appended, under the backdrop or layer), and why only the last elements can be deleted for real.
+- **Text tag `NLOC` (2026-12-26)**: fixed values the game does not feed carry it (599XX, SLS oil / water, Reventon percentages; 56 texts). Ours without it stayed empty in game (Abarth 500, MoTeC page) while the fed ones showed: likely looked up as text to translate. Set by `HaltechDash.AddText`; the fix is not seen in game yet.
 - .fbf record order: children first, a group after its children. Text record: default text is empty in FM4, the real text is the `textstring` property of the .bgf.
 - **Models, meshes, materials (431/431, 2026-11-07)**: a model's body u32 0 = its mesh, one mesh per model, mesh k = the k-th
   model record, never shared; a material's body u32 at **0x44 = the id of its model** (its parent element); a model has as many

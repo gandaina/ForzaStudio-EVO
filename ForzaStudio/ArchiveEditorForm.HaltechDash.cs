@@ -1,0 +1,269 @@
+namespace ForzaStudio
+{
+    using Microsoft.Xna.Framework;
+    using System;
+    using System.Collections.Generic;
+    using System.Globalization;
+    using System.IO;
+    using System.Text;
+    using System.Windows.Forms;
+
+    // Add Haltech Display... of the PART tab (user 2026-12-25): the display as a part of the cockpit (HaltechScreen) and its page
+    // as the car's digital dash (HaltechDash). One undo step; Save writes both, in the mod pack too (ModPack takes every file).
+    public partial class ArchiveEditorForm
+    {
+        private void ShowHaltechDisplay()
+        {
+            const string Title = "Haltech Display";
+            if (this.zip == null || this.currentEntry == null || !this.currentEntry.Name.EndsWith(".carbin", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show(this, "Open an FM4 car's model first.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            string done;
+            ForzaZip.Entry cockpit;
+            try
+            {
+                Cursor.Current = Cursors.WaitCursor;
+                this.CommitPartEdit(PartReload.Now);
+                byte[] shown = this.zip.Read(this.currentEntry);
+                string folder = this.ModelFolder;
+                Dictionary<string, ForzaZip.Entry> models = this.CarModelFiles(this.zip, folder);
+                if (CarModelFolder.IsMotorsport2(shown) || CarbinModel.IsMotorsport3File(shown) || new CarbinModel(shown).IsHorizon || !models.TryGetValue("_cockpit", out cockpit))
+                {
+                    MessageBox.Show(this, "The Haltech display is for FM4 cars with a cockpit model.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                string root = GameInfo.ConfiguredFolder(ForzaGame.Motorsport4), donor = GamePaths.FindCar(root, HaltechDash.DonorCar);
+                if (donor == null)
+                {
+                    MessageBox.Show(this, "The page is made from the dash of the game's own " + HaltechDash.DonorCar + ", not found. Set the Forza Motorsport 4 folder (Tools > Settings > Folders).", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                string cockpitName = cockpit.Name.Substring(folder.Length), car = cockpitName.Substring(0, cockpitName.Length - "_cockpit.carbin".Length);
+                ModCar mod = ModCarOf(this.zip.FilePath);
+                byte[] before = this.zip.Read(cockpit);
+                CarbinModel model = new CarbinModel(before);
+                // the kits' own package names interiorlcd in its rows: there it keeps its name
+                bool old = HaltechScreen.HasOld(model), rename = old && this.OpenMerge() == null, has = old || HaltechScreen.Has(model);
+                string stem = folder + "digitalgauge/dash_" + car.ToLowerInvariant();
+                WeightDb rowsOf = this.OpenWeightDb(mod, root, car);
+                string cannot = rowsOf.Cannot, media = rowsOf.Media;
+                if (cannot != null && !(old && !rename))
+                {
+                    MessageBox.Show(this, "The Haltech display always comes with weight reduction 2 and 3, and its rows cannot be written here: " + cannot + ".", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                int scale = 0;
+                if (this.zip.Find(folder + "digitalgauge/srz98_background.xds") != null && this.zip.Find(stem + ".bgf") != null)
+                {
+                    scale = HaltechDash.ScaleOf(this.zip.Read(this.zip.Find(stem + ".bgf")));
+                }
+                // the car's own dash: from the open car while its page is still that, else as the game has it
+                HaltechOwn own = null;
+                string game = (scale > 0) ? GamePaths.FindCar(root, car) : null;
+                if (scale == 0)
+                {
+                    own = HaltechOwn.From(this.zip, folder, car);
+                }
+                else if (game != null && File.Exists(game))
+                {
+                    own = HaltechOwn.From(new ForzaZip(game), "", car);
+                }
+                using (HaltechDashForm form = new HaltechDashForm(Directory.Exists(donor) ? ForzaZip.OpenFolder(donor) : new ForzaZip(donor), (mod != null) ? mod.Media : car, this.RedlineOf(mod, root, car),
+                    this.zip.Find(stem + ".fbf") != null, HaltechScreen.HasOwnScreens(model), has, scale, HaltechScreen.OwnAreOff(model), own))
+                {
+                    form.Icon = this.Icon;
+                    if (form.ShowDialog(this) != DialogResult.OK)
+                    {
+                        return;
+                    }
+                    Cursor.Current = Cursors.WaitCursor;
+                    // everything is made before the first file of the zip changes
+                    byte[] after = before;
+                    if (rename)
+                    {
+                        after = HaltechScreen.RenameOld(after);
+                    }
+                    // the body goes with the page (the half moon has its own; a display of the first shape becomes the new one)
+                    HaltechScreen.Kind body = (form.Dash != null) ? form.Dash.Body : HaltechScreen.Kind.Haltech, now = HaltechScreen.KindOf(after);
+                    bool reshape = now != HaltechScreen.Kind.None && form.Dash != null && now != body;
+                    if (!has || reshape)
+                    {
+                        ForzaZip.Entry atlas = this.zip.Find(folder + InteriorAtlas.AtlasFile);
+                        HaltechScreen.Tones tones = HaltechScreen.Tones.Of((atlas == null) ? null : this.zip.Read(atlas), form.Dash != null);
+                        after = has ? HaltechScreen.Reshape(after, body, tones) : HaltechScreen.Add(after, body, tones);
+                    }
+                    if (form.Dash != null)
+                    {
+                        after = (form.Own != null) ? HaltechScreen.Frame(after, form.Own.Scale, form.Own.X) : HaltechScreen.Frame(after, 1, 0);
+                    }
+                    if (form.Dash != null && form.Own != null)
+                    {
+                        after = HaltechScreen.ShowOwn(after, form.Own.Cockpit, form.Own.Shift);
+                    }
+                    else if (form.Dash != null && form.SwitchOwnOff)
+                    {
+                        after = HaltechScreen.SwitchOwnOff(after);
+                    }
+                    Dictionary<string, byte[]> files = (form.Dash == null) ? new Dictionary<string, byte[]>()
+                        : form.Dash.Files(Path.Combine(System.Windows.Forms.Application.StartupPath, "texconv.exe"));
+                    if (form.Dash != null && form.Own != null)
+                    {
+                        foreach (KeyValuePair<string, byte[]> picture in form.Own.Pictures)
+                        {
+                            files[picture.Key] = picture.Value;
+                        }
+                    }
+                    byte[] rows = null;
+                    List<string> report = new List<string>();
+                    if (cannot == null && !(old && !rename))
+                    {
+                        rows = this.BuildWeightRows(rowsOf, delegate(byte[] full, byte[] into, HashSet<long> taken) { return HaltechRows.Write(full, into, media, taken, report); });
+                    }
+                    if (after == before && files.Count == 0 && rows == null)
+                    {
+                        this.SetStatus("Haltech display: nothing to change.");
+                        return;
+                    }
+                    if (after != before)
+                    {
+                        this.zip.Replace(cockpit, after);
+                    }
+                    foreach (KeyValuePair<string, byte[]> file in files)
+                    {
+                        this.PutDashFile(folder + "digitalgauge/" + file.Key, file.Value);
+                    }
+                    if (rows != null)
+                    {
+                        this.PutDashFile(rowsOf.Name, rows);
+                    }
+                    done = (rename ? "Haltech display: now " + HaltechScreen.Part + ", in the same place" : has ? "Haltech display: page made again" : HaltechScreen.Part + ": new part in " + cockpitName)
+                        + (reshape ? "; the body that goes with it, in the same place" : "")
+                        + ((form.Dash == null) ? "; the car keeps its own page" : (form.Own != null) ? "; the car keeps its own dash beside it" : has ? "" : ", with the Haltech page")
+                        + ((report.Count > 0) ? "; weight reduction " + string.Join(", ", report.ToArray()) : "")
+                        + ". Move, turn and scale it here; Save writes it all   (Ctrl+Z: undo)";
+                }
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(this, exception.Message + "\n\nNothing was changed.", Title, MessageBoxButtons.OK, MessageBoxIcon.Hand);
+                return;
+            }
+            finally
+            {
+                Cursor.Current = Cursors.Default;
+            }
+            // the cockpit is shown: the display is only there
+            this.editSection = null;
+            this.ClearPreviewCache();
+            this.PopulateTree();
+            this.SelectEntry(cockpit.Name);
+            this.ReloadModelKeepingView();
+            TreeNode node = FindPart(this.tvModel.Nodes, HaltechScreen.Part);
+            if (node != null)
+            {
+                node.Checked = true;
+                this.tvModel.SelectedNode = node;
+                node.EnsureVisible();
+            }
+            this.UpdateTitle();
+            this.SetStatus(done);
+        }
+
+        // The car's database, where a part becomes an upgrade of the weight reduction (Haltech display, seats, steering wheel).
+        private sealed class WeightDb
+        {
+            public byte[] Database;             // the car's whole one; null when it cannot be written
+            public ForzaZip.Entry Merge;        // the open package's own database
+            public string NewMerge;             // the one made for a mod pack that has none
+            public int Offer;
+            public string Media, Content, Own;  // Own: the package of this very car, its Ids are not taken
+            public string Cannot;               // why the rows cannot be written
+
+            public string Name
+            {
+                get { return (this.Merge != null) ? this.Merge.Name : this.NewMerge ?? ModCarDb.EntryName; }
+            }
+        }
+
+        // As New Part does (ArchiveEditorForm.NewPart.cs).
+        private WeightDb OpenWeightDb(ModCar mod, string root, string car)
+        {
+            WeightDb db = new WeightDb();
+            db.Merge = (mod == null) ? this.OpenMerge() : null;
+            db.Media = (mod != null) ? mod.Media : car;
+            db.Content = (mod != null) ? mod.Content : RimContent(ForzaGame.Motorsport4);
+            db.Cannot = "open the car with Open Car Model, so that Save writes a mod pack";
+            ForzaZip.Entry copy = (mod == null) ? null : this.zip.Find(ModCarDb.EntryName);
+            string modFile = (mod == null) ? null : ModPack.Find(mod.Content, mod.Media);
+            db.Own = modFile ?? this.PackageOfOpenZip(db.Content);
+            // a mod pack opened as a package that has no database yet (it had only models): its merge is made here (Abarth, user 2026-12-26)
+            if (mod == null && db.Merge == null)
+            {
+                Dictionary<string, string> marker = (db.Own == null) ? null : ModPack.Marker(db.Own);
+                string number;
+                if (marker != null && marker["car"].Equals(car, StringComparison.OrdinalIgnoreCase) && marker.TryGetValue("offer", out number)
+                    && int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out db.Offer) && db.Offer > 0)
+                {
+                    db.NewMerge = "media/db/patch/" + number + "000_merge.slt";
+                }
+            }
+            if (mod == null && db.Merge == null && db.NewMerge == null)
+            {
+                return db;
+            }
+            byte[] database = (copy != null) ? this.zip.Read(copy)
+                : (mod != null) ? ModCarDb.Working(ModCarDb.Reference(mod.Root, mod.PackageFile), (modFile == null) ? null : ModPack.ReadMerge(modFile))
+                : ModCarDb.Working(ModCarDb.Reference(root, null), (db.Merge == null) ? null : this.zip.Read(db.Merge));
+            using (SqliteDatabase sql = SqliteDatabase.FromBytes(database))
+            {
+                bool known = sql.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", db.Media) is long;
+                db.Cannot = !known ? "this car's rows are in another package, open it with Open Car Model" : HaltechRows.Possible(sql, db.Media) ? null : "this car has none";
+            }
+            db.Database = (db.Cannot == null) ? database : null;
+            return db;
+        }
+
+        // write(the whole database, where the rows go or null for the same, the text Ids of the other packages): HaltechRows.Write.
+        private byte[] BuildWeightRows(WeightDb db, Func<byte[], byte[], HashSet<long>, byte[]> write)
+        {
+            byte[] rows = write(db.Database, (db.Merge != null) ? this.zip.Read(db.Merge) : null, HaltechRows.Taken(db.Content, db.Own));
+            return (rows != null && db.NewMerge != null) ? ModCarDb.BuildMerge(rows, db.Database, db.Offer, db.Media, false, new StringBuilder()) : rows;
+        }
+
+        // The installed package that holds the open zip (its offer number is in both names), or null: its own Ids are not taken.
+        private string PackageOfOpenZip(string content)
+        {
+            string name = Path.GetFileName(this.zip.FilePath ?? "");
+            foreach (string file in (content != null && Directory.Exists(content)) ? Directory.GetFiles(content) : new string[0])
+            {
+                if (StfsReader.IsPackage(file) && StfsReader.Open(file).Files().Exists(delegate(string f) { return Path.GetFileName(f.Replace('/', '\\')).Equals(name, StringComparison.OrdinalIgnoreCase); }))
+                {
+                    return file;
+                }
+            }
+            return null;
+        }
+
+        // The rpm at which the car's red zone starts, by its database; the Supra's when it cannot be read (a proposal in a window).
+        private double RedlineOf(ModCar mod, string root, string car)
+        {
+            try
+            {
+                ForzaZip.Entry copy = this.zip.Find(ModCarDb.EntryName);
+                byte[] database = (copy != null) ? this.zip.Read(copy) : ModCarDb.Reference((mod != null) ? mod.Root : root, (mod != null) ? mod.PackageFile : null);
+                using (SqliteDatabase db = SqliteDatabase.FromBytes(database))
+                {
+                    object value = db.Scalar("SELECT SimRedlineAngVel FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", car);
+                    double rpm = (value == null || value is DBNull) ? 0 : Convert.ToDouble(value, CultureInfo.InvariantCulture) * 30 / Math.PI;
+                    return (rpm > 1000) ? rpm : 6800;
+                }
+            }
+            catch (Exception)
+            {
+                return 6800;
+            }
+        }
+    }
+}

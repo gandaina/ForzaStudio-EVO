@@ -526,6 +526,29 @@ one of its materials to edit only that material.
 
 ### Parts from other cars and from 3D programs (PART tab)
 
+- **Add Haltech / MoTeC Display (FM4)...** puts a Haltech or MoTeC style display in the cockpit as a part of its own (`interiorhaltech`), in front of
+  the dash: move, turn and scale it like any other part. The window shows the page and asks for the rev scale and its red zone.
+  The game has one digital page per car: when the car has its own, choose to keep it (the display then shows that one), to
+  use the Haltech page and switch the car's own screens off, or to show it on them too. Press it again to change the page: the
+  display stays where it is. Oil, water and battery are made up from the rpm.
+  The display always comes with weight reduction 2 and 3 in the upgrade shop: its database rows are saved with the car and go into
+  the mod pack. **Skin** changes the look of the page (12 Haltech: the yellow one, carbon, white, retro LCD, light...; 6 MoTeC: rev bar across the page, gear in the middle; Race LCD: the half moon of the game's race cars, with a body of its own and **Race LCD background** to choose; TFT Orange; KFC).
+  **Keep the car's own dash and add this display** puts both on the car's one page: the own dash at the left edge, as large as it was, the display beside it, and each
+  screen shows its own. A display of the first, larger shape becomes the new one (three quarters of the size, signs on the keys) when a page is applied again. A display added before with the car's screens off gets them back from the game's files. For now only on the Abarth 500 (FIA_500AbarthSS_10).
+- **Seats / Steering Wheel (FM4)...** gives the car other seats and steering wheels with weight reduction 1, 2 or 3. The table has a
+  row for the steering wheel, the driver's seat and the passenger's seat and a column for each weight reduction: every cell has a
+  piece of its own. Click a cell, choose the piece on the left (**Another Car...**, or **Carbin / 3D File...** for a loose `.carbin`
+  or a 3D model of yours: OBJ, FBX, glTF; one file = a seat or a wheel), look at it, then press **Use It**. *Show it in its cabin*
+  shows where it is in the other car, in orange. On the right is your car at each level. **Same on the Other Levels** copies a cell
+  to its row, *Both seats* takes the matching seat for the other side too, **Back to the Car's Own** and **Take the Seat Out**
+  (passenger's only) do what they say. Changed cells are yellow; the cells you do not touch keep their pieces as they are, moved ones
+  included. Nothing is written before **Apply**, one step for Ctrl+Z. Keep `interior_lod0.xds` and `nodamage.xds` next to a loose
+  `.carbin`, or it comes out plain grey. For a 3D model each material takes a material of the car and a colour or picture. The new
+  parts (`seatLa`, `steering_wheela`...) are in the cockpit and in the main model: move, turn and scale them here, with "Also in lod0
+  and cockpit" ticked, until you save. Do not rename or delete them: the database calls them by name. All the pieces share the car's
+  interior texture: it grows to 1024 x 1024 when needed, and the window says when many different pieces make the pictures smaller, or
+  leave room for plain colours only.
+- **Wheel Back On Its Axis (FM4)** puts the selected steering wheel back on the point the game turns it around.
 - **Copy Part From Another Car...** copies a part from another car, with all its LODs and damage
   data. First choose where from: *This pack* (the other cars of the zip being edited), a game, or
   *(another file...)* (a file dialog for a car zip, pack zip, DLC package or `_lod0.carbin`). For a game

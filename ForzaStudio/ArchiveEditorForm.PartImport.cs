@@ -996,6 +996,16 @@ namespace ForzaStudio
             }
         }
 
+        // "Bring the donor's interior texture" ticked in the Copy Part window: the donor's interior atlas and this car's
+        // atlas entry, for RunPartImport (InteriorAtlas). Set only between the window and RunPartImport.
+        private sealed class InteriorCarry
+        {
+            public byte[] DonorAtlas;
+            public ForzaZip.Entry TargetAtlas;
+        }
+
+        private InteriorCarry interiorCarry;
+
         private void ImportPartFromCar()
         {
             ForzaZip source;
@@ -1049,6 +1059,7 @@ namespace ForzaStudio
             Fm2CarbinModel targetFm2 = null;
             Fm2CarbinModel sourceFm2 = null;
             bool sourceHorizon = false;
+            bool bothFm4 = false;       // "Bring the donor's interior texture": FM4 car into FM4 car only (InteriorAtlas)
             try
             {
                 Cursor.Current = Cursors.WaitCursor;
@@ -1064,6 +1075,7 @@ namespace ForzaStudio
                     throw new NotSupportedException(string.Format("Copying a part into a {0} car is not supported yet (today: FM4, FM3, FM2, FH1 and FH2 cars into FM4, FM3 and FM2 cars).", PartSource.GameName(targetGame)));
                 }
                 sourceHorizon = sourceGame == CarbinFamily.Horizon;
+                bothFm4 = sourceGame == CarbinFamily.Motorsport4 && targetGame == CarbinFamily.Motorsport4;
                 if (targetGame == CarbinFamily.Motorsport2)
                 {
                     sourceData = PartSource.ForMotorsport2(sourceData, sourceNotes, sourceUnknown);
@@ -1256,9 +1268,25 @@ namespace ForzaStudio
             Label multiNote = new Label();
             multiNote.Text = "Several parts (tick them): each is added as a new part, under its name or the next free one.";
             multiNote.AutoSize = true;
-            multiNote.Location = new System.Drawing.Point(0, 106);
-            extra.Size = new Size(620, 126);
-            extra.Controls.AddRange(new Control[] { replaceLabel, replace, nameLabel, name, align, fit, multiNote });
+            // user 2026-12-25: a copied seat / steering wheel can bring the donor's interior pictures (InteriorAtlas). Off by
+            // default: without it the UVs stay the donor's, as the rule of 2026-11-17 says.
+            string sourceModelFolder = sourceFiles[sourceKey].Name.Substring(0, sourceFiles[sourceKey].Name.LastIndexOf('/') + 1);
+            string targetModelFolder = targetFiles[""].Name.Substring(0, targetFiles[""].Name.LastIndexOf('/') + 1);
+            ForzaZip.Entry donorAtlasEntry = bothFm4 ? source.Find(sourceModelFolder + InteriorAtlas.AtlasFile) : null;
+            ForzaZip.Entry targetAtlasEntry = bothFm4 ? this.zip.Find(targetModelFolder + InteriorAtlas.AtlasFile) : null;
+            CheckBox carry = new CheckBox();
+            carry.Text = "Bring the donor's interior texture (into free room of this car's interior_lod0.xds, UVs moved)";
+            carry.Checked = false;
+            carry.AutoSize = true;
+            carry.Location = new System.Drawing.Point(0, 106);
+            carry.Enabled = donorAtlasEntry != null && targetAtlasEntry != null;
+            if (!carry.Enabled)
+            {
+                carry.Text += bothFm4 ? "  - an interior_lod0.xds is missing" : "  - FM4 cars only";
+            }
+            multiNote.Location = new System.Drawing.Point(0, 130);
+            extra.Size = new Size(620, 150);
+            extra.Controls.AddRange(new Control[] { replaceLabel, replace, nameLabel, name, align, fit, carry, multiNote });
 
             // part (source) -> its name in this car and the part it replaces (null = added)
             List<string[]> plan = new List<string[]>();
@@ -1346,6 +1374,11 @@ namespace ForzaStudio
                 }
                 alignChecked = align.Checked;
                 fitChecked = fit.Checked;
+                this.interiorCarry = null;
+                if (carry.Enabled && carry.Checked)
+                {
+                    this.interiorCarry = new InteriorCarry { DonorAtlas = source.Read(donorAtlasEntry), TargetAtlas = targetAtlasEntry };
+                }
             }
             this.RunPartImport(sourceData, sourceNotes, sourceUnknown, targetFiles, sourceLabel, plan, alignChecked, fitChecked, fileKey, sourceKey, targetAsFm4, sourceNative, sourceHorizon);
         }
@@ -1507,6 +1540,54 @@ namespace ForzaStudio
             {
                 import.Warnings.Add(warning);
             }
+            // "Bring the donor's interior texture" (user 2026-12-25): the donor's pictures into free room of this car's interior
+            // atlas and the copied parts' UVs moved there (InteriorAtlas). When it cannot be done the part is still copied.
+            InteriorCarry carry = this.interiorCarry;
+            this.interiorCarry = null;
+            byte[] carriedAtlas = null;
+            if (carry != null)
+            {
+                try
+                {
+                    Cursor.Current = Cursors.WaitCursor;
+                    Dictionary<string, byte[]> models = new Dictionary<string, byte[]>();
+                    foreach (KeyValuePair<string, byte[]> pair in import.Target)
+                    {
+                        byte[] changed;
+                        models[pair.Key] = import.Result.TryGetValue(pair.Key, out changed) ? changed : pair.Value;
+                    }
+                    Dictionary<string, List<string>> carried = new Dictionary<string, List<string>>();
+                    foreach (string key in import.Result.Keys)
+                    {
+                        carried[key] = import.Steps.ConvertAll(delegate(PartImport.Step s) { return s.NewName; });
+                    }
+                    ShaderTextures table = ShaderTextures.For(this.GameRoot);
+                    InteriorAtlas.Result moved = InteriorAtlas.Carry(models, carried, this.zip.Read(carry.TargetAtlas), carry.DonorAtlas,
+                        delegate(string key, string material) { return InteriorAtlas.Reads(table, key, material); },
+                        Path.Combine(System.Windows.Forms.Application.StartupPath, "texconv.exe"));
+                    if (moved == null)
+                    {
+                        import.Warnings.Add("Interior texture: no material of the copied part reads " + InteriorAtlas.AtlasFile + " in this file; nothing to bring.");
+                    }
+                    else
+                    {
+                        foreach (KeyValuePair<string, byte[]> pair in moved.Models)
+                        {
+                            import.Result[pair.Key] = pair.Value;
+                        }
+                        carriedAtlas = moved.Atlas;
+                        import.Log.AddRange(moved.Log);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    import.Warnings.Add("Interior texture not brought: " + exception.Message);
+                }
+                finally
+                {
+                    Cursor.Current = Cursors.Default;
+                }
+            }
             System.Text.StringBuilder text = new System.Text.StringBuilder();
             text.AppendFormat("Import from {0}\r\n\r\n", sourceLabel);
             foreach (string line in sourceNotes)
@@ -1527,7 +1608,8 @@ namespace ForzaStudio
                 }
             }
             text.AppendLine();
-            text.AppendLine("Files that change: " + string.Join(", ", new List<string>(import.Result.Keys).ConvertAll(PartImport.FileLabel).ToArray()));
+            text.AppendLine("Files that change: " + string.Join(", ", new List<string>(import.Result.Keys).ConvertAll(PartImport.FileLabel).ToArray())
+                + ((carriedAtlas != null) ? ", " + InteriorAtlas.AtlasFile : ""));
             // The preview stays (user 2026-11-16: "anteprima andava bene"; the whole flow will be reworked, UI_WORKFLOW C).
             if (!this.ConfirmReport("Import Part - preview", text.ToString(), "Apply"))
             {
@@ -1542,6 +1624,12 @@ namespace ForzaStudio
                 this.zip.Replace(entry, pair.Value);
                 this.RefreshEntryNode(entry);
                 report.Add(entry.Name.Substring(entry.Name.LastIndexOf('/') + 1));
+            }
+            if (carriedAtlas != null)
+            {
+                this.zip.Replace(carry.TargetAtlas, carriedAtlas);
+                this.RefreshEntryNode(carry.TargetAtlas);
+                report.Add(InteriorAtlas.AtlasFile);
             }
             try
             {

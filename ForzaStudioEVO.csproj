@@ -363,6 +363,28 @@
     <Compile Include="ForzaStudio\NewPart.cs" />
     <Compile Include="ForzaStudio\BodyKitPack.cs" />
     <Compile Include="ForzaStudio\KitAtlas.cs" />
+    <Compile Include="ForzaStudio\InteriorAtlas.cs" />
+    <Compile Include="ForzaStudio\HaltechDash.cs" />
+    <Compile Include="ForzaStudio\HaltechDash.Page.cs" />
+    <Compile Include="ForzaStudio\HaltechDash.Motec.cs" />
+    <Compile Include="ForzaStudio\HaltechDash.Own.cs" />
+    <Compile Include="ForzaStudio\HaltechDash.Race.cs" />
+    <Compile Include="ForzaStudio\HaltechScreen.cs" />
+    <Compile Include="ForzaStudio\HaltechSkin.cs" />
+    <Compile Include="ForzaStudio\HaltechRows.cs" />
+    <Compile Include="ForzaStudio\CabinParts.cs" />
+    <Compile Include="ForzaStudio\CabinPartsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="ForzaStudio\ArchiveEditorForm.CabinParts.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="ForzaStudio\HaltechDashForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="ForzaStudio\ArchiveEditorForm.HaltechDash.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="ForzaStudio\ArchiveEditorForm.BodyKitPack.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -669,6 +691,7 @@
     <EmbeddedResource Include="ForzaStudio\EditorView.hlsl"><LogicalName>EditorView.hlsl</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="ForzaStudio\Textures.hlsl"><LogicalName>Textures.hlsl</LogicalName></EmbeddedResource>
     <Content Include="Resources\Sceneries\*.scenery;Resources\Sceneries\*.jpg"><Link>Sceneries\%(Filename)%(Extension)</Link><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <EmbeddedResource Include="tools\HaltechDash\png\*.png"><LogicalName>HaltechDash.%(Filename)%(Extension)</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="Resources\EnvMap.png">
       <LogicalName>EnvMap.png</LogicalName>
     </EmbeddedResource>
