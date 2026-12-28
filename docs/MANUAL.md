@@ -3,7 +3,8 @@
 ForzaStudio EVO is a modding tool for the Xbox 360 Forza games. It works directly on the game's
 files: you open a game folder or one of its `.zip` archives, change what you need, and save.
 
-> **Version 0.0.10 (beta).** Some features are experimental or not fully tested in game (see
+> **Version 0.0.10, work in progress: not released.** The last stable version is [0.0.9](https://github.com/gandaina/ForzaStudio-EVO/releases/tag/v0.0.9), with a manual of its own in
+> its zip. Some features are experimental or not fully tested in game (see
 > [Known limitations](#13-known-limitations)). Always work on a copy of your game folder.
 
 ## Contents

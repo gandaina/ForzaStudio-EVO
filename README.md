@@ -2,7 +2,10 @@
 
 (Repository: ForzaStudio-EVO, exe: ForzaStudioEVO.exe.)
 
-**Version 0.0.10 (beta).** Modding tool for the Xbox 360 era Forza games: Forza
+> **Work in progress.** The code here is the coming **0.0.10**: still very much unfinished, with many parts not checked in game.
+> **The last stable version is [0.0.9](https://github.com/gandaina/ForzaStudio-EVO/releases/tag/v0.0.9)**: download that one to use the program.
+
+Modding tool for the Xbox 360 era Forza games: Forza
 Motorsport 4 first, then Forza Motorsport 2 and 3 and Forza Horizon 1 and 2.
 
 Edits the game's zip archives directly: `.carbin` car models (OBJ, FBX and glTF export/import,
