@@ -96,3 +96,6 @@ dist/
 
 # HaltechDash: pictures drawn by us
 !tools/HaltechDash/png/*.png
+
+# Python
+__pycache__/

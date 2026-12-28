@@ -2,8 +2,8 @@
 
 (Repository: ForzaStudio-EVO, exe: ForzaStudioEVO.exe.)
 
-**Version 0.0.9 (beta).** Modding tool for the Xbox 360 era Forza games: Forza
-Motorsport 4 first, with Forza Horizon 1 and 2 and Forza Motorsport 2 and 3 as car sources.
+**Version 0.0.10 (beta).** Modding tool for the Xbox 360 era Forza games: Forza
+Motorsport 4 first, then Forza Motorsport 2 and 3 and Forza Horizon 1 and 2.
 
 Edits the game's zip archives directly: `.carbin` car models (OBJ, FBX and glTF export/import,
 part transplant and duplication), `.xds` textures (import, export, creation from
@@ -13,14 +13,16 @@ position, with the game's music and radio in the status bar.
 Ports cars from Forza Horizon, Forza Horizon 2, Forza Motorsport 3 and Forza Motorsport 2 to FM4,
 either into the game's files or as a **DLC package** that leaves the game untouched, for Xenia
 or a modded Xbox 360: see [docs/DLC_PACKAGES.md](docs/DLC_PACKAGES.md). Cars can also be ported
-into Forza Motorsport 3 and Forza Motorsport 2, with DLC packages for those games too; the three
-port windows look and work the same. Other tools: Duplicate
+into Forza Motorsport 3 and Forza Motorsport 2, with DLC packages for those games too, and into the
+files of Forza Horizon 1 and 2. A **Game view** shows the whole car as the game mounts it, in Direct3D 11.
+**Rim packs**, new body parts and body kits put your own models in the upgrade shop. Other tools: Duplicate
 Car with an engine and gearbox of its own, new car makes, change a car's engine sound, car
 performance from the garage's numbers, DLC package validation and installation (FM4, FM3, FM2),
 generated thumbnails, a **Savegame Editor** for the career save of FM2, FM3, FM4, FH1 and FH2
-in Xenia (credits, garage), and adding your own songs. Every window fits a 720p screen.
+in Xenia (credits, level, garage, photos), and adding your own songs. Every window fits a 720p screen.
 
-Some features are experimental (digital dash structure edits, OBJ onto wheels, a new country):
+Some features are experimental (interior displays, seats and steering wheels, body kits, rim packs for
+FM2 / FM3 / FH2, digital dash structure edits, OBJ onto wheels, a new country):
 the list is in [Known limitations](docs/MANUAL.md#13-known-limitations).
 
 User manual: [docs/MANUAL.md](docs/MANUAL.md). Quick start for the beta zip:

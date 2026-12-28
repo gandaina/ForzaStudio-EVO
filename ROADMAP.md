@@ -1,7 +1,6 @@
 # ForzaStudio EVO roadmap
 
-The **goals** of ForzaStudio EVO and where each one stands. Aligned on **2026-12-09**, version **0.0.9**
-(tag `v0.0.9`, 2026-12-09).
+The **goals** of ForzaStudio EVO and where each one stands. Aligned on **2026-12-28**, version **0.0.10**.
 
 This file says *what* and *how far*. The work itself, point by point with dates, is in `TODO.md`.
 
@@ -15,7 +14,7 @@ This file says *what* and *how far*. The work itself, point by point with dates,
 | `UNTESTED.md` | Everything coded and never seen working | current: C2, D5, D5b, D5c, D8, dash editor E1-E4 |
 | `PRERELEASE_TESTING.md` | The FM4 test round of 2026-11-03/10, point by point | closed, history |
 | `task_status.md` | State of the chat of 2026-10-27 | closed, history |
-| `README.md`, `docs/MANUAL.md`, `docs/INSTRUCTIONS.txt` | What the users read | at 0.0.9 |
+| `README.md`, `docs/MANUAL.md`, `docs/INSTRUCTIONS.txt` | What the users read | at 0.0.10 |
 
 **Numbers.** A goal `N` here is topic `N` in `TODO.md` (points `N.m`), for 1 to 16. Three things do not line up, and are
 left as they are because the numbers are used all over the notes:
@@ -26,12 +25,13 @@ left as they are because the numbers are used all over the notes:
 - Tasks named `D-n`, `T-EDn`, `T-Gn` are rows of the `TODO.md` tables (sections 1 and 2a); `ST-0n` are the items of
   Sprint 2 (goal 21), each with its own document.
 
-## 2. Now (2026-12-09, after release 0.0.9)
+## 2. Now (2026-12-28, release 0.0.10)
 
 | | What | Where |
 |---|---|---|
+| 🔧 Now | **In-game checks left by 0.0.10**: interior displays with the corrected fields, seats and steering wheels (E83-E88), Body Kit Pack (E82), Savegame Editor (E81), Add To Opponents (E51), rim packs of FM3 (maker missing), FM2 (rims twice) and FH2, New Part in FM3 and FM2 | `UNTESTED.md` |
 | 🔧 Now | **Rim packs and new parts** (user, 2026-12-16). 1) rims of the game's cars sold in the shop (coded for FM2, FM3, FM4, FH1 and FH2, from the cars of any of the five games, with a 3D preview; E66 and E74, in game pending); 2) empty rims: a placeholder disc to replace with your own model, one colour per LOD (coded for the five games with Import Model..., E75, in game pending); 3) New Part (coded for FM4, FM3, FM2, E76, in game pending; FH needs mod packs first): a bumper, hood... with its nodes in the right carbins (hood: main + `_cockpit`, the others main + `_lod0`), database row and mod pack, the stock shape with an "IMPORT ME" texture as placeholder. On the Supra RZ and the RX-7 97 a new part must go into the body kits' pack (two packs with the same carbin hide each other) | `UNTESTED.md` E66, E74, E75, E76; `E:\DEV\fm4dev\RimPack` |
-| ⏸ Paused | **Direct ports between games, FH1 first** (user, 2026-12-10): every route goes straight from the source game to the target, no FM4 step in between ("so che si tratta di rifare i port ma pazienza, i DB sono molto simili"; "abbiamo specifiche di tutti i carbin nei file *.bt"). Start: a study that designs the direct routes on the `.bt` carbin templates and the database maps, with FH1 (then FH2, the same game) as the first new target. FH open points: FH damage words, header float quads, light flag 02 vs 04, `physicsdefinition.bin` f22-f25 + hull, interior emissive (`interior_emissive_LOD0.xds`), lod0 headlights in the cockpit carbin (day / night), CarAttribs v21, `stripped_*` files. Test folder `FH1_Extracted_DEV` (2026-11-28) | goal 18; `tools/010Templates`, `docs/CARBIN_ALL_GAMES.md`, `docs/FH_vs_FM4_CARBIN.md`, `docs/PORT_ALL_GAMES.md` |
+| ✅ Just closed | **Direct ports between games** (all 20 routes in game 2026-12-12, fixes confirmed 2026-12-15, released in 0.0.10; a few checks left at the end of the document). How it began (user, 2026-12-10): every route goes straight from the source game to the target, no FM4 step in between ("so che si tratta di rifare i port ma pazienza, i DB sono molto simili"; "abbiamo specifiche di tutti i carbin nei file *.bt"). Start: a study that designs the direct routes on the `.bt` carbin templates and the database maps, with FH1 (then FH2, the same game) as the first new target. FH open points: FH damage words, header float quads, light flag 02 vs 04, `physicsdefinition.bin` f22-f25 + hull, interior emissive (`interior_emissive_LOD0.xds`), lod0 headlights in the cockpit carbin (day / night), CarAttribs v21, `stripped_*` files. Test folder `FH1_Extracted_DEV` (2026-11-28) | goal 18; `tools/010Templates`, `docs/CARBIN_ALL_GAMES.md`, `docs/FH_vs_FM4_CARBIN.md`, `docs/PORT_ALL_GAMES.md` |
 | ✅ Just closed | **Consolidation after 0.0.9** (2026-12-10, two rounds, all in game or app): D5b (carattribs offsets drawn as crosses from their anchors, selected value highlighted), D5c, D8, D13, D21, E46 (round 1 KO was a stale exe), E47 (port window colour list: FM4's own cars, `CarPortForm.Fm4Cars`), E48 (FM2 -> FM4 / FM3 ports keep the FM2 car's OWN livery masks, `Fm2Source.OwnLiveryMasks`; USER RULE: masks always from the source), FM2 -> FM4 Lingenfelter re-ported and OK in game. D5 superseded by D5b, E29 superseded by the direct ports, C2 moved to Ideas, E1-E6 stay experimental. D17 had been closed 2026-11-29 | `UNTESTED.md` |
 | ✅ Just closed | **ST-04: the Cars and Checks tools for FM2 and FM3 too** (2026-11-28 -> 2026-12-08, released in 0.0.9): mod packs FM2 / FM3 (FM3 colours added, not replaced), Check and Validate DLC rules for FM2 / FM3 (official packs no longer in error; R8 Community null-car sound = warning, E43), Validate DLC for Installation for FM2 packages (E32), Set Generated Thumbnail FM2 / FM3 (E33), Change Car Sound FM3 / FM2 with the installed DLC as donors (E35, E44). All checked in game 2026-12-08 | `UNTESTED.md` E31-E35, E43, E44; `docs/dlc_validation.md`, `docs/DLC_INSTALL_WIZARD.md` |
 | ✅ Just closed | **Released in 0.0.9 beside ST-04** (2026-12-04 -> 2026-12-08, all checked in game or app 2026-12-08): Savegame Editor FM2-FH2 + FM2 install into the garage (E39, E40, E45, E46), every window fits a 720p screen (E41), Import OBJ per LOD (E42), livery masks generated, brake atlas on every LOD, backfire direction in the EXHAUST tab and in ports, estimated exhaust points (E34, E36, E37), FM4 validator: a replaced game row is a warning (E38), FM3 install updates an earlier port (E30), FM2 data on a renamed port (E28), FM2 stock turbo (D22) | `UNTESTED.md` E28-E46; `docs/MANUAL.md` |
@@ -66,9 +66,9 @@ Status: 🔧 active · 🧪 coded, to test · ⏸ paused · 💤 maybe later · 
 | 15 | **Platform and UI**: an editor that is quick to use; MDI and a recent .NET last | 🔧 | Editor workflow 15.3 done 2026-11-17 (see Now). .NET Framework 4.8 since 2026-11-01. Waiting for a proper release: MDI (15.1), a newer .NET (15.2) | `TODO.md` 15, `docs/UI_WORKFLOW.md` |
 | 16 | **Documentation and community**: a manual, format documents in `docs/`, user reports turned into points | 🔧 | Manual, README and INSTRUCTIONS follow each release (0.0.8: the manual rewritten for the window without menus and the three port windows); bug reports on GitHub Issues since 0.0.2 | `TODO.md` 16, section 5 below |
 | 17 | **A complete game database editor**: every table as easy to reach as cars, tracks and events | ⏸ | Sections for engines, makes, countries, manufacturers and events seen working 2026-11-04; the other tables through the raw view and the SQL console | `TODO.md` NOW 1, `docs/EVENT_RESTRICTIONS.md`, `docs/GAMEDB_SCHEMA.md` |
-| 18 | **Every game to every game.** A car of any Xbox 360 Forza (FM2, FM3, FM4, FH1, FH2) ported to any other, each keeping its own characteristics. One reader and one writer per game | ⏸ | 12 of 20 routes, released in 0.0.8: the four to FM4, the four to FM3, the four to FM2 (all checked in game), each with its port window and DLC package. Left: FH1 / FH2 as targets (8 routes; study written, `FH1_Extracted_DEV` made 2026-11-28). Paused 2026-11-03 as a whole matrix. Groundwork done meanwhile: one description of the `.carbin` of the five games (2026-11-10, D-22) | `docs/PORT_ALL_GAMES.md`, `docs/PORT_FM4_TO_FM3.md`, `docs/CARBIN_ALL_GAMES.md`, `docs/FM3/fm3_conversion.md` |
+| 18 | **Every game to every game.** A car of any Xbox 360 Forza (FM2, FM3, FM4, FH1, FH2) ported to any other, each keeping its own characteristics. One reader and one writer per game | ✅ | All 20 routes, straight from source to target, in game 2026-12-12, released in 0.0.10 (FH1 / FH2: into the game's files, no DLC package). Before that 12 routes, released in 0.0.8: the four to FM4, the four to FM3, the four to FM2 (all checked in game), each with its port window and DLC package. Groundwork done meanwhile: one description of the `.carbin` of the five games (2026-11-10, D-22) | `docs/DIRECT_PORTS.md`, `docs/PORT_ALL_GAMES.md`, `docs/PORT_FM4_TO_FM3.md`, `docs/CARBIN_ALL_GAMES.md`, `docs/FM3/fm3_conversion.md` |
 | 19 | **Model tools in the viewport**: numpad views, live camera editors, collision generation, mesh editor, UV mapper, shader preview | ✅ | Views, live cameras, MESH with sub-object levels, UV mapper and collision closed 2026-11-04; game LOD preview (0.0.6), mesh tools (0.0.7), handles for parts, vertices, edges and faces (2026-11-16). Not checked: the shader viewport window | `TODO.md` NOW 6, D-20, D-21, `docs/VIEWPORT_MESH_UV_SESSION.md`, `docs/UI_WORKFLOW.md` |
-| 20 | **Releases.** Finish and fix, version in the program, clean zip, experimental parts labelled in the documents | 🔧 | Nine so far, section 4 (0.0.9 on 2026-12-09) | `docs/INSTRUCTIONS.txt`, `docs/MANUAL.md` "Known limitations" |
+| 20 | **Releases.** Finish and fix, version in the program, clean zip, experimental parts labelled in the documents | 🔧 | Ten so far, section 4 (0.0.10 on 2026-12-28) | `docs/INSTRUCTIONS.txt`, `docs/MANUAL.md` "Known limitations" |
 | 21 | **Sprint 2: the other games edited in place.** What the editor does for FM4, done inside FM2 and FM3 too | 🔧 | ST-01 material editing ✅ (in game 2026-11-14/15). ST-02 Duplicate Car, DLC and mod packs ✅ (closed 2026-11-15; PI and ratings like each game 2026-11-16/17). ST-03 part import and model editing ✅ (FM4, FM3 and FM2 checked by the user in app and game 2026-11-18 / 21; released in 0.0.8). ST-04 the tools menu (mod packs, DLC checks, install wizard, thumbnails, car sound) for FM2 and FM3 ✅ (in game 2026-12-08; released in 0.0.9) | `docs/ST01_MATERIALS_FM2_FM3.md`, `docs/ST02_DUPLICATE_FM2_FM3.md`, `docs/ST03_PART_IMPORT.md`, `docs/FM2/PI_AND_RATINGS.md`, `docs/FM3/PI_AND_RATINGS.md` |
 
 ## 4. Releases
@@ -84,6 +84,7 @@ Status: 🔧 active · 🧪 coded, to test · ⏸ paused · 💤 maybe later · 
 | 0.0.7 | 2026-11-11 | Mod packs with the car's database, mesh tools, long meshes split by height, carbin formats of every game |
 | 0.0.8 | 2026-11-28 | Ports into FM3 and FM2 with DLC packages for both, the three port windows alike, the editor workflow (no menus, Undo / Redo), model editing and Copy Part in FM2 / FM3 cars, PI and ratings computed like each game, FM2 pack sound and Arcade fixed, FM4 wheels keep their rim morph in FM3 |
 | 0.0.9 | 2026-12-09 | Savegame Editor for FM2, FM3, FM4, FH1, FH2 (credits, garage) and FM2 installs into the garage; the DLC tools for FM2 and FM3 (validation rules, FM2 install, thumbnails, car sound with DLC donors, mod packs); ports: generated livery masks, brake atlas on every LOD, backfire direction and estimated exhaust points, colours from an FM4 car, price, FM3 update of an earlier port, FM2 stock turbo; EXHAUST flame direction; Import OBJ per LOD; every window fits a 720p screen |
+| 0.0.10 | 2026-12-28 | Game view and every 3D view on Direct3D 11; direct ports, Forza Horizon 1 and 2 as targets; rim packs for the five games; New Part; Body Kit Pack; interior displays, seats and steering wheels for FM4; complete Savegame Editor; Add To Opponents; "same cars" material suggestions |
 
 ## 5. Map of `docs/`
 
@@ -113,6 +114,7 @@ Status: 🔧 active · 🧪 coded, to test · ⏸ paused · 💤 maybe later · 
 | `EVENT_RESTRICTIONS.md` | `EventRestrictions.Value` decoded |
 | `MAKE_TITLES.md`, `MAKE_TITLES_DECALS_TEST.md` | The titles and decals of a new make |
 | `DLC_CATALOG.md` (`DlcCatalog.tsv`) | The official DLC packages of each game and their cars |
+| `SAVE_PHOTOS.md` | Photos in the savegames: where each game keeps them, their container |
 | `BENCHMARK_STRING_TABLE.md` | The `Benchmark` string table for packs (analysis, Italian; the install wizard uses it) |
 | `PACK_IDS_SUGGESTION.md` | Suggested offer id and first car id in the pack window |
 | `FM2/PI_AND_RATINGS.md`, `FM3/PI_AND_RATINGS.md`, `FM4/PI_AND_RATINGS.md` | How each game computes PI and the ratings |
@@ -122,6 +124,7 @@ Status: 🔧 active · 🧪 coded, to test · ⏸ paused · 💤 maybe later · 
 | Document | About |
 |---|---|
 | `PORT_ALL_GAMES.md` | Plan of every game to every game (goal 18), the matrix of routes |
+| `DIRECT_PORTS.md` | The direct routes between the five games, their state and checks |
 | `PORT_FM4_TO_FM3.md` | The FM4 → FM3 port, file by file |
 | `FM3/fm3_conversion.md` | Everything the tool does with FM3 |
 | `FM3_GRIP_CM_SPRINGS.md` | Why FM3 / FM2 ports grip too much (research) |
@@ -133,6 +136,7 @@ Status: 🔧 active · 🧪 coded, to test · ⏸ paused · 💤 maybe later · 
 | Document | About |
 |---|---|
 | `ST01_MATERIALS_FM2_FM3.md`, `ST02_DUPLICATE_FM2_FM3.md`, `ST03_PART_IMPORT.md`, `ST03_RESUME_FM2.md` | Sprint 2 (goal 21) |
+| `PIANO_X64.md` | Plan to leave XNA and the 32-bit libraries (Italian) |
 | `UI_WORKFLOW.md` | The editor workflow redesign, steps A to E (`TODO.md` 15.3) |
 | `VIEWPORT_MESH_UV_SESSION.md` | Viewport, mesh editor and UV mapper session of 2026-10-31 (Italian, closed) |
 | `DLC_INSTALL_WIZARD.md` | Validate DLC for Installation: state and tests of 2026-10-31 (Italian) |
@@ -154,6 +158,7 @@ most test harnesses live outside the repository in `E:\DEV\fm4dev\<topic>` on th
 - 2026-11-28 (later): ST-04 added to goal 21 and made Now (the tools menu for FM2 and FM3, mod packs first); the 0.0.8 checks wait beside it.
 - 2026-12-09: release 0.0.9 (section 4). ST-04 closed (all its checks OK in game 2026-12-08); section 2 rewritten: Now is to choose, the checks left open are D13, D17, D21 (DLC pack by hand), E46, E1-E6, E29; the FM2 turbo PI point closed (D22). Goals 20 and 21 brought to 0.0.9.
 - 2026-12-10: Now = consolidation (the open checks in one list + the FM2 -> FM4 Lingenfelter); Next = FH1 / FH2 as port targets; D17 removed from the waiting checks (closed in game 2026-11-29, `UNTESTED.md`). Later the same day: consolidation rounds 1-2 (D5c, D8, D13, D21 closed; E47, E48 and the D5b crosses built), decision "direct ports between games" in section 2.
+- 2026-12-28: release 0.0.10 (section 4). Goal 18 reached; section 2: the in-game checks 0.0.10 ships without.
 
 ## 7. Old → new numbers (before 2026-10-23)
 

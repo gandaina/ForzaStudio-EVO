@@ -1,13 +1,13 @@
-ForzaStudio EVO 0.0.9 - BETA
-============================
+ForzaStudio EVO 0.0.10 - BETA
+=============================
 
 ForzaStudio EVO is a modding tool for the Xbox 360 Forza games (FM4, FH1, FH2;
 FM2 and FM3 partly). It edits the game files in place: car models (.carbin),
 textures (.xds), XML files and the game database. It ports cars between the
-Forza games (from FH1, FH2, FM2, FM3 and FM4 into FM4, FM3 and FM2), into the
-game's files or as a DLC package for Xenia or a modded (RGH/JTAG) Xbox 360.
-It also edits the career savegame (credits, garage) of FM2, FM3, FM4, FH1 and
-FH2 in Xenia.
+five Forza games (FM2, FM3, FM4, FH1, FH2, each into any other), into the
+game's files or, for FM4, FM3 and FM2, as a DLC package for Xenia or a modded
+(RGH/JTAG) Xbox 360. It also edits the career savegame (credits, level,
+garage) of the five games in Xenia.
 
 THIS IS AN EARLY BETA. Expect bugs. Work on a COPY of your game folder,
 never on your only copy.
@@ -21,6 +21,7 @@ The full manual is MANUAL.md (open it with any text editor or a Markdown viewer)
 - A screen of at least 1280 x 720. On a small screen a window larger than
   the screen opens inside it and scrolls: every button stays reachable.
 - .NET Framework 4.8 (already part of Windows 10 and 11).
+- A graphics card with Direct3D 11 (2010 or later).
 - Microsoft XNA Framework Redistributable 3.1 (for the 3D view). If its
   installer asks for .NET Framework 3.5: Control Panel > Programs >
   Turn Windows features on or off > ".NET Framework 3.5 (includes .NET 2.0
@@ -68,6 +69,8 @@ ForzaStudio EVO writes only inside its own folder:
 - ForzaStudio.ini   your folders and all the options
 - bak\              a copy of every file before it is overwritten
                     (switch off with Enabled = off under [Backup] in the ini)
+- Shaders.cache     the 3D view's shaders, made at the first start
+- errors.log, perf.log   problems and timings, for bug reports
 Work folders go to %TEMP%\ForzaStudio (the program cleans them; safe to delete).
 
 
@@ -115,73 +118,57 @@ Use an FM4 folder where these cars were never installed with
 "Install In FM4": an old install hides the pack's version of the car.
 
 
-5. NEW IN 0.0.9
----------------
-Everything below was checked in game or in the program before the release
-(MANUAL.md has the details).
+5. NEW IN 0.0.10
+----------------
+(MANUAL.md has the details. "Seen in game" / "not yet" says what was checked
+before the release; report what you see.)
 
-SAVEGAME EDITOR (Tools > Savegame > Savegame Editor...)
-- Edits the career savegame of FM2, FM3, FM4, FH1 and FH2 in Xenia's profile
-  folder (content\<16 hex digits>, found from the Xenia folder of Settings):
-  credits; the career garage: add a stock car of the game, move a car to
-  another slot or swap two, remove one.
-- Keys: Ins add, Del remove, Ctrl+M move, F5 reload.
-- Every write asks first, is backed up in
-  <profile>\Backup-Forza-Editor\<game>\<date-time>, then read back.
-  Close the game in Xenia before saving (the program asks if Xenia is open).
-- FM2 port window, "Import car into FM2" (not the DLC package): the box
-  "Also add it to my career garage (Xenia profile)" puts the car you install
-  straight into your garage.
+GAME VIEW (Ctrl+G) - seen in the program
+- The whole car as the game mounts it, for FM2, FM3, FM4, FH1 and FH2: rims,
+  tires, brakes, ride height, body kits, installed packs, factory colours,
+  steering, brake lights, headlights (Horizon), turning rims.
+- Sceneries: Grey, Black and White studio, Garage, Mountain road, and the
+  places of the car's own game, read from your copy of it.
+- Every 3D view is drawn with Direct3D 11. The editor's view has a Realistic /
+  Simple button. Models open faster. XNA 3.1 is still needed.
 
-THE TOOLS PANEL NOW WORKS FOR FM2 AND FM3 TOO
-- Check and Validate DLC: FM2 and FM3 packages have their own rules. Rows an
-  official pack repeats or replaces are no longer errors; unlock, track and
-  strings-only packs are recognised; an engine another installed pack carries
-  is shown as "that package must stay installed". FM4: a pack row that
-  replaces a game row (same key) is a warning, because the game replaces it.
-- Validate DLC for Installation: FM2 packages. Car ids go into FM2's free
-  range (659-1000), the offer number, file names, licence masks and string
-  zips follow; a twin of an installed pack is "Already installed".
-- Set Generated Thumbnail: FM2 profile photos and FM2 packages (256 x 128),
-  FM3 packages (512 x 256).
-- Change Car Sound: FM3 and FM2 folders and packages. The cars of the DLC
-  installed in Xenia are sound donors too, marked [DLC] (the car keeps that
-  sound while the pack is installed).
-- Mod packs (list, uninstall) of: FM2 / FM3 as well as FM4. In an FM3 mod
-  pack a changed paint colour is added as a new colour.
+PORTS INTO FORZA HORIZON 1 AND 2 - seen in game
+- Tools > Import car from another Forza, into: FH1 / FH2 takes cars of the
+  other four games. Into the game's files only: no DLC package for these two.
+- Ports go straight from the source game to the target. The only step through
+  FM4 left is an FM2 car into FM3.
+- Crash damage words are converted exactly between the games.
+- Cockpit mirrors of FM2 and traffic cars are set by the port.
+- Lamp and lit interior materials are still to be reviewed by hand.
 
-CAR PORTS
-- Livery masks are generated for cars that have none (Forza Horizon traffic
-  cars, the FH2 Fast & Furious cars). FM4 crashed on such a car before.
-- Generic brakes (cars without brake models): the brake atlas goes on every
-  LOD, so the livery stays in place near and far; disc look (Standard,
-  Drilled, Slotted, Carbon) and calipers' colour, in the FM4 and FM3 windows.
-- Backfire: the flame direction is the source car's, never the donor's; a
-  source car without exhaust points gets points estimated from its exhaust
-  parts (EXHAUST tab to adjust them).
-- "Colours:" in the FM4 window takes the colours of an FM4 car (same make
-  first). Purchase price override in the three windows.
-- FM3: installing a car you ported before UPDATES it (same id) instead of
-  adding a second <name>_FM2 car.
-- FM2 as source: a twin or quad turbo engine keeps its stock turbo (the BMW
-  1M had the PI of a natural engine); the tyre now covers the rim's edge.
-- FM2 and traffic ports: optional digital gauge (Bertone). A double-click on
-  a Review or Materials row opens the Fix material window.
+NEW PARTS FOR THE SHOP
+- Rim packs (Tools > Rim pack for): rims of any of the five games, empty rims
+  and your own models, for every car. Seen in game: FM4 and FH1. FM3: the
+  maker is missing in the shop. FM2: rims show twice and do not always work.
+  FH2: not yet.
+- New Part (PART tab): a new bumper, skirt, hood or wing. Seen in game: FM4
+  (bumper and hood). FM3 and FM2: not yet.
+- Body Kit Pack (FM4), EXPERIMENTAL: body kits of your own in Conversion >
+  Body Kit. Not every point was checked in game.
 
-MODEL EDITOR
-- EXHAUST tab: "Custom flame direction", Yaw / Pitch in degrees with an arrow
-  in the view. The game reads ONE direction per car: every pipe turns.
-- PART tab > Import OBJ: "Into: LOD 1 ... LOD 5". The OBJ goes only into the
-  LODs you tick; the others keep their geometry (a lighter OBJ for the far
-  LODs). A new part exists only at the ticked LODs.
-- UV Mapper: Stretch to 0-1 (Ctrl+Shift+F), U / V arms on the gizmo.
-- Dash view: Export Atlas (the 1280 x 720 page the dash screen maps), FM3
-  dashes.
+INTERIORS OF FM4 CARS (PART tab) - EXPERIMENTAL
+- Add Haltech / MoTeC Display: 21 pages, with weight reduction 2 and 3. Seen
+  in game on one car: rev bar, lights, speed, boost, fuel, lap time. Oil,
+  water, battery and gear were empty; corrected, not seen again yet.
+- Seats / Steering Wheel: pieces of another car or your own model for weight
+  reduction 1, 2, 3. Not seen in game yet.
+- Copy Part: "Bring the donor's interior texture". Not seen in game yet.
 
-SCREENS
-- Every window fits a 720p screen. A window larger than the screen opens
-  inside it and scrolls; panels that do not fit scroll too. Nothing is scaled
-  down, so the text keeps its size.
+SAVEGAME EDITOR - checked on copies of real saves, not every point in game
+- Driver level, experience, car in use, cars of installed packages, Repair,
+  Checks, All fields, Photos (FM2 and FM4), Backups with Restore.
+- Forza Horizon 1 profiles that did not open now open.
+
+DATABASE AND MATERIALS
+- Add To Opponents...: puts a car in the opponents of the events you pick.
+  Not confirmed in game yet.
+- Rename Material: "same cars" suggestions for Horizon materials, from the
+  cars both games share.
 
 
 6. KNOWN PROBLEMS IN THIS BETA
@@ -194,12 +181,16 @@ EXPERIMENTAL (not tested in game, use on a copy):
   export/import: checked with ZModeler 2 (glTF filter) and in game.
 - A new country added with a new make in a pack.
 - Add song needs xma2encode (Xbox 360 SDK, not included).
-- FM2 and FM3 port windows: Import was used by hand for whole ports in 0.0.9;
-  building a DLC pack by hand in the FM3 and FM2 windows not yet.
+- Haltech / MoTeC displays, Seats / Steering Wheel, Body Kit Pack, the
+  donor's interior texture, Add To Opponents (see section 5).
+- Rim packs for FM3 (no maker shown), FM2 (rims twice, not always working)
+  and FH2 (not tried). Put other rims on your cars before you uninstall one.
 - Ports into FM3 and FM2: see "Known limitations" in MANUAL.md.
 
 KNOWN LIMITS:
 - Engine swaps whose sound is on FM4's second disc can crash a race.
+- Savegame Editor: a car whose database rows are installed but whose files are
+  missing is not reported by Checks.
 - Savegame Editor: Xenia profile folders only. A real Xbox 360 save is a
   signed package that would need to be signed again (not done).
 - Backfire: one flame direction per car (the game's rule), not per pipe.
@@ -216,7 +207,7 @@ KNOWN LIMITS:
 ------------------
 Please send:
 - what you did, step by step, and what happened;
-- a screenshot of any error message;
+- a screenshot of any error message, and errors.log if there is one;
 - for a car port: the car, the donor, and port_log.txt (inside the
   converted car zip, or in the Report tab of the port window).
 
@@ -238,6 +229,10 @@ Hex view: Be.HexEditor by Bernhard Elbl (MIT).
 Music playback by vgmstream (https://github.com/vgmstream/vgmstream),
 see vgmstream\COPYING. xds.dll comes from Forza Studio 4.6.
 texconv.exe is from Microsoft DirectXTex (MIT).
+3D views: SharpDX by Alexandre Mutel (MIT). Photographs and ground textures of
+the sceneries: Poly Haven (CC0), see THIRD-PARTY-NOTICES.md.
+Haltech, MoTeC and KFC are trademarks of their owners: the display pages are
+fan-made drawings, not affiliated with or endorsed by them.
 
 ForzaStudio EVO is free software under the GNU GPL v3.0 (see LICENSE).
 Forza is a trademark of Microsoft. This tool is not affiliated with

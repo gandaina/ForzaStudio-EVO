@@ -3,7 +3,7 @@
 ForzaStudio EVO is a modding tool for the Xbox 360 Forza games. It works directly on the game's
 files: you open a game folder or one of its `.zip` archives, change what you need, and save.
 
-> **Version 0.0.9 (beta).** Some features are experimental or not fully tested in game (see
+> **Version 0.0.10 (beta).** Some features are experimental or not fully tested in game (see
 > [Known limitations](#13-known-limitations)). Always work on a copy of your game folder.
 
 ## Contents
@@ -18,7 +18,7 @@ files: you open a game folder or one of its `.zip` archives, change what you nee
 8. [Text and XML files](#8-text-and-xml-files)
 9. [Game database (gamedb.slt)](#9-game-database-gamedbslt)
 10. [Digital dash (.fbf)](#10-digital-dash-fbf)
-11. [Porting cars from Forza Horizon or Forza Motorsport 3 to FM4](#11-porting-cars-from-forza-horizon-or-forza-motorsport-3-to-fm4) (and into FM3 and FM2)
+11. [Porting cars from Forza Horizon or Forza Motorsport 3 to FM4](#11-porting-cars-from-forza-horizon-or-forza-motorsport-3-to-fm4) (and into FM3, FM2, FH1 and FH2)
 12. [Music](#12-music)
 13. [Known limitations](#13-known-limitations)
 14. [Other tools](#14-other-tools)
@@ -32,8 +32,8 @@ files: you open a game folder or one of its `.zip` archives, change what you nee
 | Game | What works |
 |---|---|
 | Forza Motorsport 4 | Everything: models, textures, XML, database, dash view, music, career savegame. Target of car ports. |
-| Forza Horizon 2 | Models, textures, XML, database, music, career savegame. Source for car ports. |
-| Forza Horizon (1) | Textures, XML, database, music, career savegame. Source for car ports. |
+| Forza Horizon 2 | Models, textures, XML, database, music, career savegame. Source and target of car ports (no DLC packages). Rim packs. |
+| Forza Horizon (1) | Textures, XML, database, music, career savegame. Source and target of car ports (no DLC packages). Rim packs. |
 | Forza Motorsport 3 | Models (edited in place: parts, meshes, UVs, OBJ / FBX / glTF), textures, database, music, career savegame. Source and target of car ports, DLC packages; the DLC tools (check, install, thumbnails, car sound, mod packs). |
 | Forza Motorsport 2 | Models (edited in place: parts, meshes, UVs, OBJ / FBX / glTF; one file, LODs 1 to 5), archives, textures, music, career savegame. Source and target of car ports, DLC packages; the DLC tools (check, install, thumbnails, car sound, mod packs). |
 
@@ -104,7 +104,7 @@ The **top bar** holds:
   Package..., Base Game Database (disc 2 packs), Database of This Car.
 - **Tools ▾**: a panel with the tools in groups.
   - **Cars**: Import car from another Forza, Create DLC package, Duplicate Car, Change Car Sound, Car Performance
-    From Game, Copy Dash From Another Car, Mod packs.
+    From Game, Copy Dash From Another Car, Mod packs, Rim pack, Body Kit Pack.
   - **Database**: Database SQL.
   - **Texture**: New Texture from Image.
   - **Checks**: Check Model Format, Check and Validate DLC, Validate DLC for Installation, Set Generated Thumbnail.
@@ -957,9 +957,9 @@ the middle or right mouse button.
 ## 11. Porting cars from Forza Horizon or Forza Motorsport 3 to FM4
 
 In the **Tools ▾** panel, group **Cars**, the rows **Import car from another Forza, into:** (into the game's files)
-and **Create DLC package for:** (into a package) have one button per target game: **FM4**, **FM3**, **FM2**. Both rows
-open the same window for that game. Only the target game is chosen there: the source game is the one you choose in the
-window. This section is about FM4; the FM3 and FM2 windows are at its end. Since 0.0.8 the three windows have the same
+and **Create DLC package for:** (into a package) have one button per target game: **FM4**, **FM3**, **FM2**, and for the
+import also **FH1** and **FH2**. Both rows open the same window for that game. Only the target game is chosen there: the source game is the one you choose in the
+window. This section is about FM4; the windows of the other games are at its end. Since 0.0.8 the three windows have the same
 size and the same arrangement.
 
 The FM4 window converts a Forza Horizon 1, Forza Horizon 2, Forza Motorsport 3 or Forza Motorsport 2 car into FM4. A
@@ -1211,8 +1211,8 @@ The FM4, FM3 and FM2 windows are laid out the same way, in both modes (import an
 ### Porting a car into Forza Motorsport 3
 
 **Tools ▾ > Import car from another Forza, into: FM3** opens the FM3 port window. It takes cars of Forza Motorsport 4,
-Forza Motorsport 2, Forza Horizon and Forza Horizon 2. A Forza Horizon or FM2 car goes through its FM4 form first, so
-the FM4 folder must be set in Tools > Settings (it is read, not written).
+Forza Motorsport 2, Forza Horizon and Forza Horizon 2. For an FM2 car the FM4 folder must be set in Tools > Settings
+too (it is read, not written); Forza Horizon cars go straight to FM3 since 0.0.10.
 
 1. Choose the **Source game**, check the **Forza Motorsport 3** folder and press **Load Cars**. Write to the `_DEV`
    copy of the game: the window starts on it when there is one.
@@ -1228,9 +1228,7 @@ checked first (if it fails, nothing in FM3 changes), then the earlier port is un
 and the new one takes its car id. Only a car this window ported is updated: when FM3 itself, or one of its
 DLC packs, has a car of that name, the port goes beside it as `<name>_FM2` or `<name>_FH`, as before.
 
-For a Forza Horizon or FM2 car the FM4 form needs an FM4 template car, and the FM3 step needs an FM3 one when
-you choose none: picked automatically, they are always cars of the game itself, never a car you ported
-earlier.
+A template car picked automatically is always a car of the game itself, never a car you ported earlier.
 
 A wheel ported from FM4 or Forza Horizon keeps its rim morph, so a rim size upgrade makes it larger in FM3 too (new in
 0.0.8). The names of a ported car use string keys that no DLC pack installed in Xenia uses (new in 0.0.8: a pack's
@@ -1295,6 +1293,20 @@ its banks out. Every pack car is also listed in Arcade.
 
 A car bought in a saved game before a port was installed over it can crash: sell it and buy a new one.
 
+### Porting a car into Forza Horizon 1 or 2
+
+**Tools ▾ > Import car from another Forza, into: FH1** or **FH2** (new in 0.0.10) takes cars of the other four games. There is
+no DLC package for these two games: the car goes into the game's files.
+
+1. Choose the source game's folder and the target folder and press **Load Cars** (F5). Use a copy of the game whose folder name
+   ends in `_DEV`: a folder ending in `_Extracted` is taken for the clean game and is never written.
+2. Pick a car and, if you want, a **template car** for what the car lacks; else the port takes the nearest one.
+3. **Trial Run** (Ctrl+T) writes into a temporary folder only; **Open Trial Folder** (Ctrl+O) shows it.
+4. **Install** (Ctrl+I), with Xenia closed. Every file it replaces is backed up. **Uninstall...** (Ctrl+U) takes a ported car out.
+
+The ports were checked in game without the games' title updates: a title update has a database of its own, which the program
+does not change, so the new car is not in it. Review by hand the materials of the lamps and of the lit parts of the interior.
+
 ## 12. Music
 
 When you open a game folder, ForzaStudio EVO plays that game's music in the status bar:
@@ -1317,6 +1329,17 @@ converted with `xma2encode` from the Xbox 360 SDK, which is Microsoft's and **no
 
 **Experimental: not tested in game, or known to be fragile**
 
+- **Haltech / MoTeC displays** (0.0.10): the MoTeC page was seen in game on one car (rev bar, lights, speed, boost, fuel, rpm,
+  lap time, position). Oil, water, battery and gear were empty there; they were corrected and not seen again yet. The Race LCD,
+  TFT Orange and KFC pages and the display beside the car's own dash (Abarth 500) were not seen in game.
+- **Seats / Steering Wheel** and **Bring the donor's interior texture** (0.0.10): checked on the files, not in game. The open
+  question is whether a second steering wheel turns with the steering.
+- **Body Kit Pack** (0.0.10): checked on the files; not every point was checked in game.
+- **Rim packs** (0.0.10): in game OK for FM4 and FH1. **FM3**: the maker is missing in the shop. **FM2**: the rims show twice and do
+  not always work. **FH2**: not tried.
+- **New Part** (0.0.10): in game OK for FM4 (bumper, hood); FM3 and FM2 not tried.
+- **Add To Opponents...** (0.0.10): not confirmed in game.
+- **Savegame Editor** (0.0.10): level, car in use, Repair and the cars of packages were checked on copies of real saves, not in game.
 - **Digital dash editing** beyond changing a value in place: Duplicate, Delete, Add, and Texts from another
   car's dash (section 10).
 - **Model editing**: OBJ import onto a **wheel** zip, a whole model rebuilt from an OBJ work folder, edited
@@ -1339,7 +1362,8 @@ converted with `xma2encode` from the Xbox 360 SDK, which is Microsoft's and **no
 - Cars from Forza Motorsport 2 cannot use a car of a DLC pack as donor.
 - **Backfire**: one flame direction per car, not per pipe (the game's own rule).
 - **Change Car Sound** with a [DLC] donor: the car keeps the sound only while that DLC is installed.
-- **Savegame Editor**: Xenia profile folders only. A save copied from a real Xbox 360 is a signed package that would
+- **Savegame Editor**: **Checks** looks at the databases, not at the files: a car that has its rows but not its files is not reported.
+  Xenia profile folders only. A save copied from a real Xbox 360 is a signed package that would
   have to be signed again: not done. A car bought in a save before a port was installed over it can crash: sell it
   and buy it again (or remove it with the Savegame Editor and add it again).
 - **Small screens**: the windows scroll on a 720p screen; text and buttons are not scaled down.
@@ -1348,14 +1372,14 @@ converted with `xma2encode` from the Xbox 360 SDK, which is Microsoft's and **no
 
 **Not available yet**
 
-- **Car ports into the Horizon games** (see `PORT_ALL_GAMES.md`). Ports into FM4, FM3 and FM2 exist.
+- **DLC packages, mod packs and New Part for the Horizon games.** Car ports into them write the game's files.
 - **FM2 port window:** the rim size upgrade of a ported wheel does not change its size yet (FM2 has no morph table).
   It has no Open Trial Folder button, because its trial writes no files.
 - **Gauges, Driver and Exhaust tabs on FM2 / FM3 cars** (FM4 header data).
 - **Parts from a lod0, cockpit or brake file into a main model** (LOD 0 into LODs 1 to 5).
 - **Automatic LODs.**
 - **Profile saves** are signed and encrypted, so they cannot be edited in the main window: use the
-  [Savegame Editor](#savegame-editor-tools--savegame-editor) (credits and career garage) for Xenia profiles.
+  [Savegame Editor](#savegame-editor-tools--savegame-editor) for Xenia profiles.
 
 ## 14. Other tools
 
@@ -1363,20 +1387,22 @@ All in the **Tools ▾** panel of the top bar.
 
 | Command | What it does |
 |---|---|
-| **Import car from another Forza, into: FM4 / FM3 / FM2** | Port a car into that game's files. See [Porting cars](#11-porting-cars-from-forza-horizon-or-forza-motorsport-3-to-fm4). |
+| **Import car from another Forza, into: FM4 / FM3 / FM2 / FH1 / FH2** | Port a car into that game's files. See [Porting cars](#11-porting-cars-from-forza-horizon-or-forza-motorsport-3-to-fm4). |
 | **Create DLC package for: FM4 / FM3 / FM2** | Port cars into a DLC package for that game. Same section. |
 | **Copy Dash From Another Car...** | Copy another car's digital dash into the open car zip (experimental). |
 | **Mod packs (list, uninstall) of: FM4 / FM3 / FM2** | The installed mod packs of that game. See [section 3](#game-and-dlc-cars-mod-packs-fm4). |
 | **New Texture from Image...** | A standalone `.xds` from a picture. See [section 7](#7-adding-files-and-new-textures). |
 | **Check Model Format...** | Check an FM4 car model file against the format. |
 | **Duplicate Car...** | See [section 9](#duplicating-a-car-tools--duplicate-car). |
+| **Rim pack (rims in the shop) for: FM2 / FM3 / FM4 / FH1 / FH2** | See [section 9](#rim-packs-cars--rim-pack-for-fm2-fm3-fm4-fh1-fh2). |
+| **Body Kit Pack (FM4)...** | See [section 9](#body-kits-cars--body-kit-pack-fm4). |
 | **Database SQL...** | One checked SQL statement on the open database. |
 | **Car Performance From Game...** | Type the PI and bars the garage shows for a car. |
 | **Change Car Sound...** | Give a car another car's engine sound, in FM4, FM3 or FM2 (FM3 / FM2: DLC cars as donors). See [section 9](#change-car-sound-tools--change-car-sound). |
 | **Check and Validate DLC...** | Check an FM4, FM3 or FM2 DLC package without changing it. See [section 11](#way-1-dlc-package-for-xenia-recommended). |
 | **Validate DLC for Installation...** | Make an FM4 or FM2 pack fit the packs already installed in Xenia (ids, names, thumbnails, offer, strings), then install it. Use it when a pack was built against other installed packs. |
 | **Set Generated Thumbnail...** | Replace a car's Xenia thumbnail with a photo you took in the game (FM4, FM3, FM2). See [section 9](#settings-and-thumbnails). |
-| **Savegame Editor...** | Credits and career garage of FM2, FM3, FM4, FH1 and FH2 in a Xenia profile. See below. |
+| **Savegame Editor...** | Credits, driver level, garage, photos and checks of the FM2, FM3, FM4, FH1 and FH2 saves in a Xenia profile. See below. |
 | **Settings...** | Folders and options. |
 | **Pay Respects** (on the top bar, at the right) | The original Forza Studio 4.6 window, kept as a tribute. |
 
@@ -1453,6 +1479,7 @@ ForzaStudio EVO writes only these files:
 |---|---|
 | `ForzaStudio.ini` (next to the exe) | All the settings: folders, language, music, viewer, port rules, generic upgrades, backup switch |
 | `bak\` (next to the exe) | A copy of every file before it is overwritten (can be switched off) |
+| `Shaders.cache`, `errors.log`, `perf.log` (next to the exe) | The compiled shaders of the 3D views; problems; timings (`Perf.Log = 0` in `[App]` turns the last off) |
 | `%TEMP%\ForzaStudio\` | Work folders of the port, of opened DLC packages and of previews; cleaned up by the program, safe to delete |
 | The files you save | In the game folder you opened |
 | `Xenia\content\...` | DLC packages you build |
