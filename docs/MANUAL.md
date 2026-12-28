@@ -1346,15 +1346,47 @@ signature, and writes them back the same way.
 
 - **Game**: FM2, FM3, FM4, FH1 or FH2. **Xenia profile**: the profile folders found next to the Xenia folder of
   Tools > Settings > Folders (the folder name is 16 hex digits, e.g. `E0300000446B4F63`); **Folder...** picks one by
-  hand. Both are remembered.
-- **CREDITS**: the balance; type a new one (0 to 999,999,999) and press **Save Credits**.
-- **Cars of <game>** (left): the game's cars, from the `gamedb.slt` of the game folder set in Settings (the `_DEV`
-  copy). Type in the box to filter by id or name. Cars you already own are dimmed. **Add to Garage** (**Ins**, or a
-  double-click) adds the selected car as a new stock car: its stock parts, stats and colour, no tuning, no history.
-- **Career garage** (right): slot, id and name of each car. **Move Slot...** (**Ctrl+M**) moves the car to an empty
-  slot, or swaps it with the car in that slot; its thumbnail and livery files move with it and the profile's car in
-  use follows. **Remove** (**Del**) takes the car out with its bought parts: not the car in use, not the last car.
-- **Reload** (**F5**) reads the files again. **Open Backups** opens the backup folder.
+  hand.
+- **Game folder**: the copy of the game Xenia starts. The list holds the folder of Settings and its neighbour with or
+  without `_DEV`; the one without comes first. The program reads its cars, those of the title update and those of the
+  packages installed in Xenia. All three choices are remembered.
+- **The line under them** says whether the save is fine. Red = a problem, first of all a **car in use that is no longer
+  installed**: the game does not start the career. **Repair...** takes out the cars the game no longer has and puts the
+  player in the first installed one. To keep such a car, install its package again instead.
+- **Reload** (**F5**) reads everything again: use it after installing or removing a package.
+
+**Career**: credits (0 to 999,999,999), **driver level**, experience and the **car in use**. Level and experience go
+together: a new level takes its lowest points, new points give their level (FM2 keeps no experience: its career winnings
+take that place). **Mark the gift cars...** (FM4, FH1, FH2) also writes the last level whose gift cars were given.
+**Save Career** (**Ctrl+S**) writes only what changed.
+
+**Garage**
+
+- Left, the **cars of the game** and where each comes from (Game, Title update, a package). Type in the box to filter by
+  id, name or package. Cars you already own are dimmed. **Add to Garage** (**Ins**, or a double-click) adds the selected
+  cars as new stock cars: stock parts, stats and colour, no tuning, no history. FM2 has no stock figures for most cars of
+  its packages: those are refused.
+- Right, the **career garage**: green = the car in use, red = not installed. **Drive This Car** (**Ctrl+D**, or a
+  double-click) makes it the car in use. **Move Slot...** (**Ctrl+M**) moves it to an empty slot, or swaps it with the
+  car in that slot; its thumbnail and livery files move with it and the car in use follows. **Remove** (**Del**) takes
+  the selected cars out with their bought parts; when the car in use goes, another one takes its place. The last car stays.
+
+**Checks**: the signature, the garage database, every car against the installed ones, the car in use, missing thumbnails
+and liveries, parts of cars no longer there, level against experience, packages that could not be read.
+
+**All fields**: every value of the profile's first block (statistics, options, assists). Pick one, type the new value,
+**Set**, then **Save Fields** (**Ctrl+S**). The program checks that a value fits its type, not that it makes sense to the game.
+
+**Photos**: the photos the game saved in the profile, read only. Thumbnails on the left, the selected photo and what its
+metadata says on the right (FM2: track and date; FM4: gamertag). **Export...** / **Export All...** write them as JPEG,
+exactly as the game saved them (FM2 and FM4: 1280 x 720), named `<game>_<date>_<folder>.jpg`; a double-click opens one
+in the Windows viewer, **Open Folder** shows the file in the profile. FM2 keeps them as plain JPEG
+(`SavedPhotos\<n>\photo`), FM4 encrypts them (`photo\vs<n>\image@...`, with a plain thumbnail next to it); the
+program opens them only when the signature matches. FM3, FH1 and FH2 are read the same way but not tested yet
+(`docs/SAVE_PHOTOS.md`).
+
+**Backups**: the copies made before each write, newest first. **Restore...** puts one back (a backup holds only the files
+that write was about to change); the present files are backed up first. **Open Folder** opens the backup folder.
 
 **Safety**
 

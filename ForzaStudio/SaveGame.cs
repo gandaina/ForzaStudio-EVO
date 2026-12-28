@@ -28,6 +28,8 @@ namespace ForzaStudio
             public int GarageAesRotation, GarageAesStep, GarageMacRotation, GarageMacStep;
         }
 
+        // FH1 signs the profile with the same text as FH2 (2026-12-24, checked on a real save; the Python tool had another one, so
+        // FH1's profile never opened).
         private static readonly Dictionary<string, Keys> Formats = new Dictionary<string, Keys>
         {
             { "FM2", new Keys { Aes = "1e22866211760b113054097c1ebc59eb", Mac = "7ae7107e39cf3fff1d33876273698fdf",
@@ -39,7 +41,7 @@ namespace ForzaStudio
             { "FM4", new Keys { Aes = "b4eb7fb9a9ac0592ab8e42abcc61d0c0", Mac = "82f41a4f034565012f739c4d8e63a91fb92b9d4ee1119147d43cc6883fc7fc70",
                 GarageAes = "ba240e38e9fdb3c10d3a7f7901cdada4", GarageAesRotation = 3, GarageAesStep = 0,
                 GarageMac = "b60f93913c1c57112521600c6efb73b93136b3f8a5b16f567f0f3460d5161a6f", GarageMacRotation = 2, GarageMacStep = 0 } },
-            { "FH1", new Keys { Aes = "20756e61626c6520746f20636f6e6e65", Mac = "44756520746f20636f6e666c696374696e67204e41542073657474696e67732c",
+            { "FH1", new Keys { Aes = "20756e61626c6520746f20636f6e6e65", Mac = "706c61796572277320636f6e736f6c6520617420746869732074696d652e0044",
                 GarageAes = "20617420746869732074696d652e0044", GarageAesRotation = 3, GarageAesStep = 2,
                 GarageMac = "637420746f20746865206f7468657220706c61796572277320636f6e736f6c65", GarageMacRotation = 7, GarageMacStep = 2 } },
             { "FH2", new Keys { Aes = "20756e61626c6520746f20636f6e6e65", Mac = "706c61796572277320636f6e736f6c6520617420746869732074696d652e0044",
@@ -142,30 +144,19 @@ namespace ForzaStudio
             return new SaveContainer(this.game, this.xuid, raw, this.garage);
         }
 
-        // A profile field "<u32 length><name><u32 32><u32 0><u8 3>" followed by its u32 value: its value's offset.
+        // A 4-byte field of the career (the profile's "Main" group): its value's offset. Read through the tree: FM2 has a
+        // second "Level" in its "Arcade" group.
         public int Field(string name)
         {
-            byte[] marker = Marker(name);
-            int at = IndexOf(this.Body, marker, 0);
-            SaveGame.Require(at >= 0 && IndexOf(this.Body, marker, at + 1) < 0, "Profile field not recognised: " + name);
-            return at + marker.Length;
+            ProfileTree.Node node = ProfileTree.Read(this.Body).Find("Main/" + name);
+            SaveGame.Require(node != null && node.Size == 4, "Profile field not recognised: " + name);
+            return node.Offset;
         }
 
         public bool HasField(string name)
         {
-            return IndexOf(this.Body, Marker(name), 0) >= 0;
-        }
-
-        private static byte[] Marker(string name)
-        {
-            byte[] text = Encoding.ASCII.GetBytes(name);
-            byte[] marker = new byte[4 + text.Length + 9];
-            PutBigEndian(marker, 0, (uint) text.Length);
-            Buffer.BlockCopy(text, 0, marker, 4, text.Length);
-            PutBigEndian(marker, 4 + text.Length, 32);
-            PutBigEndian(marker, 8 + text.Length, 0);
-            marker[12 + text.Length] = 3;
-            return marker;
+            ProfileTree.Node node = ProfileTree.Read(this.Body).Find("Main/" + name);
+            return node != null && node.Size == 4;
         }
 
         private static byte[] Derive(string hex, byte[] owner, int rotation, int step)
@@ -288,7 +279,7 @@ namespace ForzaStudio
     }
 
     // One game's savegame in a Xenia profile folder (content\<XUID>): credits, the career garage.
-    public sealed class SaveGame
+    public sealed partial class SaveGame
     {
         public static readonly string[] Games = { "FM2", "FM3", "FM4", "FH1", "FH2" };
 
@@ -460,59 +451,6 @@ namespace ForzaStudio
             }
         }
 
-        // Adds the stock car carId (from the game's gamedb.slt) to the garage. Returns the slot; backup = its folder.
-        public long Add(string gameDb, long carId, out string backup)
-        {
-            using (this.Lock())
-            {
-                string path;
-                SaveContainer garage = this.Read(true, out path);
-                using (SqliteDatabase db = UnpackDb(garage.Body))
-                using (SqliteDatabase catalog = SqliteDatabase.FromBytes(File.ReadAllBytes(gameDb)))
-                {
-                    Require(db.Scalar("SELECT 1 FROM Career_Garage WHERE CarId = ?", carId) == null, "This car is already in the garage.");
-                    long slot = Convert.ToInt64(db.Scalar("SELECT coalesce(max(Id), 0) + 1 FROM Career_Garage"));
-                    if (db.Scalar("SELECT 1 FROM sqlite_master WHERE name = 'LastUsedGarageId'") != null)
-                    {
-                        SqliteDatabase.Result last = db.Query("SELECT * FROM LastUsedGarageId");
-                        Require(last.Rows.Count == 1 && last.Columns.Length == 1, "Garage counter (LastUsedGarageId) not recognised.");
-                        slot = Math.Max(slot, Convert.ToInt64(last.Rows[0][0]) + 1);
-                        db.Execute("UPDATE LastUsedGarageId SET " + SqliteDatabase.Quote(last.Columns[0]) + " = ?", slot);
-                    }
-                    List<KeyValuePair<string, object>> row = SaveStockCar.Row(db, catalog, this.Game, carId, slot);
-                    List<string> names = row.ConvertAll<string>(delegate(KeyValuePair<string, object> p) { return SqliteDatabase.Quote(p.Key); });
-                    List<string> marks = row.ConvertAll<string>(delegate(KeyValuePair<string, object> p) { return "?"; });
-                    List<object> values = row.ConvertAll<object>(delegate(KeyValuePair<string, object> p) { return p.Value; });
-                    db.Execute("INSERT INTO Career_Garage (" + string.Join(", ", names.ToArray()) + ") VALUES (" + string.Join(", ", marks.ToArray()) + ")", values.ToArray());
-                    Require(Convert.ToInt64(db.Scalar("SELECT CarId FROM Career_Garage WHERE Id = ?", slot)) == carId, "The new garage row did not read back.");
-                    backup = this.WriteGarage(path, garage, db);
-                    return slot;
-                }
-            }
-        }
-
-        // Removes the car of a slot (and its bought parts). Not the car in use, not the last one.
-        public string Remove(long slot, long carId)
-        {
-            using (this.Lock())
-            {
-                string profilePath;
-                SaveContainer profile = this.Read(false, out profilePath);
-                long active = SaveContainer.BigEndian(profile.Body, profile.Field("CareerCar"));
-                Require(slot != active, "This car is in use: pick another car in the game, save, close the game, then try again.");
-                string path;
-                SaveContainer garage = this.Read(true, out path);
-                using (SqliteDatabase db = UnpackDb(garage.Body))
-                {
-                    Require(Convert.ToInt64(db.Scalar("SELECT count(*) FROM Career_Garage")) > 1, "The garage must keep at least one car.");
-                    Require(db.Execute("DELETE FROM Career_Garage WHERE Id = ? AND CarId = ?", slot, carId) == 1, "The slot changed: reload the garage.");
-                    db.Execute("DELETE FROM Career_PurchasedParts WHERE GarageId = ?", slot);
-                    Require(SaveContainer.Same(File.ReadAllBytes(profilePath), profile.Raw), "The profile changed: reload the garage.");
-                    return this.WriteGarage(path, garage, db);
-                }
-            }
-        }
-
         // Moves the car of slot source to target, or swaps it with expected (the car shown in target; null = empty).
         // Garage, bought parts, thumbnail and livery files and the profile's car fields change together, through the
         // journal: an interrupted move is put back on the next read.
@@ -544,12 +482,12 @@ namespace ForzaStudio
                     {
                         moves[target] = source;
                     }
-                    foreach (string[] t in new string[][] { new string[] { "Career_Garage", "Id" }, new string[] { "Career_PurchasedParts", "GarageId" } })
+                    foreach (string[] t in SlotTables(db))
                     {
-                        string table = t[0], column = t[1];
-                        if (!expected.HasValue && table == "Career_PurchasedParts")
+                        string table = SqliteDatabase.Quote(t[0]), column = SqliteDatabase.Quote(t[1]);
+                        if (!expected.HasValue && t[0] != "Career_Garage")
                         {
-                            Require(db.Scalar("SELECT 1 FROM Career_PurchasedParts WHERE GarageId = ?", target) == null, "The target slot has bought parts without a car.");
+                            Require(db.Scalar("SELECT 1 FROM " + table + " WHERE " + column + " = ?", target) == null, "The target slot has bought parts without a car.");
                         }
                         Require(db.Scalar("SELECT 1 FROM " + table + " WHERE " + column + " = -1") == null, "Temporary slot -1 already in use.");
                         db.Execute("UPDATE " + table + " SET " + column + " = -1 WHERE " + column + " = ?", source);
@@ -1045,7 +983,9 @@ namespace ForzaStudio
             bool early = game == "FM2";
             string carTable = early ? "StockGarage" : "Data_Car";
             SqliteDatabase.Result found = catalog.Query("SELECT * FROM " + SqliteDatabase.Quote(carTable) + " WHERE Id = ?", carId);
-            SaveGame.Require(found.Rows.Count > 0, "Car " + carId + " is not in " + carTable + ".");
+            SaveGame.Require(found.Rows.Count > 0, early
+                ? "FM2 has no stock figures for car " + carId + " (StockGarage), as for most cars of its packages: buy it in the game instead."
+                : "Car " + carId + " is not in " + carTable + ".");
             Dictionary<string, object> car = RowOf(found, 0);
             List<string> cols = new List<string>();
             foreach (object[] r in db.Query("PRAGMA table_info(Career_Garage)").Rows)
