@@ -361,6 +361,17 @@
     <Compile Include="ForzaStudio\RimModel.cs" />
     <Compile Include="ForzaStudio\RimPictures.cs" />
     <Compile Include="ForzaStudio\NewPart.cs" />
+    <Compile Include="ForzaStudio\BodyKitPack.cs" />
+    <Compile Include="ForzaStudio\KitAtlas.cs" />
+    <Compile Include="ForzaStudio\ArchiveEditorForm.BodyKitPack.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="ForzaStudio\BodyKitPackForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="ForzaStudio\KitModelForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="ForzaStudio\NewPartForm.cs" />
     <Compile Include="ForzaStudio\ArchiveEditorForm.NewPart.cs" />
     <Compile Include="ForzaStudio\RimModelForm.cs">

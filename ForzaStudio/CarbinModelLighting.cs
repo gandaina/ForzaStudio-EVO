@@ -27,7 +27,33 @@ namespace ForzaStudio
         {
             internal Fm2CarbinModel.LightModel Model;
             internal Dictionary<string, HashSet<string>> Kept = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+            // FinishLighting computes this part alone, but for the vertices it has in 'before' already (body kits: their parts are not
+            // in the stock car the state was made on).
+            internal void KeepOnly(CarbinModel before, string part)
+            {
+                this.Only = part;
+                this.Kept.Clear();
+                foreach (Section section in before.Sections)
+                {
+                    if (section.Name.Equals(part, StringComparison.OrdinalIgnoreCase))
+                    {
+                        VertexBuffer buffer = (before.LightSceneLod() == 0) ? section.Lod0 : section.Lod;
+                        HashSet<string> keys = new HashSet<string>();
+                        for (int v = 0; LightOffset(section, buffer) >= 0 && v < buffer.Count; v++)
+                        {
+                            keys.Add(LightKey(buffer, v));
+                        }
+                        this.Kept[section.Name] = keys;
+                    }
+                }
+            }
+
+            internal string Only;
         }
+
+        // The parts on the car while the light is computed (a body kit's); null: the stock ones (LightStock).
+        internal HashSet<string> LightSeen;
 
         // Where a vertex of this buffer holds the 4 values; -1: none (FH 28-byte vertices hold SNORM8, FM3 brakes none).
         private static int LightOffset(Section section, VertexBuffer buffer)
@@ -102,6 +128,11 @@ namespace ForzaStudio
                 {
                     continue;
                 }
+                if (this.LightSeen != null)
+                {
+                    stock[p] = this.LightSeen.Contains(this.Sections[p].Name);
+                    continue;
+                }
                 string group = Fm2CarbinModel.VariantGroup(this.Sections[p].Name);
                 int size = 0, first = -1, a = -1;
                 for (int q = 0; q < this.Sections.Count; q++)
@@ -174,7 +205,7 @@ namespace ForzaStudio
         {
             Fm2CarbinModel.LightScene scene = new Fm2CarbinModel.LightScene();
             bool[] stock = this.LightStock();
-            string slot = (standIn != null) ? Fm2CarbinModel.VariantGroup(standIn.Name) : null;
+            string slot = (standIn != null && this.LightSeen == null) ? Fm2CarbinModel.VariantGroup(standIn.Name) : null;
             for (int p = 0; p < this.Sections.Count; p++)
             {
                 Section section = this.Sections[p];
@@ -264,7 +295,7 @@ namespace ForzaStudio
             int total = 0, parts = 0;
             foreach (Section section in this.Sections)
             {
-                if (LightSkipped(section))
+                if (LightSkipped(section) || (state.Only != null && !section.Name.Equals(state.Only, StringComparison.OrdinalIgnoreCase)))
                 {
                     continue;
                 }

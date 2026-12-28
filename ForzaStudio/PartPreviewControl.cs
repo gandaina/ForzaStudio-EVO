@@ -81,8 +81,13 @@ namespace ForzaStudio
         // The car's main model with a texture on each mesh (textureFor: the material's colour texture, or null).
         public void LoadModel(string name, byte[] data, Func<string, Dictionary<string, float[]>> settingsFor, TextureFor textureFor)
         {
+            this.LoadModel(name, data, settingsFor, textureFor, null, null);
+        }
+
+        public void LoadModel(string name, byte[] data, Func<string, Dictionary<string, float[]>> settingsFor, TextureFor textureFor, string moreName, byte[] moreData)
+        {
             this.textureFor = textureFor;
-            this.LoadModel(name, data, settingsFor);
+            this.LoadModel(name, data, settingsFor, moreName, moreData);
         }
 
         // The meshes of these parts drawn with material 'material' (its shader look, settings and texture) in place of
@@ -176,6 +181,13 @@ namespace ForzaStudio
         // technique's shadersettings values (the viewport's material look); may be null.
         public void LoadModel(string name, byte[] data, Func<string, Dictionary<string, float[]>> settingsFor)
         {
+            this.LoadModel(name, data, settingsFor, null, null);
+        }
+
+        // 'moreData' (null: none): a second file of the same car, for the parts the first one does not have (at LOD 0 the hood, the
+        // windscreen and the mirrors are in the _cockpit file).
+        public void LoadModel(string name, byte[] data, Func<string, Dictionary<string, float[]>> settingsFor, string moreName, byte[] moreData)
+        {
             this.DisposeMeshes();
             this.otherLod.Clear();
             this.settingsFor = settingsFor;
@@ -185,10 +197,19 @@ namespace ForzaStudio
             TreeNode root = new TreeNode("car");
             Vector3 min = new Vector3(float.MaxValue), max = new Vector3(float.MinValue);
             using (ForzaCarBin bin = new ForzaCarBin(name, data))
+            using (ForzaCarBin more = (moreData == null) ? null : new ForzaCarBin(moreName, moreData))
             {
-                for (int s = 0; s < bin.Sections.Length; s++)
+                List<ForzaCarSection> sections = new List<ForzaCarSection>(bin.Sections);
+                foreach (ForzaCarSection extra in (more == null) ? new ForzaCarSection[0] : more.Sections)
                 {
-                    ForzaCarSection section = bin.Sections[s];
+                    if (!Array.Exists(bin.Sections, delegate(ForzaCarSection own) { return own.Name.Equals(extra.Name, StringComparison.OrdinalIgnoreCase); }))
+                    {
+                        sections.Add(extra);
+                    }
+                }
+                for (int s = 0; s < sections.Count; s++)
+                {
+                    ForzaCarSection section = sections[s];
                     int best = int.MaxValue;
                     int bestAboveZero = int.MaxValue;
                     foreach (ForzaCarSubSection sub in section.SubSections)
@@ -266,6 +287,11 @@ namespace ForzaStudio
             }
             this.models.Nodes.Clear();
             this.models.Nodes.Add(root);
+            if (this.KeepView && this.turned)
+            {
+                this.ApplyPartOnly(false);
+                return;
+            }
             if (this.partMeshes.Count > 0)
             {
                 this.center = (min + max) * 0.5f;
@@ -303,16 +329,72 @@ namespace ForzaStudio
             this.ApplyPartOnly(this.partOnlyBox.Checked);
         }
 
+        // Seats / steering wheel window (user 2026-12-26): a model loaded again leaves the view where the user put it.
+        public bool KeepView;
+        public bool PlainSelected;          // ShowOnly: the orange part without its texture (orange on black cloth stays black)
+        private bool turned;
+
+        // These parts framed, now and with F, seen in that direction (degrees; azimuth 270: toward -Z, the nose of an FM4 car). near
+        // under 1: closer than it takes to see them whole, so the view is inside the cabin.
+        public void FrameParts(ICollection<string> names, float azimuth, float elevation, float near)
+        {
+            this.EnsureScene();
+            if (this.scene != null)
+            {
+                this.scene.Camera.LookTo(new Vector2(MathHelper.ToRadians(azimuth), MathHelper.ToRadians(elevation)));
+            }
+            Vector3 min = new Vector3(float.MaxValue), max = new Vector3(float.MinValue);
+            foreach (KeyValuePair<string, Microsoft.Xna.Framework.BoundingBox> part in this.partBounds)
+            {
+                if (names.Contains(part.Key))
+                {
+                    min = Vector3.Min(min, part.Value.Min);
+                    max = Vector3.Max(max, part.Value.Max);
+                }
+            }
+            if (min.X <= max.X)
+            {
+                this.carCenter = (min + max) * 0.5f;
+                this.carRadius = Math.Max(0.02f, (max - min).Length() * 0.5f * near);
+                this.FrameView();
+                this.Redraw();
+            }
+        }
+
+        private HashSet<string> seen;       // ShowOnly: the parts drawn; null: all of them ("Part only" decides)
+
+        // Only these parts, one of them in orange (body kits: what the game would show with the kit on). The view stays where it is.
+        public void ShowOnly(IEnumerable<string> names, string selected)
+        {
+            this.seen = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            this.partOnlyBox.Visible = false;
+            this.frameButton.Left = 6;
+            this.note.Text = "  Drag: turn   Middle drag: move   Wheel: zoom   F: frame";
+            foreach (KeyValuePair<string, List<ForzaMesh>> pair in this.partMeshes)
+            {
+                foreach (ForzaMesh mesh in pair.Value)
+                {
+                    mesh.Selected = selected != null && pair.Key.Equals(selected, StringComparison.OrdinalIgnoreCase);
+                    System.Drawing.Bitmap image;
+                    if (this.PlainSelected && this.scene != null && this.meshImages.TryGetValue(mesh, out image))
+                    {
+                        this.scene.SetMeshTexture(mesh, mesh.Selected ? null : image);
+                    }
+                }
+            }
+            this.ApplyPartOnly(false);
+        }
+
         // Hides every part but the chosen ones while "Part only" is on (nothing chosen = whole car), then frames.
         private void ApplyPartOnly(bool frame)
         {
-            bool only = this.partOnlyBox.Checked && this.HasChosenMesh();
+            bool only = this.seen == null && this.partOnlyBox.Checked && this.HasChosenMesh();
             foreach (KeyValuePair<string, List<ForzaMesh>> pair in this.partMeshes)
             {
                 foreach (ForzaMesh mesh in pair.Value)
                 {
                     // another LOD's mesh: only when it is the row's material, never over the car's own LOD
-                    mesh.Hidden = this.otherLod.Contains(mesh) ? !(only && this.Shown(pair.Key, mesh)) : (only && !this.Shown(pair.Key, mesh));
+                    mesh.Hidden = this.otherLod.Contains(mesh) ? !(only && this.Shown(pair.Key, mesh)) : ((only && !this.Shown(pair.Key, mesh)) || (this.seen != null && !this.seen.Contains(pair.Key)));
                 }
             }
             if (frame)
@@ -378,7 +460,7 @@ namespace ForzaStudio
             {
                 return;
             }
-            if (e.KeyCode == Keys.I)
+            if (e.KeyCode == Keys.I && this.seen == null)
             {
                 this.partOnlyBox.Checked = !this.partOnlyBox.Checked;
                 e.Handled = true;
@@ -415,6 +497,7 @@ namespace ForzaStudio
                 this.scene.Camera.FocusOn(this.center, this.radius);
                 // three-quarter view, a little from above
                 this.scene.Camera.Orbit(MathHelper.ToRadians(-35f), MathHelper.ToRadians(-20f), this.center);
+                this.turned = true;
             }
         }
 

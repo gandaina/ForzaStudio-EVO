@@ -327,6 +327,14 @@ namespace ForzaStudio
                 this.SetStatus(car.Media + ": copy saved, mod pack NOT written yet (close the game in Xenia, then Save again).");
                 return false;
             }
+            string kits = KitPackOf(car.Content, car.Media);
+            if (kits != null && MessageBox.Show(this, "The body kit pack \"" + kits + "\" is installed for this car. The game shows only one package per car, so the kits and this mod pack would not both be seen.\n\nWrite the mod pack anyway?",
+                "Mod Pack", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+            {
+                car.Pending = true;
+                this.SetStatus(car.Media + ": copy saved, mod pack NOT written (a body kit pack is installed for this car).");
+                return false;
+            }
             try
             {
                 Cursor.Current = Cursors.WaitCursor;

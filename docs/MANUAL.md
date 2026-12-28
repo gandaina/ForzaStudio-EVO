@@ -807,6 +807,28 @@ FM3 loads all the rims of a maker when you open it in the shop: keep it under ab
 
 **Uninstall...** removes the opened pack. Put other rims on your cars before you uninstall a pack.
 
+### Body kits (Cars > Body Kit Pack (FM4))
+
+Adds body kits to one car of FM4, in the upgrade shop under **Conversion > Body Kit**, in a DLC package of their own. The game's files are
+not changed. The game shows only one package per car: the window tells when another one already changes it.
+
+1. **Choose Car...** lists the cars of the game and of the installed packages. **Open** opens a kit pack again.
+2. **Empty Kit...** asks a name, a maker and the parts the kit has of its own. Each starts as a copy of the car's part, with IMPORT ME written on it.
+3. Name, description, maker, price and the two tracks (distance between the outer faces of the tyres, in metres) are changed in the list on
+   top. **Names** tells how much of the room the game has for the names of the parts is taken.
+4. The list below says, part by part, what is seen with the kit: the car's own (**Stock**), the kit's (**Of the kit**) or nothing (**Hidden**).
+   The car with the kit on is shown on the right at LOD 0.
+   A kit with a wing of its own: a rear wing bought in the shop takes its place, the stock wing gives it back.
+5. **Export Part...** writes a part as an OBJ at its place on the car, to work on. **Import Model...** puts your OBJ, FBX or glTF in the part:
+   - each material of the file becomes a material of the car. **body** is the paint of the player;
+   - **Colour / picture** gives a material a colour or a picture of yours. They are written into free places of the car's texture, so they
+     are seen at every LOD. An OBJ brings those of its .mtl by itself; with FBX and glTF pick them there. The room depends on the car:
+     the window tells when a picture had to be made smaller;
+   - the baked light (ambient occlusion) of the new part is computed on the car with the kit on, as the game's own parts have it;
+   - of a whole car exported by the editor, only this part at its best LOD is read;
+   - for lighter models far away, import again with only some LODs ticked.
+6. **Build DLC Package** (with the game closed) writes the pack into Xenia. **Uninstall...** removes it: take its kits off your cars first.
+
 ### Duplicating a car (Tools > Duplicate Car)
 
 A wizard that copies any FM4 car under a name of its own, with a new Id, new names in every language, a copy of its zip,

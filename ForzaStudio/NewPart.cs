@@ -45,7 +45,7 @@ namespace ForzaStudio
 
         #region Letters
 
-        private static List<string> Names(byte[] carbin)
+        internal static List<string> Names(byte[] carbin)
         {
             List<string> names = new List<string>();
             if (CarModelFolder.IsMotorsport2(carbin))
@@ -228,13 +228,40 @@ namespace ForzaStudio
             return any ? carbin : null;
         }
 
-        private static byte[] WithSign(byte[] carbin, string part, string made)
+        // The parts the sign has a place on (Write).
+        internal static bool HasSignPlace(string part)
         {
-            CarbinModel names = PartObjImport.Names(carbin);
-            CarbinModel.Section section = names.Find(made);
+            return Array.IndexOf(new string[] { "bumperF", "bumperR", "skirtL", "skirtR", "hood", "wing", "body", "trunk" }, part) >= 0;
+        }
+
+        // IMPORT ME on a part of an FM4 / FH model.
+        internal static void Sign(CarbinModel model, string part, string made)
+        {
+            ObjMesh.Material letters = Letters(model, made);
+            CarbinModel.Section section = model.Find(made);
+            Dictionary<uint, ObjMesh> lods = new Dictionary<uint, ObjMesh>();
+            foreach (CarbinModel.SubSection sub in section.SubSections)
+            {
+                if (!lods.ContainsKey(sub.Lod))
+                {
+                    ObjMesh lod = ObjMesh.FromLod(section, sub.Lod);
+                    if (letters.Triangles.Count == 0)
+                    {
+                        Write(letters, lod, part);
+                    }
+                    lod.Materials.Add(letters);
+                    lods[sub.Lod] = lod;
+                }
+            }
+            model.RebuildLods(made, lods, null, false);
+        }
+
+        // The sign's material, one the car has; without triangles yet.
+        private static ObjMesh.Material Letters(CarbinModel names, string made)
+        {
             HashSet<string> materials = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             names.Sections.ForEach(delegate(CarbinModel.Section s) { s.SubSections.ForEach(delegate(CarbinModel.SubSection sub) { materials.Add(sub.Name); }); });
-            string material = section.SubSections[0].Name;
+            string material = names.Find(made).SubSections[0].Name;
             foreach (string wanted in new string[] { "chrome", "plastic2", "plastic", "black" })
             {
                 if (materials.Contains(wanted))
@@ -246,29 +273,21 @@ namespace ForzaStudio
             ObjMesh.Material letters = new ObjMesh.Material();
             letters.Name = material;
             letters.Exact = true;
-            ObjMesh mesh = new ObjMesh();
-            mesh.Materials.Add(letters);
+            return letters;
+        }
+
+        private static byte[] WithSign(byte[] carbin, string part, string made)
+        {
             if (!PartObjImport.Handles(carbin))
             {
                 CarbinModel model = new CarbinModel(carbin, true);
-                section = model.Find(made);
-                Dictionary<uint, ObjMesh> lods = new Dictionary<uint, ObjMesh>();
-                foreach (CarbinModel.SubSection sub in section.SubSections)
-                {
-                    if (!lods.ContainsKey(sub.Lod))
-                    {
-                        ObjMesh lod = ObjMesh.FromLod(section, sub.Lod);
-                        if (letters.Triangles.Count == 0)
-                        {
-                            Write(letters, lod, part);
-                        }
-                        lod.Materials.Add(letters);
-                        lods[sub.Lod] = lod;
-                    }
-                }
-                model.RebuildLods(made, lods, null, false);
+                Sign(model, part, made);
                 return model.ToBytes();
             }
+            ObjMesh.Material letters = Letters(PartObjImport.Names(carbin), made);
+            string material = letters.Name;
+            ObjMesh mesh = new ObjMesh();
+            mesh.Materials.Add(letters);
             string folder = null;
             try
             {
@@ -340,6 +359,7 @@ namespace ForzaStudio
                     out_ = -Vector3.UnitZ; right = -Vector3.UnitX; at = new Vector3(middle.X, middle.Y, min.Z - Off); wide = size.X; high = size.Y;
                     break;
                 case "skirtL":
+                case "body":
                     out_ = -Vector3.UnitX; right = Vector3.UnitZ; at = new Vector3(min.X - Off, middle.Y, middle.Z); wide = size.Z; high = size.Y;
                     break;
                 case "skirtR":
