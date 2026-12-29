@@ -174,6 +174,7 @@ namespace ForzaStudio
             side.Controls.Add(SideWideButton("Add Haltech / MoTeC Display (FM4)...", delegate { this.ShowHaltechDisplay(); }));
             side.Controls.Add(SideWideButton("Seats / Steering Wheel (FM4)...", delegate { this.ShowCabinParts(); }));
             side.Controls.Add(SideWideButton("Wheel Back On Its Axis (FM4)", delegate { this.CentreWheel(); }));
+            side.Controls.Add(SideWideButton("Add Boss Kit to the Wheel (FM4)", delegate { this.AddBossKit(); }));
             side.Controls.Add(SideButtonRow(this.btnDuplicatePart, this.btnDeletePart));
             this.btnRenamePart = new Button();
             this.btnRenamePart.Text = "Rename (F2)";

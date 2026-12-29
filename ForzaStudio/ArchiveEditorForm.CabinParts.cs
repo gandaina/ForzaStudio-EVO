@@ -228,6 +228,77 @@ namespace ForzaStudio
             return (texture == null) ? null : new XdsTexture(texture).GetLevelBitmap(0);
         }
 
+        // Add Boss Kit: a hub between a wheel that hangs in the air and the steering column (BossKit), part of the wheel.
+        private void AddBossKit()
+        {
+            const string Title = "Add Boss Kit";
+            string part = this.editSection ?? this.SelectedSectionName;
+            if (this.zip == null || this.currentEntry == null || part == null || !part.StartsWith(CabinParts.Wheel, StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show(this, "Select a steering wheel in the tree first (steering_wheel, steering_wheela...).", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            string length;
+            try
+            {
+                Cursor.Current = Cursors.WaitCursor;
+                this.CommitPartEdit(PartReload.Now);
+                Dictionary<string, ForzaZip.Entry> files = new Dictionary<string, ForzaZip.Entry>();
+                foreach (KeyValuePair<string, ForzaZip.Entry> file in this.CarModelFiles(this.zip, this.ModelFolder))
+                {
+                    files[file.Key] = file.Value;
+                }
+                ForzaZip.Entry cockpit;
+                if (!files.TryGetValue("_cockpit", out cockpit) || CarbinFormat.Identify(this.zip.Read(cockpit)).Family != CarbinFamily.Motorsport4)
+                {
+                    MessageBox.Show(this, "This is for FM4 cars with a cockpit.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                BossKit.Span? span = BossKit.Measure(new CarbinModel(this.zip.Read(cockpit)), part);
+                if (span == null || !span.Value.Found || span.Value.Gap < BossKit.Least)
+                {
+                    MessageBox.Show(this, (span == null) ? "The cockpit has no " + part + ", or no steering axis." : !span.Value.Found ? "There is nothing behind the middle of the wheel to reach. Is the wheel on its axis?"
+                        : part + " reaches the steering column already.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                length = BossKit.Centimetres(span.Value.Gap);
+                // every file made first, so that a problem in one changes none
+                List<KeyValuePair<ForzaZip.Entry, byte[]>> made = new List<KeyValuePair<ForzaZip.Entry, byte[]>>();
+                string folder = cockpit.Name.Substring(0, cockpit.Name.LastIndexOf('/') + 1);
+                foreach (KeyValuePair<string, ForzaZip.Entry> file in files)
+                {
+                    CarbinModel model = new CarbinModel(this.zip.Read(file.Value));
+                    if (model.Find(part) == null)
+                    {
+                        continue;
+                    }
+                    ForzaZip.Entry texture = this.zip.Find(folder + ((file.Key == "_cockpit") ? InteriorAtlas.AtlasFile : "nodamage.xds"));
+                    using (System.Drawing.Bitmap picture = Picture((texture == null) ? null : this.zip.Read(texture)))
+                    {
+                        BossKit.Add(model, part, file.Key.Length > 0, span.Value, picture);
+                    }
+                    made.Add(new KeyValuePair<ForzaZip.Entry, byte[]>(file.Value, model.ToBytes()));
+                }
+                foreach (KeyValuePair<ForzaZip.Entry, byte[]> file in made)
+                {
+                    this.zip.Replace(file.Key, file.Value);
+                    this.RefreshEntryNode(file.Key);
+                }
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(this, exception.Message + "\n\nNothing was changed.", Title, MessageBoxButtons.OK, MessageBoxIcon.Hand);
+                return;
+            }
+            finally
+            {
+                Cursor.Current = Cursors.Default;
+            }
+            this.editSection = null;
+            this.ReloadModelKeepingView();
+            this.SetStatus(part + ": boss kit added, it fills " + length + " to the column   (Ctrl+Z: undo)");
+        }
+
         // Wheel Back On Its Axis: the game turns a wheel around the car's own axis, so one moved aside by hand would swing around it. Each
         // model file has its axis.
         private void CentreWheel()

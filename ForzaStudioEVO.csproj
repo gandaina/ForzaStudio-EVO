@@ -372,6 +372,7 @@
     <Compile Include="ForzaStudio\HaltechScreen.cs" />
     <Compile Include="ForzaStudio\HaltechSkin.cs" />
     <Compile Include="ForzaStudio\HaltechRows.cs" />
+    <Compile Include="ForzaStudio\BossKit.cs" />
     <Compile Include="ForzaStudio\CabinParts.cs" />
     <Compile Include="ForzaStudio\CabinPartsForm.cs">
       <SubType>Form</SubType>

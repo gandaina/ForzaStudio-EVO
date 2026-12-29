@@ -430,6 +430,24 @@ namespace ForzaStudio
             return (move.Length() < 0.0005f) ? Matrix.Identity : Matrix.CreateTranslation(move);
         }
 
+        // The steering axis of the file and how far along it the wheel's rim lies (BossKit). False when the header has none.
+        internal static bool WheelAxis(CarbinModel model, CarbinModel.Section wheel, bool closeUp, out Vector3 at, out Vector3 axis, out float rim)
+        {
+            Pivot? pivot = PivotOf(model, closeUp);
+            at = axis = Vector3.Zero;
+            rim = 0;
+            if (pivot == null)
+            {
+                return false;
+            }
+            Vector3 centre;
+            at = pivot.Value.At;
+            axis = (pivot.Value.Axis.Z < 0) ? -pivot.Value.Axis : pivot.Value.Axis;
+            Circle(Points(wheel), axis, out centre);
+            rim = Vector3.Dot(centre - at, axis);
+            return true;
+        }
+
         private static Vector3 OnAxis(Vector3 point, Pivot pivot)
         {
             return pivot.At + (pivot.Axis * Vector3.Dot(point - pivot.At, pivot.Axis));
