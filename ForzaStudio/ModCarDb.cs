@@ -487,6 +487,10 @@ namespace ForzaStudio
                     }
                 }
                 merge.Execute("COMMIT");
+                if (tables == 0 && game == ForzaGame.Motorsport2)
+                {
+                    return new byte[0];     // nothing an FM2 merge can carry, and no offer row: SQLite does not write a database without tables
+                }
                 if (game == ForzaGame.Motorsport3)
                 {
                     DlcPackage.AddFm3Offer(before, merge, offer, report);
