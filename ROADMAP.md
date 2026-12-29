@@ -95,6 +95,7 @@ Status: 🔧 active · 🧪 coded, to test · ⏸ paused · 💤 maybe later · 
 
 | Document | About |
 |---|---|
+| `CHANGELOG_0.0.10.md` | 0.0.10 in detail: every function, how it works, its files, what was seen in game |
 | `MANUAL.md` | The user manual; "Known limitations" lists what is experimental |
 | `INSTRUCTIONS.txt` | Quick start of the beta zip, the files the user has to bring |
 | `DLC_PACKAGES.md` | Ported cars as DLC packages; mod packs |

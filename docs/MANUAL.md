@@ -245,8 +245,8 @@ beside the ones it has:
 4. **Save**: the mod pack has the models and the shop row.
 
 If another installed package already replaces the car (a body kit), the editor says which: open that package's zip with File >
-Open, select the car's model in it and press New Part... there; the part is added to that package. Horizon cars have no mod
-packs yet, so New Part does not work on them.
+Open, select the car's model in it and press New Part... there; the part is added to that package. New Part does not
+work on Horizon cars yet.
 
 ### What each file shows
 
