@@ -14,6 +14,9 @@ seen in game and what was not. The last stable version is **0.0.9**; 0.0.10 has 
 | Boss kit for the steering wheel (E89) | FM4 | `a0d2d9d` | To check |
 | Rim packs corrected (E74) | FM3, FM2 | `ebc38d5` | To check. FH2: the pack does not show, cause unknown |
 | Mod packs (E90) | FH1, FH2 | `37e1029` | To check |
+| Boss kit, seats, steering wheels, displays (E91, E92) | FM3, FH1, FH2 | `4b811c7` | To check |
+| New Part (E93) | FH1, FH2 | `4b811c7` | To check |
+| Body Kit Pack (E94) | FM3, FH1, FH2 | `4b811c7` | To check |
 | Save of an FM2 car with its database open | FM2 | `0ccc17f` | Checked on the files |
 
 ## Savegame Editor (`39eb2dc`)
@@ -103,9 +106,21 @@ seen in game and what was not. The last stable version is **0.0.9**; 0.0.10 has 
   folder's. The car's rows start from that one (`TitleUpdate.cs`).
 - **The rows**: career, event and reward rows go in only when they were changed, because no official FH1 pack has those tables
   (`ModCarDb.OnlyChanged`).
-- **Limits**: the mod pack of a car of an official pack needs that pack installed. New Part does not work on Horizon cars yet.
+- **Limits**: the mod pack of a car of an official pack needs that pack installed.
 - **Checked**: the rows of every car of both games, 48 whole packages read back the same; FM3, FM4 and Body Kit Pack give the same
   bytes as before.
+
+## Interiors, New Part and body kits for FM3, FH1 and FH2 (`4b811c7`)
+
+- **How**: the FM4 tools work on the model in FM4's form; `GameForm.cs` puts only the changed parts back into the car's own file. FM4 cars
+  give the same files as before. The car must be opened with Open Car Model from the game's database: its rows travel in the mod pack.
+- **Displays**: Horizon keeps the dash in the car as FM4 does. FM3 gets a dash of its own (`List_DigitalGauges`, `Data_Car.GaugeID`), its files
+  loose in the mod pack as in FM3's official packs.
+- **Horizon's `stripped_*` models** follow every change of a model, also Move Part, Copy Part and Import OBJ.
+- **Body kits**: a button per game in Tools. The rows are the same in the four games. FM3 gets no cockpit camera row.
+- **Fixed**: the editor did not read its own FM3 packs (`<4 hex>_pri_999.zip`) when it looked for free Ids.
+- **Limits**: 15 FH1 and 14 FH2 cars have no `steering_wheel` in the cockpit, so no display. "Keep the car's own dash and add this display" is FM4 only.
+- **Checks**: offline, see [INTERIORS_OTHER_GAMES.md](INTERIORS_OTHER_GAMES.md). Nothing seen in game yet.
 
 ## Save of an FM2 car (`0ccc17f`)
 
@@ -121,6 +136,6 @@ seen in game and what was not. The last stable version is **0.0.9**; 0.0.10 has 
 
 ## Next
 
-- New Part for FH1 and FH2, then body kits, displays, seats and steering wheels for FM3, FH1 and FH2.
+- In game checks of E91 - E94 (FM3, FH1, FH2).
 - New parts and body kits are to be looked at in every game; FM2 is on hold until there is more information.
 - The release comes when FM3 and the two Horizons have the novelties too.
