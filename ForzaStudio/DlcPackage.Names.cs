@@ -5,6 +5,7 @@ namespace ForzaStudio
     using System.Globalization;
     using System.IO;
     using System.Text;
+    using System.Text.RegularExpressions;
 
     // Names pack (user 2026-11-14, ST-02: "a DLC that only puts the str files, automatic, for FM2, FM3 and FM4").
     // Found: every car DLC of FM2 / FM3 (and FM4) ships WHOLE string tables (FM3 Data_Car.str 924-1096 entries, the base
@@ -43,6 +44,25 @@ namespace ForzaStudio
                 }
             }
             return null;
+        }
+
+        // The priority of the installed names pack's strings, 0 without one.
+        internal static int InstalledNamesPriority(string content, ForzaGame game)
+        {
+            int priority = 0;
+            string pack = FindNamesPack(content, game);
+            if (pack != null)
+            {
+                foreach (string file in StfsReader.Open(pack).Files())
+                {
+                    Match m = Regex.Match(Path.GetFileName(file), @"^StringTables[^\\/]*_pri_(\d+)\.zip$", RegexOptions.IgnoreCase);
+                    if (m.Success)
+                    {
+                        priority = Math.Max(priority, int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
+                    }
+                }
+            }
+            return priority;
         }
 
         public static Dictionary<string, string> NamesPackMarker(string file)

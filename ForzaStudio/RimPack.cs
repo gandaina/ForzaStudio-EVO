@@ -1090,6 +1090,9 @@ namespace ForzaStudio
                 {
                     strings.Priority = Math.Max(strings.Priority, layer.Priority);
                 }
+                // The names pack is not a layer (it is made again from the others), but the game reads the highest priority: at the same
+                // number its table, without the new maker, may win (FM3, 2026-12-29: both at 999, the maker was missing in the shop).
+                strings.Priority = Math.Max(strings.Priority, DlcPackage.InstalledNamesPriority(this.Content, this.Game));
                 strings.Priority++;
                 foreach (string zip in Directory.GetFiles(Path.Combine(Path.Combine(this.Root, "Media"), "StringTables"), "*.zip"))
                 {
@@ -1167,6 +1170,43 @@ namespace ForzaStudio
             }
         }
 
+        // The ids in the other copy of the game: <folder> and its test copy <folder>_DEV share Xenia's content folder, so a pack made
+        // with one runs with the other too. FM2 has no keys and only adds rows: a car port's rim or maker with the same id doubled the
+        // pack's in the shop (2026-12-29: 6 of 12 rims and the maker itself).
+        private void TwinIds(HashSet<long> makers, HashSet<long> rims)
+        {
+            string root = this.Root.TrimEnd('\\', '/');
+            string twin = root.EndsWith("_DEV", StringComparison.OrdinalIgnoreCase) ? root.Substring(0, root.Length - 4) : root + "_DEV";
+            string file = Path.Combine(twin, @"Media\DB\gamedb.slt");
+            if (!File.Exists(file) || GameInfo.Detect(twin) != this.Game)
+            {
+                return;
+            }
+            using (SqliteDatabase db = SqliteDatabase.FromBytes(File.ReadAllBytes(file)))
+            {
+                AddIds(db, "List_PartManufacturer", "Id", makers);
+                AddIds(db, "List_Wheels", "ID", rims);
+            }
+        }
+
+        private static void AddIds(SqliteDatabase db, string table, string column, HashSet<long> ids)
+        {
+            foreach (object[] row in db.Query("SELECT " + column + " FROM " + table + " WHERE " + column + " IS NOT NULL").Rows)
+            {
+                ids.Add(Convert.ToInt64(row[0], CultureInfo.InvariantCulture));
+            }
+        }
+
+        private static long Above(HashSet<long> ids)
+        {
+            long top = 0;
+            foreach (long id in ids)
+            {
+                top = Math.Max(top, id);
+            }
+            return top + 1;
+        }
+
         private byte[] Rows(List<Rim> rims, List<string> others, int offer, Dictionary<string, byte[]> files, StringBuilder report)
         {
             using (SqliteDatabase game = SqliteDatabase.FromBytes(this.gameDb))
@@ -1185,18 +1225,26 @@ namespace ForzaStudio
                         makers.Add(rim.Maker);
                     }
                 }
-                long nextMaker = DbIds.Next(game, "List_PartManufacturer", "Id", this.Game);
+                HashSet<long> takenMakers = new HashSet<long>(), takenRims = new HashSet<long>();
+                this.TwinIds(takenMakers, takenRims);
+                AddIds(game, "List_Wheels", "ID", takenRims);
+                long nextMaker = Math.Max(DbIds.Next(game, "List_PartManufacturer", "Id", this.Game), Above(takenMakers));
                 List<string> columns = null;
                 List<object[]> rows = new List<object[]>();
                 foreach (Maker maker in makers)
                 {
                     bool inGame = maker.Id > 0 && Convert.ToInt64(game.Scalar("SELECT count(*) FROM List_PartManufacturer WHERE Id = ?", maker.Id), CultureInfo.InvariantCulture) > 0;
+                    if (inGame ? maker.OwnLogos != null : takenMakers.Contains(maker.Id))
+                    {
+                        maker.Id = 0;       // a pack made before the other copy of the game was looked at
+                        inGame = false;
+                    }
                     if (!inGame)
                     {
                         if (maker.Id == 0)
                         {
                             long shared = SharedMaker(others, maker.Reference, this.Shop.LogoValue(maker.Logo));    // another pack's row of the same maker: one tile in the shop
-                            maker.Id = (shared > 0) ? shared : nextMaker++;
+                            maker.Id = (shared > 0 && !takenMakers.Contains(shared)) ? shared : nextMaker++;
                         }
                         columns = DlcPackage.CreateLike(game, merge, "List_PartManufacturer");
                         Dictionary<string, object> values = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
@@ -1217,13 +1265,18 @@ namespace ForzaStudio
                     DlcPackage.Insert(merge, MakerTable, columns, rows);
                 }
 
-                long nextRim = DbIds.Next(game, "List_Wheels", "ID", this.Game);
+                long nextRim = Math.Max(DbIds.Next(game, "List_Wheels", "ID", this.Game), Above(takenRims));
                 if (this.Game == ForzaGame.Horizon1)
                 {
                     nextRim = Math.Max(nextRim, 15021);     // the title update's database has a rim 15020 the game folder's does not
                 }
                 foreach (Rim rim in rims)
                 {
+                    if (takenRims.Contains(rim.Id))
+                    {
+                        report.AppendLine("rim: " + rim.Name.Trim() + " gets a new number, " + rim.Id.ToString(CultureInfo.InvariantCulture) + " is a rim of the game folder");
+                        rim.Id = 0;
+                    }
                     nextRim = Math.Max(nextRim, rim.Id + 1);
                 }
                 columns = DlcPackage.CreateLike(game, merge, "List_Wheels");
