@@ -95,8 +95,28 @@ namespace ForzaStudio
             return span;
         }
 
+        // The model file with the hub in its wheel; null when it has no such wheel. FM3: made on the FM4 form of the file, then only the wheel
+        // goes back into the FM3 file, as Import OBJ does (PartObjImport): the other parts keep every byte.
+        public static byte[] AddTo(byte[] file, string wheel, bool closeUp, Span span, Bitmap picture)
+        {
+            bool old = CarbinModel.IsMotorsport3File(file);
+            CarbinModel model = new CarbinModel(old ? PartSource.Motorsport3AsMotorsport4(file) : file);
+            if (model.Find(wheel) == null)
+            {
+                return null;
+            }
+            Add(model, wheel, closeUp, span, picture);
+            if (!old)
+            {
+                return model.ToBytes();
+            }
+            CarModelFolder.Plan plan = new CarModelFolder.Plan();
+            plan.Parts.Add(new CarModelFolder.PartPlan { Kind = CarModelFolder.Main, Part = wheel });
+            return CarModelFolder.ToMotorsport3(plan, CarModelFolder.Main, model, file, new System.Text.StringBuilder());
+        }
+
         // The hub added to the wheel of that model file, in every LOD the wheel has there. picture: the texture its colours are in.
-        public static void Add(CarbinModel model, string wheel, bool closeUp, Span span, Bitmap picture)
+        private static void Add(CarbinModel model, string wheel, bool closeUp, Span span, Bitmap picture)
         {
             Vector3 at, axis;
             float rim;

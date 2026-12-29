@@ -48,7 +48,7 @@ namespace ForzaStudio
             this.knownMakers = knownMakers;
             this.cars = cars;
             this.AutoScaleMode = AutoScaleMode.None;
-            this.Text = "Body Kit Pack (FM4)";
+            this.Text = "Body Kit Pack (" + RimPack.Tag(pack.Game) + ")";
             this.ClientSize = new Size(1240, 700);
             this.MinimumSize = new Size(1100, 580);
             this.ShowInTaskbar = false;

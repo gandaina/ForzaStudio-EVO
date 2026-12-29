@@ -137,6 +137,10 @@ namespace ForzaStudio
                 {
                     files[name.Substring(prefix.Length)] = zip.Read(entry);
                 }
+                else if (!entry.IsDirectory && GameForm.Fm3Name(media, name) != null)
+                {
+                    files[GameForm.Fm3Name(media, name)] = zip.Read(entry);
+                }
             }
             return (files.Count == 0) ? null : WriteZip(files, zipPath);
         }
@@ -232,7 +236,8 @@ namespace ForzaStudio
                 {
                     continue;   // the car's database copy goes in as the merge, not as a car file
                 }
-                Stage(files, carPrefix + entry.Name.Replace('\\', '/'), car.Read(entry));
+                string elsewhere = (game == ForzaGame.Motorsport3) ? GameForm.Fm3Path(media, entry.Name) : null;     // FM3's dashes are not in the car's folder
+                Stage(files, elsewhere ?? (carPrefix + entry.Name.Replace('\\', '/')), car.Read(entry));
                 count++;
             }
             if (count == 0)

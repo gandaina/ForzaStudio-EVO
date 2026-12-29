@@ -22,6 +22,10 @@ namespace ForzaStudio
     //   Upgrades.str goes whole into the pack: it is the game's with every installed pack's strings and the title update's.
     //   The rows are copied from the title update's gamedb.slt when there is one: it replaces the game's and may have more rows.
     //
+    // FM3, FH1 and FH2 (goal 22, 2026-12-29) have the same tables, rows and part names, and none of their cars has a second body: the same
+    // rows are written. The project keeps the models in FM4's form (GameForm); Build puts the changed parts into the car's own files.
+    // FM3 has no CarPartPositions row for the steering wheel: its camera row is not touched. None of the three seen in game yet.
+    //
     // The package is written as the rim packs are (RimPack): one STFS file, <offer>_pri_999.zip. Its marker has kits=<count>, kitcar=<car>.
     internal sealed class BodyKitPack
     {
@@ -82,6 +86,7 @@ namespace ForzaStudio
             public double Front, Rear;      // the stock body's
             public List<Kit> Kits = new List<Kit>();
             public Dictionary<string, byte[]> Stock = new Dictionary<string, byte[]>();      // by ModelFiles
+            internal readonly Dictionary<string, byte[]> Native = new Dictionary<string, byte[]>(), Form = new Dictionary<string, byte[]>();     // the car's own files (the game's or the pack's), and them in FM4's form
             public Dictionary<string, byte[]> Models = new Dictionary<string, byte[]>();     // with the parts of the kits
             public Dictionary<string, byte[]> Others = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);    // what else the package holds, by path
             public List<Piece> Pieces = new List<Piece>();
@@ -92,6 +97,7 @@ namespace ForzaStudio
             internal byte[] Database;       // the game's with the car's own package
         }
 
+        public readonly ForzaGame Game;
         public readonly string Root;
         public readonly string Content;
         internal string Output;                     // for the checks: where Build writes instead of Content
@@ -100,8 +106,9 @@ namespace ForzaStudio
         private readonly Dictionary<string, byte[]> updateTexts = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);     // Upgrades.str by language
         private List<KeyValuePair<string, DlcSource>> packages;
 
-        public BodyKitPack(string root, string content)
+        public BodyKitPack(string root, string content, ForzaGame game)
         {
+            this.Game = game;
             this.Root = root;
             this.Content = content;
             string db = Path.Combine(Path.Combine(Path.Combine(root, "Media"), "db"), "gamedb.slt");
@@ -372,8 +379,8 @@ namespace ForzaStudio
                 Func<byte[]> read;
                 if (files.TryGetValue(media + key + ".carbin", out read))
                 {
-                    project.Stock[key] = read();
-                    project.Models[key] = project.Stock[key];
+                    project.Native[key] = read();
+                    project.Form[key] = project.Stock[key] = project.Models[key] = GameForm.ToMotorsport4(project.Native[key]);
                 }
             }
             if (!project.Stock.ContainsKey(""))
@@ -869,7 +876,8 @@ namespace ForzaStudio
                 string model = Array.Find(ModelFiles, delegate(string key) { return path.Equals(folder + project.Media + key + ".carbin", StringComparison.OrdinalIgnoreCase); });
                 if (model != null)
                 {
-                    project.Models[model] = file.Value();
+                    project.Native[model] = file.Value();
+                    project.Form[model] = project.Models[model] = GameForm.ToMotorsport4(project.Native[model]);
                 }
                 else if (!path.StartsWith("media/db/", StringComparison.Ordinal) && !path.StartsWith("media/stringtables/", StringComparison.Ordinal))
                 {
@@ -1206,13 +1214,14 @@ namespace ForzaStudio
             if (old != null)
             {
                 // the pack being replaced is not another pack (its merge is a copy named <hash>_<file or layer zip>_merge.slt, DbIds)
-                string layer = project.Offer.ToString(CultureInfo.InvariantCulture) + "_pri_" + ModPack.Priority.ToString(CultureInfo.InvariantCulture) + ".zip";
+                string layer = this.LayerName(project.Offer);
                 string own = "_" + (Directory.Exists(old) ? layer : Path.GetFileName(old)) + "_merge.slt", folder = Path.GetFullPath(old).TrimEnd('\\') + "\\";
                 others.RemoveAll(delegate(string file) { return file.EndsWith(own, StringComparison.OrdinalIgnoreCase) || Path.GetFullPath(file).StartsWith(folder, StringComparison.OrdinalIgnoreCase); });
             }
             if (project.Offer <= 0)
             {
-                project.Offer = ModPack.FreeOffer(this.Content, this.Root);
+                project.Offer = (this.Game == ForzaGame.Motorsport3) ? ModPack.FreeOfferFm3(this.Content, this.Root)
+                    : ModPack.IsHorizon(this.Game) ? ModPack.FreeOfferHorizon(this.Content) : ModPack.FreeOffer(this.Content, this.Root);
             }
             string offer = project.Offer.ToString(CultureInfo.InvariantCulture);
             string temp = Path.Combine(Path.Combine(Path.GetTempPath(), "ForzaStudio"), "BodyKitPack_" + DateTime.Now.Ticks.ToString(CultureInfo.InvariantCulture));
@@ -1228,11 +1237,16 @@ namespace ForzaStudio
                     throw new InvalidOperationException("The database check failed, nothing was written:\r\n" + taken);
                 }
                 Dictionary<string, byte[]> files = new Dictionary<string, byte[]>(project.Others, StringComparer.OrdinalIgnoreCase);
-                files["media/db/patch/" + offer + "000_merge.slt"] = merge;
-                Dictionary<string, byte[]> models = Clean(project, report);
+                files["media/db/patch/" + offer + ((this.Game == ForzaGame.Motorsport3) ? "005" : "000") + "_merge.slt"] = merge;
+                Dictionary<string, byte[]> models = Clean(project, report), native = new Dictionary<string, byte[]>();
                 foreach (KeyValuePair<string, byte[]> model in models)
                 {
-                    files[("media/cars/" + project.Media + "/" + project.Media + model.Key + ".carbin").ToLowerInvariant()] = model.Value;
+                    native[model.Key] = GameForm.Back(project.Native[model.Key], project.Form[model.Key], model.Value);
+                    files[("media/cars/" + project.Media + "/" + project.Media + model.Key + ".carbin").ToLowerInvariant()] = native[model.Key];
+                    if (ModPack.IsHorizon(this.Game))
+                    {
+                        files[("media/cars/" + project.Media + "/stripped_" + project.Media + model.Key + ".carbin").ToLowerInvariant()] = CarbinModelToHorizon.StrippedBytes(native[model.Key]);
+                    }
                 }
                 foreach (KeyValuePair<string, byte[]> file in files)
                 {
@@ -1240,13 +1254,22 @@ namespace ForzaStudio
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
                     File.WriteAllBytes(path, file.Value);
                 }
-                DlcPackage.WriteStoredZip(stage, Path.Combine(zips, offer + "_pri_" + ModPack.Priority.ToString(CultureInfo.InvariantCulture) + ".zip"));
-                File.WriteAllBytes(Path.Combine(media, offer + ".puboffer"), new byte[] { 0x20, 0x0D, 0x0A });
+                DlcPackage.WriteStoredZip(stage, Path.Combine(zips, this.LayerName(project.Offer)));
+                if (this.Game == ForzaGame.Motorsport3)
+                {
+                    // as the mod packs: a mask that buys nothing
+                    Directory.CreateDirectory(Path.Combine(media, "LicenseMasks"));
+                    File.WriteAllText(Path.Combine(Path.Combine(media, "LicenseMasks"), "00000001.sql"), "UPDATE Data_Car SET IsPurchased=1 WHERE 0;", Encoding.ASCII);
+                }
+                else
+                {
+                    File.WriteAllBytes(Path.Combine(media, offer + ".puboffer"), new byte[] { 0x20, 0x0D, 0x0A });
+                }
                 string count = project.Kits.Count.ToString(CultureInfo.InvariantCulture);
                 HashSet<string> empty = new HashSet<string>(project.Empty, StringComparer.OrdinalIgnoreCase);
                 empty.RemoveWhere(delegate(string part) { return !project.Kits.Exists(delegate(Kit k) { return Has(k.Show, part); }); });
                 StringBuilder marker = new StringBuilder();
-                marker.Append("game=FM4\r\n");
+                marker.Append("game=" + RimPack.Tag(this.Game) + "\r\n");
                 marker.Append("car=" + name + "\r\n");
                 marker.Append(KitsKey + "=" + count + "\r\n");
                 marker.Append(CarKey + "=" + project.Media + "\r\n");
@@ -1258,8 +1281,8 @@ namespace ForzaStudio
                 marker.Append("Made by ForzaStudio EVO: body kits for the upgrade shop. Take the kit off your cars before you delete the package.\r\n");
                 File.WriteAllText(Path.Combine(package, ModPack.MarkerName), marker.ToString());
                 string stfs = Path.Combine(temp, "package.stfs");
-                string id = StfsPackage.Write(package, stfs, InstalledDlc.TitleId(ForzaGame.Motorsport4), 2, name, "ForzaStudio EVO body kits: " + count + " for " + project.Media,
-                    DlcPackage.GameTitle(ForzaGame.Motorsport4), null);
+                string id = StfsPackage.Write(package, stfs, InstalledDlc.TitleId(this.Game), 2, name, "ForzaStudio EVO body kits: " + count + " for " + project.Media,
+                    DlcPackage.GameTitle(this.Game), null);
                 string target = Path.Combine(content, id);
                 if (File.Exists(target))
                 {
@@ -1273,7 +1296,8 @@ namespace ForzaStudio
                 }
                 foreach (KeyValuePair<string, byte[]> model in models)
                 {
-                    project.Models[model.Key] = model.Value;
+                    project.Form[model.Key] = project.Models[model.Key] = GameForm.ToMotorsport4(native[model.Key]);
+                    project.Native[model.Key] = native[model.Key];
                 }
                 project.File = target;
                 this.packages = null;
@@ -1287,6 +1311,11 @@ namespace ForzaStudio
                     Directory.Delete(temp, true);
                 }
             }
+        }
+
+        private string LayerName(int offer)
+        {
+            return offer.ToString((this.Game == ForzaGame.Motorsport3) ? "X4" : "D", CultureInfo.InvariantCulture) + "_pri_" + ModPack.Priority.ToString(CultureInfo.InvariantCulture) + ".zip";
         }
 
         // The rows of the pack that have the key of a row of the game or of another pack, or null. Not DbIntegrity: it wants every new Id
@@ -1364,6 +1393,10 @@ namespace ForzaStudio
                     merge.Execute("PRAGMA page_size = 1024");
                     this.GiveIds(project, game, others);
                     this.WriteRows(project, game, merge, report);
+                    if (this.Game == ForzaGame.Motorsport3)
+                    {
+                        DlcPackage.AddFm3Offer(game, merge, project.Offer, report);
+                    }
                     return merge.ToBytes();
                 }
             }
@@ -1375,7 +1408,7 @@ namespace ForzaStudio
 
         private void GiveIds(Project project, SqliteDatabase game, List<string> others)
         {
-            long body = StockBody(game, project.Car), level = 1, upgrade = 0, text = DbIds.Next(game, "List_PartsStrings", "Id", ForzaGame.Motorsport4);
+            long body = StockBody(game, project.Car), level = 1, upgrade = 0, text = DbIds.Next(game, "List_PartsStrings", "Id", this.Game);
             const string Levels = "SELECT max(Level) FROM Upgrades WHERE CAST(TypeId AS INTEGER) = ?";
             // Upgrades: above the game's own rows (270 at most), not above the title update's, which keep growing from 22901 on
             const string Tiles = "SELECT max(id) FROM Upgrades WHERE id < 10000";
@@ -1421,7 +1454,7 @@ namespace ForzaStudio
 
         // The rear wing belongs to the car, not to its body: a wing of the shop was seen together with the kit's (user 2026-12-25). Every wing
         // to buy now takes the kits' wings away ("WingRace,-wingx": a name with a minus wins); the stock wing gives the kit's back.
-        private static void WingRows(Project project, SqliteDatabase game, Action<string, List<Dictionary<string, object>>> put, StringBuilder report)
+        private void WingRows(Project project, SqliteDatabase game, Action<string, List<Dictionary<string, object>>> put, StringBuilder report)
         {
             List<string> wings = new List<string>();
             project.Kits.ForEach(delegate(Kit kit) { wings.AddRange(kit.Show.FindAll(delegate(string name) { return name.StartsWith("wing", StringComparison.OrdinalIgnoreCase) && !Has(wings, name); })); });
@@ -1429,7 +1462,7 @@ namespace ForzaStudio
             {
                 return;
             }
-            long next = DbIds.Next(game, "List_PartsStrings", "Id", ForzaGame.Motorsport4);
+            long next = DbIds.Next(game, "List_PartsStrings", "Id", this.Game);
             project.Kits.ForEach(delegate(Kit kit) { next = Math.Max(next, kit.TextIds[kit.TextIds.Length - 1] + 1); });
             Dictionary<string, long> made = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             List<Dictionary<string, object>> texts = new List<Dictionary<string, object>>(), rows = ReadRows(game, WingTable, "Ordinal = ? AND IsStock = 0 ORDER BY Id", project.Car);
@@ -1544,7 +1577,10 @@ namespace ForzaStudio
                 }
                 put("Upgrades", new List<Dictionary<string, object>> { tile });
             }
-            put("CameraOverrides", new List<Dictionary<string, object>> { this.Camera(project, game) });
+            if (this.Game != ForzaGame.Motorsport3)
+            {
+                put("CameraOverrides", new List<Dictionary<string, object>> { this.Camera(project, game) });
+            }
         }
 
         private static string Reference(uint high, Text text)
@@ -1552,10 +1588,36 @@ namespace ForzaStudio
             return "_&" + ((high << 16) | (uint) text.Key).ToString(CultureInfo.InvariantCulture);
         }
 
+        private string CameraSettings()
+        {
+            string media = Path.Combine(this.Root, "Media"), file = Path.Combine(Path.Combine(media, "Camera"), "CameraSettings.ini"), zip = Path.Combine(media, "camera.zip");
+            byte[] data;
+            if (!File.Exists(file) && File.Exists(zip))
+            {
+                ForzaZip archive = new ForzaZip(zip);       // FH
+                data = archive.Read(archive.Find("CameraSettings.ini"));
+            }
+            else
+            {
+                data = File.ReadAllBytes(file);
+            }
+            return Encoding.GetEncoding("iso-8859-1").GetString(data);
+        }
+
         // The car's camera row with the steering wheel's point in it (see above). All zero = the game takes CameraSettings.ini's offset.
         private Dictionary<string, object> Camera(Project project, SqliteDatabase game)
         {
-            Dictionary<string, object> row = ReadRow(game, "CameraOverrides", "CarId", project.Car);
+            List<Dictionary<string, object>> own = ReadRows(game, "CameraOverrides", "CarId = ?", project.Car);
+            Dictionary<string, object> row = (own.Count > 0) ? own[0] : new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            if (own.Count == 0)
+            {
+                // 9 FH1 and 3 FH2 traffic cars have no row: a new one, no override (as CarCamera and the ports do)
+                foreach (object[] column in game.Query("PRAGMA table_info(CameraOverrides)").Rows)
+                {
+                    string name = Convert.ToString(column[1], CultureInfo.InvariantCulture);
+                    row[name] = name.Equals("CarId", StringComparison.OrdinalIgnoreCase) ? project.Car : 0L;
+                }
+            }
             List<Dictionary<string, object>> wheel = ReadRows(game, "CarPartPositions", "Ordinal = ? AND PartId = 9", project.Car);
             if (wheel.Count == 0)
             {
@@ -1571,7 +1633,7 @@ namespace ForzaStudio
                 }
                 if (offset[0] == 0 && offset[1] == 0 && offset[2] == 0)
                 {
-                    settings = settings ?? File.ReadAllText(Path.Combine(Path.Combine(Path.Combine(this.Root, "Media"), "Camera"), "CameraSettings.ini"), Encoding.GetEncoding("iso-8859-1"));
+                    settings = settings ?? this.CameraSettings();
                     for (int i = 0; i < 3; i++)
                     {
                         Match value = Regex.Match(settings, "\\\\" + pre + "DefaultOffsetFromSteeringWheel" + "XYZ"[i] + "\\s+(-?[\\d.]+)");
@@ -1594,14 +1656,18 @@ namespace ForzaStudio
         // before the update carries the older texts).
         private void WriteTexts(Project project, string folder, string temp, StringBuilder report)
         {
-            List<DlcPackage.StringLayer> layers = DlcPackage.StringLayer.Installed(this.Content, temp, new StringBuilder(), ForzaGame.Motorsport4);
+            List<DlcPackage.StringLayer> layers = DlcPackage.StringLayer.Installed(this.Content, temp, new StringBuilder(), this.Game);
             if (project.File != null)
             {
                 string own = Path.GetFileName(project.File.TrimEnd('\\'));
                 layers.RemoveAll(delegate(DlcPackage.StringLayer layer) { return layer.Label.IndexOf(own, StringComparison.OrdinalIgnoreCase) >= 0; });
             }
-            int priority = 50000;
+            int priority = (this.Game == ForzaGame.Motorsport3) ? 998 : 50000;      // RimShop.FirstStringPriority
             layers.ForEach(delegate(DlcPackage.StringLayer layer) { priority = Math.Max(priority, layer.Priority); });
+            if (this.Game != ForzaGame.Motorsport4)
+            {
+                priority = Math.Max(priority, DlcPackage.InstalledNamesPriority(this.Content, this.Game));     // RimPack.MakerStrings
+            }
             priority++;
             SortedDictionary<string, StrFile> tables = new SortedDictionary<string, StrFile>(StringComparer.Ordinal);
             ForzaZip like = null;

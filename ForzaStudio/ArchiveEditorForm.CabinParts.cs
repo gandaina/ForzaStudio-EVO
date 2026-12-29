@@ -15,7 +15,7 @@ namespace ForzaStudio
             const string Title = "Seats / Steering Wheel";
             if (this.zip == null || this.currentEntry == null || !this.currentEntry.Name.EndsWith(".carbin", StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show(this, "Open an FM4 car's model first.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Open a car's model first.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             string done, select = null;
@@ -28,14 +28,21 @@ namespace ForzaStudio
                 byte[] shown = this.zip.Read(this.currentEntry);
                 string folder = this.ModelFolder;
                 Dictionary<string, ForzaZip.Entry> models = this.CarModelFiles(this.zip, folder);
-                if (CarModelFolder.IsMotorsport2(shown) || CarbinModel.IsMotorsport3File(shown) || new CarbinModel(shown).IsHorizon || !models.TryGetValue("_cockpit", out cockpit))
+                if (!GameForm.Handles(shown) || !models.TryGetValue("_cockpit", out cockpit))
                 {
-                    MessageBox.Show(this, "Seats and steering wheels by weight reduction are for FM4 cars with a cockpit model.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, "Seats and steering wheels by weight reduction are for FM3, FM4, FH1 and FH2 cars with a cockpit model.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 string cockpitName = cockpit.Name.Substring(folder.Length), car = cockpitName.Substring(0, cockpitName.Length - "_cockpit.carbin".Length);
-                string root = GameInfo.ConfiguredFolder(ForzaGame.Motorsport4);
-                WeightDb rowsOf = this.OpenWeightDb(ModCarOf(this.zip.FilePath), root, car);
+                CarbinFamily family = GameForm.Family(shown);
+                ModCar mod = ModCarOf(this.zip.FilePath);
+                if (family != CarbinFamily.Motorsport4 && mod == null)
+                {
+                    MessageBox.Show(this, OnlyFromDatabase, Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                string root = (family == CarbinFamily.Motorsport4) ? GameInfo.ConfiguredFolder(ForzaGame.Motorsport4) : mod.Root;
+                WeightDb rowsOf = this.OpenWeightDb(mod, root, car);
                 if (rowsOf.Cannot != null)
                 {
                     MessageBox.Show(this, "The pieces come with a weight reduction, and its rows cannot be written here: " + rowsOf.Cannot + ".", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -44,11 +51,12 @@ namespace ForzaStudio
                 CabinParts.Target target = new CabinParts.Target();
                 foreach (KeyValuePair<string, ForzaZip.Entry> model in models)
                 {
-                    target.Models[model.Key] = this.zip.Read(model.Value);
+                    target.Models[model.Key] = GameForm.ToMotorsport4(this.zip.Read(model.Value));
                 }
                 ForzaZip.Entry interior = this.zip.Find(folder + InteriorAtlas.AtlasFile), body = this.zip.Find(folder + "nodamage.xds");
                 target.Interior = (interior == null) ? null : this.zip.Read(interior);
                 target.Body = (body == null) ? null : this.zip.Read(body);
+                target.Family = family;
                 target.HasFile = delegate(string name) { return this.zip.Find(folder + name) != null; };
                 List<KeyValuePair<int, string>> now;
                 using (SqliteDatabase db = SqliteDatabase.FromBytes(rowsOf.Database))
@@ -75,9 +83,14 @@ namespace ForzaStudio
                         this.SetStatus("Seats / steering wheel: nothing to change.");
                         return;
                     }
+                    Dictionary<ForzaZip.Entry, byte[]> written = new Dictionary<ForzaZip.Entry, byte[]>();
                     foreach (KeyValuePair<string, byte[]> model in form.Result.Models)
                     {
-                        this.zip.Replace(models[model.Key], model.Value);
+                        written[models[model.Key]] = GameForm.Back(this.zip.Read(models[model.Key]), target.Models[model.Key], model.Value);
+                    }
+                    foreach (KeyValuePair<ForzaZip.Entry, byte[]> model in written)
+                    {
+                        this.zip.Replace(model.Key, model.Value);
                     }
                     if (form.Result.Interior != null)
                     {
@@ -209,17 +222,31 @@ namespace ForzaStudio
 
         private static CabinParts.Source CabinSource(string label, Dictionary<string, byte[]> files, CabinParts.Target target, Func<string, byte[]> read)
         {
+            CarbinFamily family = CarbinFamily.Unknown;
             foreach (byte[] file in new List<byte[]>(files.Values))
             {
-                if (CarbinFormat.Identify(file).Family != CarbinFamily.Motorsport4)
+                family = GameForm.Family(file);
+                if (family == target.Family && GameForm.Handles(file))
+                {
+                    // a car of the same game: its own names stay
+                    Dictionary<string, byte[]> same = new Dictionary<string, byte[]>();
+                    foreach (KeyValuePair<string, byte[]> one in files)
+                    {
+                        same[one.Key] = GameForm.ToMotorsport4(one.Value);
+                    }
+                    files = same;
+                    break;
+                }
+                if (family != CarbinFamily.Motorsport4)
                 {
                     files = PartSource.ForMotorsport4(files, new List<string>(), new Dictionary<string, List<string>>(StringComparer.Ordinal), target.Models);
                     break;
                 }
             }
-            CabinParts.Source source = new CabinParts.Source { Label = label, Models = files, File = read };
-            source.Interior = Picture(read(InteriorAtlas.AtlasFile));
-            source.Body = Picture(read("nodamage.xds"));
+            Func<string, byte[]> texture = delegate(string name) { return GameForm.Texture(read(name), name, family, target.Family); };
+            CabinParts.Source source = new CabinParts.Source { Label = label, Models = files, File = texture };
+            source.Interior = Picture(texture(InteriorAtlas.AtlasFile));
+            source.Body = Picture(texture("nodamage.xds"));
             return source;
         }
 
@@ -249,12 +276,12 @@ namespace ForzaStudio
                     files[file.Key] = file.Value;
                 }
                 ForzaZip.Entry cockpit;
-                if (!files.TryGetValue("_cockpit", out cockpit) || CarbinFormat.Identify(this.zip.Read(cockpit)).Family != CarbinFamily.Motorsport4)
+                if (!files.TryGetValue("_cockpit", out cockpit) || !GameForm.Handles(this.zip.Read(cockpit)))
                 {
-                    MessageBox.Show(this, "This is for FM4 cars with a cockpit.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, "This is for FM3, FM4, FH1 and FH2 cars with a cockpit.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
-                BossKit.Span? span = BossKit.Measure(new CarbinModel(this.zip.Read(cockpit)), part);
+                BossKit.Span? span = BossKit.Measure(new CarbinModel(this.zip.Read(cockpit), true), part);
                 if (span == null || !span.Value.Found || span.Value.Gap < BossKit.Least)
                 {
                     MessageBox.Show(this, (span == null) ? "The cockpit has no " + part + ", or no steering axis." : !span.Value.Found ? "There is nothing behind the middle of the wheel to reach. Is the wheel on its axis?"
@@ -267,17 +294,16 @@ namespace ForzaStudio
                 string folder = cockpit.Name.Substring(0, cockpit.Name.LastIndexOf('/') + 1);
                 foreach (KeyValuePair<string, ForzaZip.Entry> file in files)
                 {
-                    CarbinModel model = new CarbinModel(this.zip.Read(file.Value));
-                    if (model.Find(part) == null)
-                    {
-                        continue;
-                    }
+                    byte[] with;
                     ForzaZip.Entry texture = this.zip.Find(folder + ((file.Key == "_cockpit") ? InteriorAtlas.AtlasFile : "nodamage.xds"));
                     using (System.Drawing.Bitmap picture = Picture((texture == null) ? null : this.zip.Read(texture)))
                     {
-                        BossKit.Add(model, part, file.Key.Length > 0, span.Value, picture);
+                        with = BossKit.AddTo(this.zip.Read(file.Value), part, file.Key.Length > 0, span.Value, picture);
                     }
-                    made.Add(new KeyValuePair<ForzaZip.Entry, byte[]>(file.Value, model.ToBytes()));
+                    if (with != null)
+                    {
+                        made.Add(new KeyValuePair<ForzaZip.Entry, byte[]>(file.Value, with));
+                    }
                 }
                 foreach (KeyValuePair<ForzaZip.Entry, byte[]> file in made)
                 {
@@ -318,12 +344,12 @@ namespace ForzaStudio
                 foreach (KeyValuePair<string, ForzaZip.Entry> file in this.CarModelFiles(this.zip, this.ModelFolder))
                 {
                     byte[] data = this.zip.Read(file.Value);
-                    if (CarbinFormat.Identify(data).Family != CarbinFamily.Motorsport4)
+                    if (!GameForm.Handles(data))
                     {
-                        MessageBox.Show(this, "This is for FM4 cars.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show(this, "This is for FM3, FM4, FH1 and FH2 cars.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     }
-                    CarbinModel model = new CarbinModel(data);
+                    CarbinModel model = new CarbinModel(data, true);
                     Matrix move = CabinParts.Centred(model, part, file.Key.Length > 0);
                     if (move != Matrix.Identity)
                     {

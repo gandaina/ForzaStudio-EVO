@@ -175,8 +175,8 @@ namespace ForzaStudio
                 rightmost = Math.Max(rightmost, uv.X);
                 bottom = Math.Max(bottom, uv.Y);
             }
-            Func<float, float, int> find = delegate(float u, float v) { return page.FindIndex(delegate(Vector2 uv) { return Math.Abs(uv.X - u) < 0.0005f && Math.Abs(uv.Y - v) < 0.0005f; }); };
-            int a = find(left, bottom), b = find(rightmost, bottom), c = page.FindIndex(delegate(Vector2 uv) { return Math.Abs(uv.X - left) < 0.0005f && uv.Y < bottom - 0.1f; });
+            Func<float, float, int> find = delegate(float u, float v) { return page.FindIndex(delegate(Vector2 uv) { return Math.Abs(uv.X - u) < 0.001f && Math.Abs(uv.Y - v) < 0.001f; }); };
+            int a = find(left, bottom), b = find(rightmost, bottom), c = page.FindIndex(delegate(Vector2 uv) { return Math.Abs(uv.X - left) < 0.001f && uv.Y < bottom - 0.1f; });
             if (a < 0 || b < 0 || c < 0)
             {
                 throw new InvalidDataException("The display in this cockpit is not the one made here: it cannot be made again.");
@@ -224,7 +224,7 @@ namespace ForzaStudio
         // The first UV set: on the Abarth 500 the game showed the piece of the page of set 0, with set 1 already moved (2026-12-26).
         public static byte[] SwitchOwnOff(byte[] file)
         {
-            CarbinModel model = new CarbinModel(file);
+            CarbinModel model = new CarbinModel(file, true);        // FM3 and FH too, in their own form
             List<int[]> meshes = OwnScreens(model);
             if (meshes.Count == 0)
             {
@@ -336,7 +336,7 @@ namespace ForzaStudio
                         v1 = Math.Max(v1, part.V[v]);
                     }
                 }
-                if (u1 - u0 < 0.01f || (Math.Abs(u0 - left) < 0.0005f && Math.Abs(v1 - bottom) < 0.0005f && Math.Abs(u1 - u0 - width) < 0.0005f))
+                if (u1 - u0 < 0.01f || (Math.Abs(u0 - left) < 0.001f && Math.Abs(v1 - bottom) < 0.001f && Math.Abs(u1 - u0 - width) < 0.001f))
                 {
                     continue;
                 }

@@ -171,10 +171,10 @@ namespace ForzaStudio
             this.btnDeletePart.Text = "Delete (Del)";
             this.btnDeletePart.Click += delegate { this.DeleteSelectedNode(); };
             side.Controls.Add(SideWideButton("New Part (bumper, hood, wing...)...", delegate { this.ShowNewPart(); }));
-            side.Controls.Add(SideWideButton("Add Haltech / MoTeC Display (FM4)...", delegate { this.ShowHaltechDisplay(); }));
-            side.Controls.Add(SideWideButton("Seats / Steering Wheel (FM4)...", delegate { this.ShowCabinParts(); }));
-            side.Controls.Add(SideWideButton("Wheel Back On Its Axis (FM4)", delegate { this.CentreWheel(); }));
-            side.Controls.Add(SideWideButton("Add Boss Kit to the Wheel (FM4)", delegate { this.AddBossKit(); }));
+            side.Controls.Add(SideWideButton("Add Haltech / MoTeC Display...", delegate { this.ShowHaltechDisplay(); }));
+            side.Controls.Add(SideWideButton("Seats / Steering Wheel...", delegate { this.ShowCabinParts(); }));
+            side.Controls.Add(SideWideButton("Wheel Back On Its Axis (FM3, FM4, FH)", delegate { this.CentreWheel(); }));
+            side.Controls.Add(SideWideButton("Add Boss Kit to the Wheel (FM3, FM4, FH)", delegate { this.AddBossKit(); }));
             side.Controls.Add(SideButtonRow(this.btnDuplicatePart, this.btnDeletePart));
             this.btnRenamePart = new Button();
             this.btnRenamePart.Text = "Rename (F2)";
@@ -1294,7 +1294,8 @@ namespace ForzaStudio
             foreach (ForzaZip.Entry entry in this.zip.Entries)
             {
                 if (entry == this.currentEntry || !entry.Name.StartsWith(folder, StringComparison.OrdinalIgnoreCase)
-                    || entry.Name.IndexOf('/', folder.Length) >= 0 || !entry.Name.EndsWith(".carbin", StringComparison.OrdinalIgnoreCase))
+                    || entry.Name.IndexOf('/', folder.Length) >= 0 || !entry.Name.EndsWith(".carbin", StringComparison.OrdinalIgnoreCase)
+                    || entry.Name.Substring(folder.Length).StartsWith("stripped_", StringComparison.OrdinalIgnoreCase))      // FH: they follow their model (ForzaZip.Replace)
                 {
                     continue;
                 }

@@ -57,12 +57,17 @@ namespace ForzaStudio
                 this.CommitPartEdit(PartReload.Now);
                 byte[] shown = this.zip.Read(this.currentEntry);
                 ForzaGame game = CarModelFolder.IsMotorsport2(shown) ? ForzaGame.Motorsport2 : CarbinModel.IsMotorsport3File(shown) ? ForzaGame.Motorsport3 : ForzaGame.Motorsport4;
-                if (game == ForzaGame.Motorsport4 && new CarbinModel(shown).IsHorizon)
-                {
-                    MessageBox.Show(this, "New Part is for FM2, FM3 and FM4 cars: the editor has no mod packs for Horizon cars yet.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
                 ModCar mod = ModCarOf(this.zip.FilePath);
+                if (game == ForzaGame.Motorsport4 && GameForm.Family(shown) == CarbinFamily.Horizon)
+                {
+                    if (mod == null)
+                    {
+                        // a package's zip does not tell FH1 from FH2
+                        MessageBox.Show(this, OnlyFromDatabase, Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+                    game = GameInfo.Detect(mod.Root);
+                }
                 ForzaZip.Entry merge = (mod == null) ? this.OpenMerge() : null;
                 if (mod == null && merge == null)
                 {

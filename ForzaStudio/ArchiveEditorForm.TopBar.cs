@@ -205,7 +205,9 @@ namespace ForzaStudio
             gameRow("Rim pack (rims in the shop) for:",
                 delegate(string t) { return RimPack.GameOfTag(t) != ForzaGame.Unknown; },
                 delegate(string t) { this.ShowRimPack(RimPack.GameOfTag(t)); });
-            wide("Body Kit Pack (FM4)...", delegate { this.ShowBodyKitPack(); });
+            gameRow("Body kit pack (kits in the shop) for:",
+                delegate(string t) { return RimPack.GameOfTag(t) != ForzaGame.Unknown && t != "FM2"; },
+                delegate(string t) { this.ShowBodyKitPack(RimPack.GameOfTag(t)); });
             wide("Change Car Sound...", delegate { this.ShowChangeSound(); });
             wide("Car Performance From Game...", delegate { this.ShowPerformanceFromGame(); });
             wide("Copy Dash From Another Car...", delegate { this.CopyDashFromCar(); });

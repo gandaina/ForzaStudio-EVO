@@ -5,16 +5,16 @@ namespace ForzaStudio
     using System.IO;
     using System.Windows.Forms;
 
-    // Cars > Body Kit Pack (FM4)... (BodyKitPackForm).
+    // Cars > Body kit pack for: FM3, FM4, FH1, FH2 (BodyKitPackForm).
     public partial class ArchiveEditorForm
     {
-        private void ShowBodyKitPack()
+        private void ShowBodyKitPack(ForzaGame game)
         {
             const string Title = "Body Kit Pack";
-            string root = GameInfo.ConfiguredFolder(ForzaGame.Motorsport4), content = RimContent(ForzaGame.Motorsport4);
+            string root = GameInfo.ConfiguredFolder(game), content = RimContent(game);
             if (root == null)
             {
-                MessageBox.Show(this, "Set the Forza Motorsport 4 folder first (Tools > Settings > Folders).", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Set the " + GameInfo.Name(game) + " folder first (Tools > Settings > Folders).", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             BodyKitPack pack;
@@ -22,7 +22,7 @@ namespace ForzaStudio
             this.Cursor = Cursors.WaitCursor;
             try
             {
-                pack = new BodyKitPack(root, content);
+                pack = new BodyKitPack(root, content, game);
                 using (RimPack rims = new RimPack(root, content))
                 {
                     makers = rims.Makers;
@@ -50,7 +50,7 @@ namespace ForzaStudio
             HashSet<string> atHand = pack.CarsAtHand();
             List<SaveCatalog.Entry> cars = new List<SaveCatalog.Entry>();
             string packages = (content == null) ? null : Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(content).TrimEnd('\\')));
-            using (SaveCatalog catalog = SaveCatalog.Load("FM4", root, packages, null))
+            using (SaveCatalog catalog = SaveCatalog.Load(RimPack.Tag(pack.Game), root, packages, null))
             {
                 foreach (SaveCatalog.Entry car in catalog.Cars.Values)
                 {

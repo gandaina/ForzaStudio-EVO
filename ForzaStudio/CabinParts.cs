@@ -44,6 +44,7 @@ namespace ForzaStudio
             public Dictionary<string, byte[]> Models = new Dictionary<string, byte[]>();
             public byte[] Interior, Body;
             public Predicate<string> HasFile;
+            public CarbinFamily Family = CarbinFamily.Motorsport4;      // of the car's game; Models are in FM4's form (GameForm)
             public double Scale = 1;                        // of the pictures, at most: less leaves room for other pieces
         }
 
@@ -348,8 +349,9 @@ namespace ForzaStudio
         private static Pivot? PivotOf(CarbinModel model, bool closeUp)
         {
             CarbinModel.HeaderLayout layout = (model.Head == null) ? null : CarbinModel.HeaderLayout.Walk(model.Head);
-            int at = (layout != null) ? layout.DriverVector(closeUp ? 12 : 0) : (closeUp && model.Head != null && model.Head.Length >= 0x300) ? 0x168 + (12 * 16) : -1;
-            if (at < 0)
+            int at = (model.Head != null && (model.IsHorizon || model.IsMotorsport3)) ? OtherDriverVectors(model) + ((closeUp ? 12 : 0) * 16)
+                : (layout != null) ? layout.DriverVector(closeUp ? 12 : 0) : (closeUp && model.Head != null && model.Head.Length >= 0x300) ? 0x168 + (12 * 16) : -1;
+            if (at < 0 || at + 28 > model.Head.Length)
             {
                 return null;
             }
@@ -360,6 +362,28 @@ namespace ForzaStudio
             }
             pivot.Axis.Normalize();
             return pivot;
+        }
+
+        // The first of the 16 driver vectors (the same in every game, 2026-12-29: 311 FM3, 176 FH1 and 216 FH2 cars). FM3: a shorter start
+        // of the header, and 4 gauges after them instead of 15. FH: the light flares (32 bytes each) come before the exhaust tips.
+        private static int OtherDriverVectors(CarbinModel model)
+        {
+            byte[] head = model.Head;
+            int tips;
+            if (model.IsHorizon)
+            {
+                tips = 0x164 + (Whole(head, 0x154) * 0x20);
+            }
+            else
+            {
+                tips = 16 + ((Whole(head, 4) == 0xD) ? 0 : (Whole(head, 0) == 1) ? 0x100 : 20);
+            }
+            return tips + 4 + (Whole(head, tips) * CarbinModel.HeaderLayout.EmitterSize) + 4;
+        }
+
+        private static int Whole(byte[] head, int at)
+        {
+            return (at < 0 || at + 4 > head.Length) ? 0 : (head[at] << 24) | (head[at + 1] << 16) | (head[at + 2] << 8) | head[at + 3];
         }
 
         private static Vector3 Read(byte[] head, int at)

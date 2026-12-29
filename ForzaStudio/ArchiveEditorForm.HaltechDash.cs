@@ -17,7 +17,7 @@ namespace ForzaStudio
             const string Title = "Haltech Display";
             if (this.zip == null || this.currentEntry == null || !this.currentEntry.Name.EndsWith(".carbin", StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show(this, "Open an FM4 car's model first.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Open a car's model first.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             string done;
@@ -29,20 +29,27 @@ namespace ForzaStudio
                 byte[] shown = this.zip.Read(this.currentEntry);
                 string folder = this.ModelFolder;
                 Dictionary<string, ForzaZip.Entry> models = this.CarModelFiles(this.zip, folder);
-                if (CarModelFolder.IsMotorsport2(shown) || CarbinModel.IsMotorsport3File(shown) || new CarbinModel(shown).IsHorizon || !models.TryGetValue("_cockpit", out cockpit))
+                if (!GameForm.Handles(shown) || !models.TryGetValue("_cockpit", out cockpit))
                 {
-                    MessageBox.Show(this, "The Haltech display is for FM4 cars with a cockpit model.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, "The Haltech display is for FM3, FM4, FH1 and FH2 cars with a cockpit model.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
-                string root = GameInfo.ConfiguredFolder(ForzaGame.Motorsport4), donor = GamePaths.FindCar(root, HaltechDash.DonorCar);
+                CarbinFamily family = GameForm.Family(shown);
+                ModCar mod = ModCarOf(this.zip.FilePath);
+                if (family != CarbinFamily.Motorsport4 && mod == null)
+                {
+                    MessageBox.Show(this, OnlyFromDatabase, Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                string root = (family == CarbinFamily.Motorsport4) ? GameInfo.ConfiguredFolder(ForzaGame.Motorsport4) : mod.Root;
+                string donor = GamePaths.FindCar(GameInfo.ConfiguredFolder(ForzaGame.Motorsport4), HaltechDash.DonorCar);
                 if (donor == null)
                 {
                     MessageBox.Show(this, "The page is made from the dash of the game's own " + HaltechDash.DonorCar + ", not found. Set the Forza Motorsport 4 folder (Tools > Settings > Folders).", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 string cockpitName = cockpit.Name.Substring(folder.Length), car = cockpitName.Substring(0, cockpitName.Length - "_cockpit.carbin".Length);
-                ModCar mod = ModCarOf(this.zip.FilePath);
-                byte[] before = this.zip.Read(cockpit);
+                byte[] native = this.zip.Read(cockpit), before = GameForm.ToMotorsport4(native);
                 CarbinModel model = new CarbinModel(before);
                 // the kits' own package names interiorlcd in its rows: there it keeps its name
                 bool old = HaltechScreen.HasOld(model), rename = old && this.OpenMerge() == null, has = old || HaltechScreen.Has(model);
@@ -62,16 +69,16 @@ namespace ForzaStudio
                 // the car's own dash: from the open car while its page is still that, else as the game has it
                 HaltechOwn own = null;
                 string game = (scale > 0) ? GamePaths.FindCar(root, car) : null;
-                if (scale == 0)
+                if (scale == 0 && family == CarbinFamily.Motorsport4)
                 {
                     own = HaltechOwn.From(this.zip, folder, car);
                 }
-                else if (game != null && File.Exists(game))
+                else if (family == CarbinFamily.Motorsport4 && game != null && File.Exists(game))
                 {
                     own = HaltechOwn.From(new ForzaZip(game), "", car);
                 }
                 using (HaltechDashForm form = new HaltechDashForm(Directory.Exists(donor) ? ForzaZip.OpenFolder(donor) : new ForzaZip(donor), (mod != null) ? mod.Media : car, this.RedlineOf(mod, root, car),
-                    this.zip.Find(stem + ".fbf") != null, HaltechScreen.HasOwnScreens(model), has, scale, HaltechScreen.OwnAreOff(model), own))
+                    this.zip.Find(stem + ".fbf") != null || (family == CarbinFamily.Motorsport3 && HasFm3Gauge(rowsOf)), HaltechScreen.HasOwnScreens(model), has, scale, HaltechScreen.OwnAreOff(model), own))
                 {
                     form.Icon = this.Icon;
                     if (form.ShowDialog(this) != DialogResult.OK)
@@ -102,9 +109,10 @@ namespace ForzaStudio
                     {
                         after = HaltechScreen.ShowOwn(after, form.Own.Cockpit, form.Own.Shift);
                     }
-                    else if (form.Dash != null && form.SwitchOwnOff)
+                    byte[] written = GameForm.Back(native, before, after);
+                    if (form.Dash != null && form.Own == null && form.SwitchOwnOff)
                     {
-                        after = HaltechScreen.SwitchOwnOff(after);
+                        written = HaltechScreen.SwitchOwnOff(written);
                     }
                     Dictionary<string, byte[]> files = (form.Dash == null) ? new Dictionary<string, byte[]>()
                         : form.Dash.Files(Path.Combine(System.Windows.Forms.Application.StartupPath, "texconv.exe"));
@@ -115,20 +123,25 @@ namespace ForzaStudio
                             files[picture.Key] = picture.Value;
                         }
                     }
+                    files = GameForm.Dash(files, family, car);
                     byte[] rows = null;
                     List<string> report = new List<string>();
                     if (cannot == null && !(old && !rename))
                     {
                         rows = this.BuildWeightRows(rowsOf, delegate(byte[] full, byte[] into, HashSet<long> taken) { return HaltechRows.Write(full, into, media, taken, report); });
                     }
-                    if (after == before && files.Count == 0 && rows == null)
+                    if (family == CarbinFamily.Motorsport3 && form.Dash != null)
+                    {
+                        rows = GameForm.Fm3GaugeRows(rows ?? rowsOf.Database, media) ?? rows;
+                    }
+                    if (written == native && files.Count == 0 && rows == null)
                     {
                         this.SetStatus("Haltech display: nothing to change.");
                         return;
                     }
-                    if (after != before)
+                    if (written != native)
                     {
-                        this.zip.Replace(cockpit, after);
+                        this.zip.Replace(cockpit, written);
                     }
                     foreach (KeyValuePair<string, byte[]> file in files)
                     {
@@ -169,6 +182,17 @@ namespace ForzaStudio
             }
             this.UpdateTitle();
             this.SetStatus(done);
+        }
+
+        private const string OnlyFromDatabase = "Open this car with Open Car Model, from the game's database: the piece needs rows in the database, and Save then writes a mod pack with the model and the rows.";
+
+        // The FM3 car has a dash, of the game or of its own mod pack.
+        private static bool HasFm3Gauge(WeightDb rows)
+        {
+            using (SqliteDatabase db = SqliteDatabase.FromBytes(rows.Database))
+            {
+                return Convert.ToInt64(db.Scalar("SELECT count(*) FROM Data_Car c JOIN List_DigitalGauges g ON g.GaugeID = c.GaugeID WHERE c.MediaName = ? COLLATE NOCASE", rows.Media), CultureInfo.InvariantCulture) > 0;
+            }
         }
 
         // The car's database, where a part becomes an upgrade of the weight reduction (Haltech display, seats, steering wheel).

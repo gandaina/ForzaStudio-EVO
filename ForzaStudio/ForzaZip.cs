@@ -343,6 +343,22 @@ namespace ForzaStudio
             data = this.ForGame(entry.Name, data);   // every carbin written: glass draw pass + part flag right, long meshes split
             entry.deleted = false;
             entry.Replacement = data;
+            this.FollowStripped(entry, data);
+        }
+
+        // FH1 / FH2 keep a stripped_<name>.carbin beside each model: its parts, counts and buffer IDs without the data. It follows every
+        // change of the model (2026-12-29; before, only the ports wrote it).
+        private void FollowStripped(Entry entry, byte[] data)
+        {
+            string folder = FolderOf(entry.Name), name = entry.Name.Substring(folder.Length);
+            Entry twin = (name.EndsWith(".carbin", StringComparison.OrdinalIgnoreCase) && !name.StartsWith("stripped_", StringComparison.OrdinalIgnoreCase)) ? this.Find(folder + "stripped_" + name) : null;
+            if (twin == null || twin.IsDeleted || CarbinFormat.Identify(data).Family != CarbinFamily.Horizon)
+            {
+                return;
+            }
+            byte[] stripped = CarbinModelToHorizon.StrippedBytes(data);
+            this.Record(twin);
+            twin.Replacement = stripped;
         }
 
         // Marks a file for deletion: it stays in the archive (and can be read) until Save, which writes the archive

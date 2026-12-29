@@ -283,7 +283,7 @@ namespace ForzaStudio
 
         // The FH model without its stripped subsections (no index list, no FM4 form); a part left with none goes.
         // The same bytes when there are none.
-        private static byte[] WithoutStripped(byte[] data)
+        internal static byte[] WithoutStripped(byte[] data)
         {
             CarbinModel model = new CarbinModel(data, true);
             bool any = false;

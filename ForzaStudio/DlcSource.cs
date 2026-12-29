@@ -334,6 +334,14 @@ namespace ForzaStudio
                         return offer;
                     }
                 }
+                // The editor's own FM3 packs (mod packs, body kits: 0064_pri_999.zip), so that their rows and Ids are seen too.
+                foreach (KeyValuePair<string, bool> child in zips)
+                {
+                    if (!child.Value && System.Text.RegularExpressions.Regex.IsMatch(child.Key, "^[0-9A-F]{4}_pri_999\\.zip$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                    {
+                        return int.Parse(child.Key.Substring(0, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+                    }
+                }
                 // FM2: DLC<n>_pri_<priority> (DLC1_pri_60 = the Nissan pack), the offer is n.
                 List<string> fm2 = new List<string>();
                 foreach (KeyValuePair<string, bool> child in zips)

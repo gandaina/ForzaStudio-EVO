@@ -245,8 +245,8 @@ beside the ones it has:
 4. **Save**: the mod pack has the models and the shop row.
 
 If another installed package already replaces the car (a body kit), the editor says which: open that package's zip with File >
-Open, select the car's model in it and press New Part... there; the part is added to that package. New Part does not
-work on Horizon cars yet.
+Open, select the car's model in it and press New Part... there; the part is added to that package. FM3, FH1 and FH2 cars
+must be opened with **Open Car Model** from the game's database.
 
 ### What each file shows
 
@@ -529,7 +529,7 @@ one of its materials to edit only that material.
 
 ### Parts from other cars and from 3D programs (PART tab)
 
-- **Add Haltech / MoTeC Display (FM4)...** puts a Haltech or MoTeC style display in the cockpit as a part of its own (`interiorhaltech`), in front of
+- **Add Haltech / MoTeC Display...** (FM3, FM4, FH1, FH2; the last two and FM3 from the game's database, Open Car Model) puts a Haltech or MoTeC style display in the cockpit as a part of its own (`interiorhaltech`), in front of
   the dash: move, turn and scale it like any other part. The window shows the page and asks for the rev scale and its red zone.
   The game has one digital page per car: when the car has its own, choose to keep it (the display then shows that one), to
   use the Haltech page and switch the car's own screens off, or to show it on them too. Press it again to change the page: the
@@ -538,7 +538,7 @@ one of its materials to edit only that material.
   the mod pack. **Skin** changes the look of the page (12 Haltech: the yellow one, carbon, white, retro LCD, light...; 6 MoTeC: rev bar across the page, gear in the middle; Race LCD: the half moon of the game's race cars, with a body of its own and **Race LCD background** to choose; TFT Orange; KFC).
   **Keep the car's own dash and add this display** puts both on the car's one page: the own dash at the left edge, as large as it was, the display beside it, and each
   screen shows its own. A display of the first, larger shape becomes the new one (three quarters of the size, signs on the keys) when a page is applied again. A display added before with the car's screens off gets them back from the game's files. For now only on the Abarth 500 (FIA_500AbarthSS_10).
-- **Seats / Steering Wheel (FM4)...** gives the car other seats and steering wheels with weight reduction 1, 2 or 3. The table has a
+- **Seats / Steering Wheel...** (FM3, FM4, FH1, FH2, as above) gives the car other seats and steering wheels with weight reduction 1, 2 or 3. The table has a
   row for the steering wheel, the driver's seat and the passenger's seat and a column for each weight reduction: every cell has a
   piece of its own. Click a cell, choose the piece on the left (**Another Car...**, or **Carbin / 3D File...** for a loose `.carbin`
   or a 3D model of yours: OBJ, FBX, glTF; one file = a seat or a wheel), look at it, then press **Use It**. *Show it in its cabin*
@@ -551,8 +551,8 @@ one of its materials to edit only that material.
   and cockpit" ticked, until you save. Do not rename or delete them: the database calls them by name. All the pieces share the car's
   interior texture: it grows to 1024 x 1024 when needed, and the window says when many different pieces make the pictures smaller, or
   leave room for plain colours only.
-- **Wheel Back On Its Axis (FM4)** puts the selected steering wheel back on the point the game turns it around.
-- **Add Boss Kit to the Wheel (FM4)** puts a hub between the selected steering wheel and the steering column, for a wheel that hangs in
+- **Wheel Back On Its Axis (FM3, FM4, FH)** puts the selected steering wheel back on the point the game turns it around.
+- **Add Boss Kit to the Wheel (FM3, FM4, FH)** puts a hub between the selected steering wheel and the steering column, for a wheel that hangs in
   the air. It is as long as the gap and becomes part of the wheel. Place the wheel first; one step for Ctrl+Z.
 - **Copy Part From Another Car...** copies a part from another car, with all its LODs and damage
   data. First choose where from: *This pack* (the other cars of the zip being edited), a game, or
@@ -835,9 +835,9 @@ FM3 loads all the rims of a maker when you open it in the shop: keep it under ab
 
 **Uninstall...** removes the opened pack. Put other rims on your cars before you uninstall a pack.
 
-### Body kits (Cars > Body Kit Pack (FM4))
+### Body kits (Cars > Body kit pack for: FM3, FM4, FH1, FH2)
 
-Adds body kits to one car of FM4, in the upgrade shop under **Conversion > Body Kit**, in a DLC package of their own. The game's files are
+Adds body kits to one car, in the upgrade shop under **Conversion > Body Kit**, in a DLC package of their own. The game's files are
 not changed. The game shows only one package per car: the window tells when another one already changes it.
 
 1. **Choose Car...** lists the cars of the game and of the installed packages. **Open** opens a kit pack again.
