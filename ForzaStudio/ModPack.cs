@@ -35,8 +35,11 @@ namespace ForzaStudio
     //   FM2  Media\DLCZips\DLC<offer>_pri_999.zip in DEFLATE (FM2 hangs on LZX) with <offer>0000_merge.slt when the car's
     //        database is carried (no offer row; never StockGarage, Rewards_DriverLevel, ArcadeCarList, CarExceptions,
     //        Combo_Engines, WheelNormOffsets: the game hangs with them); LicenseMasks 00000001.sql + 00000002.sql (no-op).
+    // FH1 and FH2 (goal 22, 2026-12-29): the official FH1 packs are laid out as FM4's (<offer>.puboffer, DLCZips\<offer>_pri_65.zip,
+    // media/db/patch/<offer>000_merge.slt), so the mod pack is too: offers from 9001 as the rim packs, no offer row. The car's rows
+    // are taken from the title update's database (TitleUpdate), the one the game reads.
     // Not standalone: a disc 2 / DLC car's mod pack needs the original installed. Priority 999 over a disc 1 car's zip:
-    // proven in FM4 only, to check in game for FM2 / FM3.
+    // proven in FM4 only, to check in game for FM2 / FM3 / FH1 / FH2.
     public static class ModPack
     {
         public const int Priority = 999;
@@ -198,7 +201,7 @@ namespace ForzaStudio
             ForzaGame game = GameOf(targetRoot);
             if (game != ForzaGame.Motorsport4)
             {
-                standalone = null;      // FM2 / FM3: the mod pack needs the original (disc 2 / DLC) installed
+                standalone = null;      // the others: the mod pack needs the original (disc 2 / DLC) installed
             }
             string old = Find(content, media);
             int offer = 0;
@@ -210,7 +213,7 @@ namespace ForzaStudio
             }
             if (offer <= 0)
             {
-                offer = (game == ForzaGame.Motorsport3) ? FreeOfferFm3(content, targetRoot) : (game == ForzaGame.Motorsport2) ? FreeOfferFm2(content) : FreeOffer(content, targetRoot);
+                offer = (game == ForzaGame.Motorsport3) ? FreeOfferFm3(content, targetRoot) : (game == ForzaGame.Motorsport2) ? FreeOfferFm2(content) : IsHorizon(game) ? FreeOfferHorizon(content) : FreeOffer(content, targetRoot);
             }
             string offerText = offer.ToString(CultureInfo.InvariantCulture);
 
@@ -293,7 +296,7 @@ namespace ForzaStudio
                     File.WriteAllBytes(Path.Combine(zips, file.Key), file.Value);
                 }
             }
-            if (game == ForzaGame.Motorsport4)
+            if (game == ForzaGame.Motorsport4 || IsHorizon(game))
             {
                 File.WriteAllBytes(Path.Combine(mediaFolder, offerText + ".puboffer"), new byte[] { 0x20, 0x0D, 0x0A });
             }
@@ -309,7 +312,7 @@ namespace ForzaStudio
                 }
             }
             StringBuilder marker = new StringBuilder();
-            marker.Append("game=" + GameInfo.Tag(game) + "\r\n");
+            marker.Append("game=" + RimPack.Tag(game) + "\r\n");
             marker.Append("car=" + media + "\r\n");
             marker.Append("offer=" + offerText + "\r\n");
             marker.Append("source=" + (sourceTitle ?? "") + "\r\n");
@@ -442,7 +445,7 @@ namespace ForzaStudio
             return true;
         }
 
-        // The game of a top bar tag ("FM2", "FM3", "FM4"); Unknown for a game without mod packs.
+        // The game of a top bar tag ("FM2", "FM3", "FM4", "FH1", "FH2"); Unknown for a game without mod packs.
         public static ForzaGame GameOfTag(string tag)
         {
             switch (tag)
@@ -450,6 +453,8 @@ namespace ForzaStudio
                 case "FM2": return ForzaGame.Motorsport2;
                 case "FM3": return ForzaGame.Motorsport3;
                 case "FM4": return ForzaGame.Motorsport4;
+                case "FH1": return ForzaGame.Horizon1;
+                case "FH2": return ForzaGame.Horizon2;
                 default: return ForzaGame.Unknown;
             }
         }
@@ -458,7 +463,38 @@ namespace ForzaStudio
         public static ForzaGame GameOf(string targetRoot)
         {
             ForzaGame game = (targetRoot == null) ? ForzaGame.Unknown : GameInfo.Detect(targetRoot);
-            return (game == ForzaGame.Motorsport2 || game == ForzaGame.Motorsport3) ? game : ForzaGame.Motorsport4;
+            return (game == ForzaGame.Motorsport2 || game == ForzaGame.Motorsport3 || IsHorizon(game)) ? game : ForzaGame.Motorsport4;
+        }
+
+        public static bool IsHorizon(ForzaGame game)
+        {
+            return game == ForzaGame.Horizon1 || game == ForzaGame.Horizon2;
+        }
+
+        // FH: above the official packs (2800) and every installed one, from 9001.
+        internal static int FreeOfferHorizon(string content)
+        {
+            int offer = 9001;
+            if (!Directory.Exists(content))
+            {
+                return offer;
+            }
+            foreach (string file in Directory.GetFiles(content))
+            {
+                if (!StfsReader.IsPackage(file))
+                {
+                    continue;
+                }
+                foreach (string name in StfsReader.Open(file).Files())
+                {
+                    int installed;
+                    if (name.EndsWith(".puboffer", StringComparison.OrdinalIgnoreCase) && int.TryParse(Path.GetFileNameWithoutExtension(name), NumberStyles.None, CultureInfo.InvariantCulture, out installed))
+                    {
+                        offer = Math.Max(offer, installed + 1);
+                    }
+                }
+            }
+            return offer;
         }
 
         // The largest offer the mod packs of the content folder use (0: none).

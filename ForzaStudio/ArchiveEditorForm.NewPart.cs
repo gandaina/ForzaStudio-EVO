@@ -93,11 +93,11 @@ namespace ForzaStudio
                 else if (mod != null)
                 {
                     string modFile = ModPack.Find(mod.Content, mod.Media);
-                    database = ModCarDb.Working(ModCarDb.Reference(mod.Root, mod.PackageFile), (modFile == null) ? null : ModPack.ReadMerge(modFile));
+                    database = ModCarDb.Working(ModCarDb.Reference(mod.Root, mod.PackageFile, mod.Media, mod.Content), (modFile == null) ? null : ModPack.ReadMerge(modFile));
                 }
                 else
                 {
-                    database = ModCarDb.Working(ModCarDb.Reference(root, null), this.zip.Read(merge));
+                    database = ModCarDb.Working(ModCarDb.Reference(root, null, null, null), this.zip.Read(merge));
                 }
                 List<ForzaZip.Entry> targets = this.PartEditTargets(true);
                 List<byte[]> models = new List<byte[]>();

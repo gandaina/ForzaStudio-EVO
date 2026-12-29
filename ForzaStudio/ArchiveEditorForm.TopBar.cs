@@ -211,7 +211,7 @@ namespace ForzaStudio
             wide("Copy Dash From Another Car...", delegate { this.CopyDashFromCar(); });
             // Mod packs per game (user 2026-11-17): the game is picked here, not taken from the open folder.
             gameRow("Mod packs (list, uninstall) of:",
-                // FM2, FM3 and FM4 (FM2/FM3 enabled 2026-11-28: their carbin editing exists since ST-03, 0.0.8)
+                // FM2, FM3 and FM4 (FM2/FM3 enabled 2026-11-28: their carbin editing exists since ST-03, 0.0.8), FH1 and FH2 since 2026-12-29
                 delegate(string t) { return ModPack.GameOfTag(t) != ForzaGame.Unknown; },
                 delegate(string t) { this.ShowModPacks(ModPack.GameOfTag(t)); });
             heading("Database");

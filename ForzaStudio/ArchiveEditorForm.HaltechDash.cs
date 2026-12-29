@@ -214,8 +214,8 @@ namespace ForzaStudio
                 return db;
             }
             byte[] database = (copy != null) ? this.zip.Read(copy)
-                : (mod != null) ? ModCarDb.Working(ModCarDb.Reference(mod.Root, mod.PackageFile), (modFile == null) ? null : ModPack.ReadMerge(modFile))
-                : ModCarDb.Working(ModCarDb.Reference(root, null), (db.Merge == null) ? null : this.zip.Read(db.Merge));
+                : (mod != null) ? ModCarDb.Working(ModCarDb.Reference(mod.Root, mod.PackageFile, mod.Media, mod.Content), (modFile == null) ? null : ModPack.ReadMerge(modFile))
+                : ModCarDb.Working(ModCarDb.Reference(root, null, null, null), (db.Merge == null) ? null : this.zip.Read(db.Merge));
             using (SqliteDatabase sql = SqliteDatabase.FromBytes(database))
             {
                 bool known = sql.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", db.Media) is long;
@@ -252,7 +252,7 @@ namespace ForzaStudio
             try
             {
                 ForzaZip.Entry copy = this.zip.Find(ModCarDb.EntryName);
-                byte[] database = (copy != null) ? this.zip.Read(copy) : ModCarDb.Reference((mod != null) ? mod.Root : root, (mod != null) ? mod.PackageFile : null);
+                byte[] database = (copy != null) ? this.zip.Read(copy) : ModCarDb.Reference((mod != null) ? mod.Root : root, (mod != null) ? mod.PackageFile : null, (mod != null) ? mod.Media : null, (mod != null) ? mod.Content : null);
                 using (SqliteDatabase db = SqliteDatabase.FromBytes(database))
                 {
                     object value = db.Scalar("SELECT SimRedlineAngVel FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", car);

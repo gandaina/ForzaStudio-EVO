@@ -17,12 +17,12 @@ namespace ForzaStudio
             string content = InstalledDlc.ContentFolder(game);
             if (content == null)
             {
-                MessageBox.Show(this, "The Xenia content folder of " + GameInfo.Tag(game) + " is not set (Tools > Settings > Folders).", "Mod Packs", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "The Xenia content folder of " + RimPack.Tag(game) + " is not set (Tools > Settings > Folders).", "Mod Packs", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             using (Form form = new Form())
             {
-                form.Text = "Mod Packs (" + GameInfo.Tag(game) + ")";
+                form.Text = "Mod Packs (" + RimPack.Tag(game) + ")";
                 form.StartPosition = FormStartPosition.CenterParent;
                 form.Size = new Size(860, 420);
                 form.MinimumSize = new Size(560, 260);

@@ -27,7 +27,8 @@ namespace ForzaStudio
         public const string EntryName = "_car_database.slt";
 
         // The reference: the game's database and the original package's merges.
-        public static byte[] Reference(string gameRoot, string packageFile)
+        // media: the car (FH: which database has it); content: the game's DLC folder, null = the one of the settings.
+        public static byte[] Reference(string gameRoot, string packageFile, string media, string content)
         {
             string db = (gameRoot == null) ? null : Path.Combine(Path.Combine(Path.Combine(gameRoot, "Media"), "db"), "gamedb.slt");
             if (db == null || !File.Exists(db))
@@ -36,7 +37,35 @@ namespace ForzaStudio
             }
             byte[] game = File.ReadAllBytes(db);
             List<byte[]> merges = (packageFile == null) ? new List<byte[]>() : PackageMerges(packageFile);
+            ForzaGame title = GameInfo.Detect(gameRoot);
+            if (ModPack.IsHorizon(title))
+            {
+                // FH1 / FH2: the installed title update's database is the one the game reads (it changes rows of the game's cars
+                // too), and FH1's has a merge of its own for a DLC car
+                List<KeyValuePair<string, byte[]>> update = new List<KeyValuePair<string, byte[]>>(TitleUpdate.Read(content ?? InstalledDlc.ContentFolder(title),
+                    delegate(string path) { return path == TitleUpdate.Database || TitleUpdate.IsMerge(path); }));
+                update.Sort(delegate(KeyValuePair<string, byte[]> a, KeyValuePair<string, byte[]> b) { return string.CompareOrdinal(a.Key, b.Key); });
+                foreach (KeyValuePair<string, byte[]> file in update)
+                {
+                    if (file.Key != TitleUpdate.Database)
+                    {
+                        merges.Add(file.Value);
+                    }
+                    else if (packageFile != null || media == null || HasCar(file.Value, media))
+                    {
+                        game = file.Value;      // a car only the game folder's database has keeps that one
+                    }
+                }
+            }
             return (merges.Count == 0) ? game : Apply(game, merges);
+        }
+
+        private static bool HasCar(byte[] database, string media)
+        {
+            using (SqliteDatabase db = SqliteDatabase.FromBytes(database))
+            {
+                return Convert.ToInt64(db.Scalar("SELECT count(*) FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", media), CultureInfo.InvariantCulture) > 0;
+            }
         }
 
         // The working copy: the reference with the mod pack's merge (null: none yet).
@@ -277,6 +306,14 @@ namespace ForzaStudio
         // NewProfile_Arcade_Garage is left out by Skipped already.
         private static readonly string[] Fm2NeverInMerge = { Fm2StockGarage.Table, "Rewards_DriverLevel", "ArcadeCarList", "CarExceptions", "Combo_Engines", "WheelNormOffsets" };
 
+        // FH1 / FH2: the car's unchanged rows go in from the tables the official FH1 merges carry for their cars only (68 tables in 21
+        // packs). The car is in career, event and reward tables too, which none of them carries: those rows only when changed.
+        private static bool OnlyChanged(string table, ForzaGame game)
+        {
+            return ModPack.IsHorizon(game) && !Array.Exists(new string[] { "Data_", "List_", "Combo_Colors", "CameraOverrides", "CarExceptions" },
+                delegate(string start) { return table.StartsWith(start, StringComparison.OrdinalIgnoreCase); });
+        }
+
         private static bool LeftOut(string table, ForzaGame game)
         {
             return game == ForzaGame.Motorsport2 && Array.Exists(Fm2NeverInMerge, delegate(string t) { return string.Equals(t, table, StringComparison.OrdinalIgnoreCase); });
@@ -294,7 +331,7 @@ namespace ForzaStudio
             }
         }
 
-        // game: FM4 (ContentOffers, mapping when standalone), FM3 (its pack row, MultiDiscContentPacks), FM2 (no offer row; the tables
+        // game: FM4 (ContentOffers, mapping when standalone), FH1 / FH2 (no offer row), FM3 (its pack row, MultiDiscContentPacks), FM2 (no offer row; the tables
         // FM2 merges never carry are left out, a change there is reported).
         public static byte[] BuildMerge(byte[] working, byte[] reference, int offer, string media, bool mapCar, StringBuilder report, ForzaGame game)
         {
@@ -418,7 +455,7 @@ namespace ForzaStudio
                             rows.Add(row);
                             added++;
                         }
-                        else if (keyed && mine.ContainsKey((long) full[0]))
+                        else if (keyed && mine.ContainsKey((long) full[0]) && !OnlyChanged(table.Key, game))
                         {
                             rows.Add(row);
                             ownRows++;
@@ -495,7 +532,7 @@ namespace ForzaStudio
                 {
                     DlcPackage.AddFm3Offer(before, merge, offer, report);
                 }
-                else if (game != ForzaGame.Motorsport2)
+                else if (game != ForzaGame.Motorsport2 && !ModPack.IsHorizon(game))     // FH: no offer row, as its rim packs (seen in game in FH1)
                 {
                     DlcPackage.AddOffer(before, merge, offer, mapCar ? new List<long> { car } : new List<long>(), report);
                 }

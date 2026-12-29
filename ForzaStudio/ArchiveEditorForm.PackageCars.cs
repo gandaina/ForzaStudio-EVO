@@ -302,7 +302,7 @@ namespace ForzaStudio
 
         private static bool ModPackGame(ForzaGame game)
         {
-            return game == ForzaGame.Motorsport4 || game == ForzaGame.Motorsport3 || game == ForzaGame.Motorsport2;
+            return game == ForzaGame.Motorsport4 || game == ForzaGame.Motorsport3 || game == ForzaGame.Motorsport2 || ModPack.IsHorizon(game);
         }
 
         private static ModCar ModCarOf(string zipPath)
@@ -340,7 +340,7 @@ namespace ForzaStudio
                 Cursor.Current = Cursors.WaitCursor;
                 this.SetStatus("Writing the mod pack of " + car.Media + "...");
                 // a car of an original DLC: standalone (wheels, offer mapping, names), for players without that DLC
-                // (FM4 only: an FM2 / FM3 mod pack needs the original disc 2 / DLC installed)
+                // (FM4 only: the mod pack of another game needs the original disc 2 / DLC installed)
                 ModPack.Standalone standalone = (car.PackageFile == null || ModPack.GameOf(car.Root) != ForzaGame.Motorsport4) ? null : ModPack.StandaloneFrom(car.PackageFile, car.Media, car.Root);
                 // the car's database copy (File > Database of This Car): every row of the car goes into the pack's merge
                 ModPack.CarDatabase database = null;
@@ -349,7 +349,7 @@ namespace ForzaStudio
                 {
                     database = new ModPack.CarDatabase();
                     database.Working = this.zip.Read(dbEntry);
-                    database.Reference = ModCarDb.Reference(car.Root, car.PackageFile);
+                    database.Reference = ModCarDb.Reference(car.Root, car.PackageFile, car.Media, car.Content);
                 }
                 string folder = ModPack.Write(car.Content, car.Root, car.Media, this.zip, standalone, car.PackageTitle, car.PackageFile, CarPortForm.PackThumbnail(this.Icon), database);
                 car.Pending = false;
@@ -427,7 +427,7 @@ namespace ForzaStudio
                         : null;
                     if (why != null)
                     {
-                        MessageBox.Show(this, "This Save writes a mod pack (the game's files stay as they are), without asking: " + why + "\n\nThe mod pack is listed under Mod packs (list, uninstall) of " + GameInfo.Tag(GameInfo.Detect(mod.Root)) + "; uninstalling it gives the original car back.",
+                        MessageBox.Show(this, "This Save writes a mod pack (the game's files stay as they are), without asking: " + why + "\n\nThe mod pack is listed under Mod packs (list, uninstall) of " + RimPack.Tag(GameInfo.Detect(mod.Root)) + "; uninstalling it gives the original car back.",
                             "Save", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         saveTargets[path] = SaveTarget.ModPack;
                         return true;
@@ -593,7 +593,7 @@ namespace ForzaStudio
                 if (entry == null)
                 {
                     this.SetStatus("Building the database of " + mod.Media + " (game database + its packages)...");
-                    byte[] reference = ModCarDb.Reference(mod.Root, mod.PackageFile);
+                    byte[] reference = ModCarDb.Reference(mod.Root, mod.PackageFile, mod.Media, mod.Content);
                     string modFile = ModPack.Find(mod.Content, mod.Media);
                     byte[] working = ModCarDb.Working(reference, (modFile == null) ? null : ModPack.ReadMerge(modFile));
                     entry = this.zip.Add(ModCarDb.EntryName, working);

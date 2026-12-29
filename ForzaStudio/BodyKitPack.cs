@@ -123,42 +123,17 @@ namespace ForzaStudio
         private byte[] ReadTitleUpdate()
         {
             byte[] found = null;
-            string folder = (this.Content == null) ? null : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(this.Content).TrimEnd('\\')), "000B0000");
-            if (folder == null || !Directory.Exists(folder))
+            string texts = "^stringtables/([^/]+)/" + TextTable.ToLowerInvariant() + "\\.str$";
+            foreach (KeyValuePair<string, byte[]> file in ForzaStudio.TitleUpdate.Read(this.Content, delegate(string path) { return path == ForzaStudio.TitleUpdate.Database || Regex.IsMatch(path, texts); }))
             {
-                return null;
-            }
-            string[] files = Directory.GetFiles(folder);
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-            foreach (string file in files)
-            {
-                if (!StfsReader.IsPackage(file))
+                Match text = Regex.Match(file.Key, texts);
+                if (text.Success)
                 {
-                    continue;
+                    this.updateTexts[text.Groups[1].Value] = file.Value;
                 }
-                StfsReader package = StfsReader.Open(file);
-                foreach (string name in package.Files())
+                else
                 {
-                    if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-                    string inside = name, mount = "stfs:bodykit|" + file + "|" + name;
-                    ForzaZip.Mount(mount, delegate { return package.OpenFile(inside); });
-                    ForzaZip zip = new ForzaZip(mount);
-                    foreach (ForzaZip.Entry entry in zip.Entries)
-                    {
-                        string path = entry.Name.Replace('\\', '/').ToLowerInvariant();
-                        Match text = Regex.Match(path, "^stringtables/([^/]+)/" + TextTable.ToLowerInvariant() + "\\.str$");
-                        if (path == "db/gamedb.slt")
-                        {
-                            found = zip.Read(entry);
-                        }
-                        else if (text.Success)
-                        {
-                            this.updateTexts[text.Groups[1].Value] = zip.Read(entry);
-                        }
-                    }
+                    found = file.Value;
                 }
             }
             return found;

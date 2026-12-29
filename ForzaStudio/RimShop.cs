@@ -344,26 +344,7 @@ namespace ForzaStudio
                 case ForzaGame.Motorsport3: return ModPack.FreeOfferFm3(content, root);
                 case ForzaGame.Motorsport4: return ModPack.FreeOffer(content, root);
             }
-            // FH: above the official ones (2800) and the installed
-            int offer = 9001;
-            if (Directory.Exists(content))
-            {
-                foreach (string file in Directory.GetFiles(content))
-                {
-                    if (StfsReader.IsPackage(file))
-                    {
-                        foreach (string name in StfsReader.Open(file).Files())
-                        {
-                            int installed;
-                            if (name.EndsWith(".puboffer", StringComparison.OrdinalIgnoreCase) && int.TryParse(Path.GetFileNameWithoutExtension(name), NumberStyles.None, CultureInfo.InvariantCulture, out installed))
-                            {
-                                offer = Math.Max(offer, installed + 1);
-                            }
-                        }
-                    }
-                }
-            }
-            return offer;
+            return ModPack.FreeOfferHorizon(content);
         }
 
         // The string layer's priority: above every installed one; from 50000 in FM4 and FH, FM3's own go up to 219.

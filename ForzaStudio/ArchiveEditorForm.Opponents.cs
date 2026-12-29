@@ -140,9 +140,9 @@ namespace ForzaStudio
                         return;
                     }
                     DlcCatalog.Pack original = DlcCatalog.Find(DlcCatalog.ReadHeader(package.File));
-                    if (!ModPackGame(original.Game))
+                    if (!ModPackGame(original.Game) || ModPack.IsHorizon(original.Game))
                     {
-                        MessageBox.Show(this, media + " belongs to the original package " + package.Title + ". Its rows can only go into a mod pack, and mod packs of " + GameInfo.Tag(original.Game) + " do not exist yet (FM2, FM3 and FM4 only).",
+                        MessageBox.Show(this, media + " belongs to the original package " + package.Title + ". Its rows can only go into a mod pack, and that is done for FM2, FM3 and FM4 only.",
                             Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     }
@@ -266,7 +266,7 @@ namespace ForzaStudio
             {
                 Cursor.Current = Cursors.WaitCursor;
                 this.SetStatus("Building the database of " + media + " (game database + its packages + its mod pack)...");
-                byte[] reference = ModCarDb.Reference(root, package.File);
+                byte[] reference = ModCarDb.Reference(root, package.File, media, content);
                 string modFile = ModPack.Find(content, media);
                 working = new GameDatabase(ModCarDb.Working(reference, (modFile == null) ? null : ModPack.ReadMerge(modFile)));
                 object id = working.Sql.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", media);
