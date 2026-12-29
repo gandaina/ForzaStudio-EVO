@@ -146,11 +146,11 @@ PORTS INTO FORZA HORIZON 1 AND 2 - seen in game
 
 NEW PARTS FOR THE SHOP
 - Rim packs (Tools > Rim pack for): rims of any of the five games, empty rims
-  and your own models, for every car. Seen in game: FM4 and FH1. FM3: the
-  maker is missing in the shop. FM2: rims show twice and do not always work.
-  FH2: not yet.
+  and your own models, for every car. Seen in game: FM4 and FH1. FM3 and
+  FM2: corrected, build your pack once more; not seen again yet. FH2: the
+  pack does not show in the shop.
 - New Part (PART tab): a new bumper, skirt, hood or wing. Seen in game: FM4
-  (bumper and hood). FM3 and FM2: not yet.
+  (bumper and hood) and FM2. FM3: not yet.
 - Body Kit Pack (FM4), EXPERIMENTAL: body kits of your own in Conversion >
   Body Kit. Not every point was checked in game.
 

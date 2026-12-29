@@ -550,6 +550,8 @@ one of its materials to edit only that material.
   interior texture: it grows to 1024 x 1024 when needed, and the window says when many different pieces make the pictures smaller, or
   leave room for plain colours only.
 - **Wheel Back On Its Axis (FM4)** puts the selected steering wheel back on the point the game turns it around.
+- **Add Boss Kit to the Wheel (FM4)** puts a hub between the selected steering wheel and the steering column, for a wheel that hangs in
+  the air. It is as long as the gap and becomes part of the wheel. Place the wheel first; one step for Ctrl+Z.
 - **Copy Part From Another Car...** copies a part from another car, with all its LODs and damage
   data. First choose where from: *This pack* (the other cars of the zip being edited), a game, or
   *(another file...)* (a file dialog for a car zip, pack zip, DLC package or `_lod0.carbin`). For a game
@@ -1330,17 +1332,13 @@ converted with `xma2encode` from the Xbox 360 SDK, which is Microsoft's and **no
 
 **Experimental: not tested in game, or known to be fragile**
 
-- **Haltech / MoTeC displays** (0.0.10): the MoTeC page was seen in game on one car (rev bar, lights, speed, boost, fuel, rpm,
-  lap time, position). Oil, water, battery and gear were empty there; they were corrected and not seen again yet. The Race LCD,
-  TFT Orange and KFC pages and the display beside the car's own dash (Abarth 500) were not seen in game.
-- **Seats / Steering Wheel** and **Bring the donor's interior texture** (0.0.10): checked on the files, not in game. The open
-  question is whether a second steering wheel turns with the steering.
-- **Body Kit Pack** (0.0.10): checked on the files; not every point was checked in game.
-- **Rim packs** (0.0.10): in game OK for FM4 and FH1. **FM3**: the maker is missing in the shop. **FM2**: the rims show twice and do
-  not always work. **FH2**: not tried.
-- **New Part** (0.0.10): in game OK for FM4 (bumper, hood); FM3 and FM2 not tried.
-- **Add To Opponents...** (0.0.10): not confirmed in game.
-- **Savegame Editor** (0.0.10): level, car in use, Repair and the cars of packages were checked on copies of real saves, not in game.
+- **Haltech / MoTeC displays** (0.0.10): in game OK on the Abarth 500, beside the car's own dash too. Oil, water and battery were
+  empty at first; they were corrected and not confirmed yet.
+- **Add Boss Kit to the Wheel** (0.0.10): checked on the files, not in game.
+- **Rim packs** (0.0.10): in game OK for FM4 and FH1. **FM3** (the maker was missing) and **FM2** (rims shown twice) are corrected, to be
+  tried again: open the pack and build it once more. **FH2**: the pack does not show in the shop.
+- **New Part** (0.0.10): in game OK for FM4 (bumper, hood) and FM2; FM3 not tried.
+- **Savegame Editor** (0.0.10): FM4 and FM3 OK in game; FM2's level after a race not checked.
 - **Digital dash editing** beyond changing a value in place: Duplicate, Delete, Add, and Texts from another
   car's dash (section 10).
 - **Model editing**: OBJ import onto a **wheel** zip, a whole model rebuilt from an OBJ work folder, edited
