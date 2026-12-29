@@ -151,6 +151,8 @@ NEW PARTS FOR THE SHOP
   pack does not show in the shop.
 - New Part (PART tab): a new bumper, skirt, hood or wing. Seen in game: FM4
   (bumper and hood) and FM2. FM3: not yet.
+- Mod packs for FH1 and FH2 cars too: Save writes a package of its own, the
+  game's files stay as they are. Not seen in game yet.
 - Body Kit Pack (FM4), EXPERIMENTAL: body kits of your own in Conversion >
   Body Kit. Not every point was checked in game.
 

@@ -210,9 +210,11 @@ that Xenia loads on top of the original. Delete the mod pack and the original ca
 
 **Managing mod packs**
 
-- **Tools ▾ > Mod packs (list, uninstall) of: FM4 / FM3 / FM2** lists the installed mod packs of that game (car,
+- **Tools ▾ > Mod packs (list, uninstall) of: FM2 / FM3 / FM4 / FH1 / FH2** lists the installed mod packs of that game (car,
   offer, standalone, date) and uninstalls the ones you pick (Xenia closed): the original car comes back. FM3 and FM2
   cars get mod packs the same way since 0.0.9 (checked in game on a disc 1 car of each).
+- **FH1 and FH2** (0.0.10, not checked in game yet) get them the same way. The car's rows come from the database of the installed
+  title update, the one the game reads. The mod pack of a car of an official FH1 pack needs that pack installed.
 - **FM3 paint colours**: FM3's `Combo_Colors` table has no key, so a mod pack cannot replace a game colour (the
   swatch would change but the paint would stay the game's). A colour you change is therefore **added as a new
   colour** of the car (its first free `Sequence`), and the game's colour stays. The save report says so.
@@ -1337,6 +1339,7 @@ converted with `xma2encode` from the Xbox 360 SDK, which is Microsoft's and **no
 - **Add Boss Kit to the Wheel** (0.0.10): checked on the files, not in game.
 - **Rim packs** (0.0.10): in game OK for FM4 and FH1. **FM3** (the maker was missing) and **FM2** (rims shown twice) are corrected, to be
   tried again: open the pack and build it once more. **FH2**: the pack does not show in the shop.
+- **Mod packs of FH1 and FH2** (0.0.10): checked on the files of every car, not in game.
 - **New Part** (0.0.10): in game OK for FM4 (bumper, hood) and FM2; FM3 not tried.
 - **Savegame Editor** (0.0.10): FM4 and FM3 OK in game; FM2's level after a race not checked.
 - **Digital dash editing** beyond changing a value in place: Duplicate, Delete, Add, and Texts from another
@@ -1371,7 +1374,7 @@ converted with `xma2encode` from the Xbox 360 SDK, which is Microsoft's and **no
 
 **Not available yet**
 
-- **DLC packages, mod packs and New Part for the Horizon games.** Car ports into them write the game's files.
+- **DLC packages and New Part for the Horizon games.** Car ports into them write the game's files.
 - **FM2 port window:** the rim size upgrade of a ported wheel does not change its size yet (FM2 has no morph table).
   It has no Open Trial Folder button, because its trial writes no files.
 - **Gauges, Driver and Exhaust tabs on FM2 / FM3 cars** (FM4 header data).
@@ -1389,7 +1392,7 @@ All in the **Tools ▾** panel of the top bar.
 | **Import car from another Forza, into: FM4 / FM3 / FM2 / FH1 / FH2** | Port a car into that game's files. See [Porting cars](#11-porting-cars-from-forza-horizon-or-forza-motorsport-3-to-fm4). |
 | **Create DLC package for: FM4 / FM3 / FM2** | Port cars into a DLC package for that game. Same section. |
 | **Copy Dash From Another Car...** | Copy another car's digital dash into the open car zip (experimental). |
-| **Mod packs (list, uninstall) of: FM4 / FM3 / FM2** | The installed mod packs of that game. See [section 3](#game-and-dlc-cars-mod-packs-fm4). |
+| **Mod packs (list, uninstall) of: FM2 / FM3 / FM4 / FH1 / FH2** | The installed mod packs of that game. See [section 3](#game-and-dlc-cars-mod-packs-fm4). |
 | **New Texture from Image...** | A standalone `.xds` from a picture. See [section 7](#7-adding-files-and-new-textures). |
 | **Check Model Format...** | Check an FM4 car model file against the format. |
 | **Duplicate Car...** | See [section 9](#duplicating-a-car-tools--duplicate-car). |
