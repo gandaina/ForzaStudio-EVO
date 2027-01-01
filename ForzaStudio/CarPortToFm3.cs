@@ -31,6 +31,8 @@ namespace ForzaStudio
         public bool Arcade = true;      // Data_Car.IsArcade (before: the template's value)
         public long? MakeId;            // an FM3 make (List_CarMake.ID, also one just created in OutputRoot) instead of the car's own
         public long? Price;             // Data_Car.BaseCost (credits) chosen in the window; null = the car's own
+        public bool DigitalGauge;       // the program's gauge (Service\\DigitalGauge) for a car without a dash of its own
+        public string ColoursFrom;      // an FM3 car whose colour list (Combo_Colors) the car takes, chosen in the window; null = its own
         public long? ChosenCarId;       // the DLC window's First car id (the next free one from it); null = the first free id
         // The Upgrades tab's choices (docs/PORT_PARITY.md D3) in Fixes, the FM4 window's keys: swapdel:<engine> (a source swap left
         // out) and drive (RWD / AWD / FWD) are applied here only for an FM4 car (UpgradeChoicesHere); an FH / FM2 car gets them in
@@ -96,7 +98,7 @@ namespace ForzaStudio
             if (!motorsport2)
             {
                 this.source = SqliteDatabase.FromBytes(File.ReadAllBytes(this.Db(this.SourceRoot)));
-                if (this.PackRoot != null)
+                if (this.PackRoot != null && File.Exists(this.Db(this.PackRoot)))     // the second disc's packages hold files only
                 {
                     DlcSource.MergeRows(this.source, this.Db(this.PackRoot));
                 }
@@ -147,8 +149,16 @@ namespace ForzaStudio
                 // The engine, drivetrain and wheel ids of those databases too: a copied one must not take them (MoveOutOfGameRange,
                 // PortWheel). Two packs built one after the other gave their FM2 cars the same engines 1641.. and wheels 12345..
                 // (user 2026-11-22).
+                HashSet<long> carsElsewhere = new HashSet<long>();
                 foreach (SqliteDatabase db in others)
                 {
+                    if (DbIds.HasTable(db, "Data_Car"))
+                    {
+                        foreach (object[] row in db.Query("SELECT Id FROM Data_Car").Rows)
+                        {
+                            carsElsewhere.Add(Convert.ToInt64(row[0], CultureInfo.InvariantCulture));
+                        }
+                    }
                     foreach (string[] owner in new string[][] { new string[] { "Data_Engine", "EngineID" }, new string[] { "Data_Drivetrain", "DrivetrainID" }, new string[] { "List_Wheels", "ID" } })
                     {
                         if (!DbIds.HasTable(db, owner[0]))
@@ -178,13 +188,19 @@ namespace ForzaStudio
                         DbIds.RenumberCar(SqliteDatabase.FromBytes(this.source.ToBytes()), sourceId, this.carId);
                         break;
                     }
-                    catch (InvalidOperationException e)
+                    catch (Exception e)
                     {
-                        if (e.Message.IndexOf("is already used", StringComparison.Ordinal) < 0)
+                        // UNIQUE: a row of a car the source game does not have (FH1 and FH2 keep CameraOverrides 1216.., the first ids
+                        // free in an FM3 without packages)
+                        if (e.Message.IndexOf("is already used", StringComparison.Ordinal) < 0 && e.Message.IndexOf("UNIQUE constraint failed", StringComparison.Ordinal) < 0)
                         {
                             throw;
                         }
-                        this.carId++;   // rows of other FM4 cars already sit on this id range in the tables keyed by car
+                        do
+                        {
+                            this.carId++;   // rows of other FM4 cars already sit on this id range in the tables keyed by car
+                        }
+                        while (carsElsewhere.Contains(this.carId) || DbIds.Taken(this.target, this.carId) || Convert.ToInt64(this.source.Scalar("SELECT count(*) FROM Data_Car WHERE Id = ?", this.carId)) > 0);
                     }
                 }
                 this.donorId = Convert.ToInt64(this.donorDb.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", this.DonorMediaName));
@@ -275,6 +291,7 @@ namespace ForzaStudio
             this.AddFm3Swaps();
             this.Dangling(from, to);
             this.PortCarRow(from["Data_Car"], to["Data_Car"]);
+            this.ApplyColours();
             if (this.UpgradeChoicesHere)
             {
                 this.DriveConversion();     // after the car's row: the conversion reads its engine placement
@@ -299,6 +316,35 @@ namespace ForzaStudio
                 this.TuneSuspensionByMotorsport3Class();
             }
             this.GenericUpgrades();     // R32: an FH traffic car's stock-only parts get the generic levels (CarUpgrades)
+        }
+
+        // The colour list of an FM3 car chosen in the window, as the FM4 port (CarPort.PortColours): tint, metallic and colour class are that
+        // car's, the textures the ported car's nodamage.tga / damage.tga (2090 of FM3's 2278 rows). FM3's tables have no ID column. The
+        // source's stripes, by colour sequence, go with its colours.
+        private void ApplyColours()
+        {
+            if (string.IsNullOrEmpty(this.ColoursFrom))
+            {
+                return;
+            }
+            object from = this.target.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", this.ColoursFrom);
+            SqliteDatabase.Result rows = (from == null) ? null : this.target.Query("SELECT Sequence, Metallic, RGB, ColorClassId FROM Combo_Colors WHERE Ordinal = ? ORDER BY Sequence", from);
+            if (rows == null || rows.Rows.Count == 0)
+            {
+                this.Line("WARNING colours: {0} has none in FM3; the source's kept", this.ColoursFrom);
+                return;
+            }
+            object before = this.target.Scalar("SELECT count(*) FROM Combo_Colors WHERE Ordinal = ?", this.carId);
+            this.target.Execute("DELETE FROM Combo_Colors WHERE Ordinal = ?", this.carId);
+            if (DbIds.HasTable(this.target, "Combo_Colors_Exceptions"))
+            {
+                this.target.Execute("DELETE FROM Combo_Colors_Exceptions WHERE Ordinal = ?", this.carId);
+            }
+            foreach (object[] row in rows.Rows)
+            {
+                this.target.Execute("INSERT INTO Combo_Colors (Ordinal, Sequence, Metallic, RGB, BaseTexture, DamageTexture, ColorClassId) VALUES (?, ?, ?, ?, 'nodamage.tga', 'damage.tga', ?)", this.carId, row[0], row[1], row[2], row[3]);
+            }
+            this.Line("colours: {0} of {1} (the window's choice) instead of the source's {2}", rows.Rows.Count, this.ColoursFrom, before);
         }
 
         // Springs, dampers and anti-roll bars of an FH car (FH's are on FM4's scale: equal on 100 % of the cars FH1 / FH2 and FM4 share)
@@ -1335,8 +1381,19 @@ namespace ForzaStudio
                 this.HorizonCarSteps(car, donor, from, newPrefix, horizonMain, traffic);
             }
             this.ReviewMaterials();
+            ForzaZip dash = this.ProgramGauge(car, from.Entries.Exists(delegate(ForzaZip.Entry e) { return e.Name.EndsWith(".fbf", StringComparison.OrdinalIgnoreCase); }));
             this.SaveNew(car, target, null);
-            this.PortDash(from);
+            this.PortDash(dash ?? from, dash == null && horizon);
+        }
+
+        // The window's Digital gauge: its screen into the finished car, its dash (FM4's form) for PortDash. Null: not asked for, or a dash of its own.
+        private ForzaZip ProgramGauge(ForzaZip car, bool hasDash)
+        {
+            if (this.DigitalGauge && hasDash)
+            {
+                this.Line("digital gauge: the car has its own dash, kept");
+            }
+            return (this.DigitalGauge && !hasDash) ? CarPort.Motorsport3DigitalGauge(car, this.carName.ToLowerInvariant(), this.MediaName, this.Report) : null;
         }
 
         private bool IsHorizonSource
@@ -1706,7 +1763,7 @@ namespace ForzaStudio
         // (dash_<car>.fbf/.bgf/.bsg, Fm3Dash) and the images in Media\UI\Textures.zip under UI4\Dashboards\<car>\ (converted by Fm3Textures; an image
         // whose file FM3's shared MFD_* folders already hold keeps FM3's). A car without a dash gets GaugeID -1, not the donor's dash. A dash that
         // uses properties no FM3 dash has is left out unless AllowFm4OnlyDash.
-        private void PortDash(ForzaZip from)
+        private void PortDash(ForzaZip from, bool horizonLayout)
         {
             string stem = "digitalgauge/dash_" + this.MediaName.ToLowerInvariant();
             ForzaZip.Entry fbfEntry = from.Find(stem + ".fbf") ?? from.Find(stem.Replace('/', (char) 92) + ".fbf");
@@ -1720,7 +1777,7 @@ namespace ForzaStudio
             }
             byte[] bgfData = from.Read(bgfEntry);
             byte[] fbfData = from.Read(fbfEntry);
-            if (this.IsHorizonSource)
+            if (horizonLayout)
             {
                 // FH dash (direct port step 3): the FH .fbf text records in the 0x3EF layout FM4 and FM3 share (FH writes 0x3F0,
                 // CarPort.ConvertAnarkLayout), and FH font names (horizon_dg*) to the FM4 family names DashFonts.ToFm3 below maps
@@ -2376,13 +2433,21 @@ namespace ForzaStudio
             GamePaths.GameFile from = (this.PackRoot == null ? null : GamePaths.Locate(this.PackRoot, thumbnail)) ?? GamePaths.Locate(this.SourceRoot, thumbnail);
             // a template car of a package has its picture in the package: the size and place are then those of a car of the FM3 folder
             GamePaths.GameFile like = GamePaths.Locate(this.TargetRoot, donorThumbnail) ?? GamePaths.Locate(this.TargetRoot, this.FolderCar()[2]);
-            if (from == null || like == null || !like.InZip)
+            byte[] own = (from == null) ? null : GamePaths.Read(from);
+            if (from == null && like != null && like.InZip)
+            {
+                string zip = this.FindSourceMedia("cars", this.MediaName), problem = "its zip was not found";
+                own = (zip == null) ? null : GameViewForm.Photo(this.SourceRoot, zip, this.MediaName, out problem);
+                this.Line((own != null) ? "thumbnail: the source has none, drawn from the car's model" : "thumbnail: the source has none and it could not be drawn ({0}), a generic picture is put", problem);
+                own = own ?? Fm2Source.GenericThumbnail();
+            }
+            if (own == null || like == null || !like.InZip)
             {
                 this.Line("thumbnail: not found, skipped (the row keeps the donor's picture)");
                 this.target.Execute("UPDATE Data_Car SET Thumbnail = ? WHERE Id = ?", donorThumbnail, this.carId);
                 return;
             }
-            XdsTexture picture = new XdsTexture(GamePaths.Read(from));
+            XdsTexture picture = new XdsTexture(own);
             XdsTexture model = new XdsTexture(GamePaths.Read(like));
             XdsTexture result = XdsTexture.Create(model.Width, model.Height, DxtFormat.A8R8G8B8, false, model.LevelCount);
             byte[] pixels = picture.DecodeLevel(0);

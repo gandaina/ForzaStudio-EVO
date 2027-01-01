@@ -263,14 +263,15 @@ namespace ForzaStudio
             return (left > right) ? RectangleF.Empty : RectangleF.FromLTRB((left - 0.5f) * PageWidth, (top - 0.5f) * PageHeight, (right - 0.5f) * PageWidth, (bottom - 0.5f) * PageHeight);
         }
 
-        // The car's own screens on their own dash again, wherever they looked: as in the original, moved across by shift page units.
+        // The car's own screens on their own dash again, wherever they looked: as in the original, at size times it round the page's middle and
+        // moved across by shift page units.
         // The second set goes back to the original's too (the first version of SwitchOwnOff moved it).
-        public static byte[] ShowOwn(byte[] file, CarbinModel original, float shift)
+        public static byte[] ShowOwn(byte[] file, CarbinModel original, float size, float shift)
         {
-            return ReadAs(ReadAs(file, original, 1, 0), original, 0, shift);
+            return ReadAs(ReadAs(file, original, 1, 1, 0), original, 0, size, shift);
         }
 
-        private static byte[] ReadAs(byte[] file, CarbinModel original, int set, float shift)
+        private static byte[] ReadAs(byte[] file, CarbinModel original, int set, float size, float shift)
         {
             CarbinModel model = new CarbinModel(file);
             UvSession page = Session(model, OwnScreens(model), set, true), old = Session(original, OwnScreens(original), set, false);
@@ -292,8 +293,8 @@ namespace ForzaStudio
                             if (far < best)
                             {
                                 best = far;
-                                part.U[v] = p.U[w] + (shift / PageWidth);
-                                part.V[v] = p.V[w];
+                                part.U[v] = 0.5f + ((p.U[w] - 0.5f) * size) + (shift / PageWidth);
+                                part.V[v] = 0.5f + ((p.V[w] - 0.5f) * size);
                             }
                         }
                     }

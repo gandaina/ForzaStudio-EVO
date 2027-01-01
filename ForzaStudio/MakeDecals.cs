@@ -32,6 +32,14 @@ namespace ForzaStudio
         private const int TailEnd = 0x556C8;
         private const int Length = 350075;
 
+        // FH1 / FH2: 4 bytes more before the texture (the same decal378 is FM4's moved by 4 from 0x90 on) and 4 more behind it.
+        private const int HorizonLength = Length + 8;
+
+        private static int Shift(byte[] carbin)
+        {
+            return (carbin.Length == HorizonLength) ? 4 : 0;
+        }
+
         public static string LiveryPath(string root)
         {
             return Path.Combine(Path.Combine(root, "Media"), "Livery.zip");
@@ -65,7 +73,7 @@ namespace ForzaStudio
         }
 
         // The base texels (256x256, R, G, B, A each) of a decal carbin of FM4 or of a game that writes them the
-        // same way (FH2's Bowler decal is 8 bytes longer in its header; its texture starts at 0x154 too).
+        // same way (FH: Shift).
         public static int[] ReadTexels(byte[] carbin)
         {
             if (carbin.Length < Start + (Size * Size * 4))
@@ -77,7 +85,7 @@ namespace ForzaStudio
             {
                 for (int x = 0; x < Size; x++)
                 {
-                    int p = Start + XenosTiling.Tiled2D(x, y, Size, 2);
+                    int p = Start + Shift(carbin) + XenosTiling.Tiled2D(x, y, Size, 2);
                     for (int c = 0; c < 4; c++)
                     {
                         rgba[(((y * Size) + x) * 4) + c] = carbin[p + c];
@@ -90,7 +98,7 @@ namespace ForzaStudio
         // The carbin of a decal with these texels (256x256, R, G, B, A), on an official decal's header.
         public static byte[] BuildCarbin(int[] rgba, byte[] template)
         {
-            if (template.Length != Length)
+            if (template.Length != Length && template.Length != HorizonLength)
             {
                 throw new InvalidDataException("The template decal is " + template.Length + " bytes, not " + Length + ".");
             }
@@ -120,7 +128,8 @@ namespace ForzaStudio
                     }
                 }
             }
-            int offset = Start;
+            int shift = Shift(template);
+            int offset = Start + shift;
             int[] level = rgba;
             for (int width = Size; width >= 32; width /= 2)
             {
@@ -145,7 +154,7 @@ namespace ForzaStudio
             {
                 average = Halve(average, width, fill);
             }
-            for (int p = TailStart; p + 4 <= TailEnd; p += 4)
+            for (int p = TailStart + shift; p + 4 <= TailEnd + shift; p += 4)
             {
                 for (int c = 0; c < 4; c++)
                 {

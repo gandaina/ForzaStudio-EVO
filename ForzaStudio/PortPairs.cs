@@ -22,15 +22,14 @@ namespace ForzaStudio
             { "FM3", new[] { "FM2", "FM4", "FH1", "FH2" } },
             // FM2 <- FM3 / FM4 / FH1 / FH2 is CarPortFm2Form (CarPortFm2Chain), 2026-11-24.
             { "FM2", new[] { "FM3", "FM4", "FH1", "FH2" } },
-            // FH1 / FH2 <- FM4 (port) and <- the other FH game (COPY route) is CarPortFhForm (CarPortToFh, direct, 2026-12-12); FM3 / FM2
-            // cars are listed there and refused by the class (CarPortToFh.MissingFor) until their writer exists, so they are no route here.
+            // FH1 / FH2 <- FM2 / FM3 / FM4 (port) and <- the other FH game (COPY route) is CarPortFhForm (CarPortToFh, direct).
             { "FH1", new[] { "FM2", "FM3", "FM4", "FH2" } },
             { "FH2", new[] { "FM2", "FM3", "FM4", "FH1" } },
         };
 
         // Targets whose Create DLC Package exists.
-        // FM2: CarPortFm2Form in DLC mode (port first, then Into DLC; docs/PORT_PARITY.md C), 2026-11-27.
-        private static readonly string[] DlcTargets = { "FM4", "FM3", "FM2" };
+        // FM2: CarPortFm2Form in DLC mode (port first, then Into DLC; docs/PORT_PARITY.md C), 2026-11-27. FH1 / FH2: FhPack, 2027-01-01.
+        private static readonly string[] DlcTargets = { "FM4", "FM3", "FM2", "FH1", "FH2" };
 
         public static bool CanImport(string target, string source)
         {

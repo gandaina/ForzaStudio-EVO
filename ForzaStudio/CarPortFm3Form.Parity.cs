@@ -72,7 +72,7 @@ namespace ForzaStudio
         {
             this.uninstall = new Button();
             this.uninstall.Text = "Uninstall...";
-            this.uninstall.Size = new Size(100, 28);
+            this.uninstall.Size = new Size(100, 26);
             this.uninstall.Location = new Point(this.openTrial.Right + 6, this.install.Top);
             new ToolTip().SetToolTip(this.uninstall, "Take this ported car out of the FM3 folder again (never one of FM3's own cars): the report lists what goes first");
             this.uninstall.Click += delegate { this.Uninstall(); };
@@ -256,7 +256,7 @@ namespace ForzaStudio
             {
                 try
                 {
-                    using (SqliteDatabase db = SqliteDatabase.FromBytes(File.ReadAllBytes(Db(car.Root ?? this.sourceBox.Text.Trim()))))
+                    using (SqliteDatabase db = SqliteDatabase.FromBytes(File.ReadAllBytes(this.CarDb(car))))
                     {
                         foreach (object[] row in db.Query("SELECT u.Level, u.EngineID, e.EngineName, e.MediaName FROM List_UpgradeEngine u LEFT JOIN Data_Engine e ON e.EngineID = u.EngineID WHERE u.Ordinal = ? ORDER BY u.Level", car.Id).Rows)
                         {
@@ -613,7 +613,7 @@ namespace ForzaStudio
         private const char PackField = '|';
         private const string PackFix = ";;";
 
-        private static string FixesText(Dictionary<string, object> chosen)
+        internal static string FixesText(Dictionary<string, object> chosen)
         {
             List<string> parts = new List<string>();
             if (chosen != null)
@@ -634,7 +634,7 @@ namespace ForzaStudio
             return string.Join(PackFix, parts.ToArray());
         }
 
-        private static Dictionary<string, object> ParseFixes(string text)
+        internal static Dictionary<string, object> ParseFixes(string text)
         {
             Dictionary<string, object> chosen = new Dictionary<string, object>();
             foreach (string part in text.Split(new string[] { PackFix }, StringSplitOptions.RemoveEmptyEntries))
@@ -665,6 +665,7 @@ namespace ForzaStudio
                 return;
             }
             AppSettings.Set("PortFm3.PackSource", this.sourceBox.Text.Trim());
+            PortWindowParts.KeepPackFiles("PortFm3", this.packFiles, this.pack.Exists(delegate(PackItem i) { return !string.IsNullOrEmpty(i.Car.Dlc); }));
             int old;
             int.TryParse(AppSettings.Get("PortFm3.PackCars", "0"), NumberStyles.None, CultureInfo.InvariantCulture, out old);
             for (int i = 0; i < Math.Max(old, this.pack.Count); i++)
@@ -685,6 +686,7 @@ namespace ForzaStudio
                     c.MakeId.HasValue ? c.MakeId.Value.ToString(CultureInfo.InvariantCulture) : "", c.Sound ?? "",
                     (c.Brakes != null) ? c.Brakes.ToString() : "", FixesText(chosen),
                     c.Price.HasValue ? c.Price.Value.ToString(CultureInfo.InvariantCulture) : "",
+                    c.ColoursFrom ?? "", c.DigitalGauge ? "1" : "0",
                 };
                 AppSettings.Set(key, string.Join(PackField.ToString(), fields));
             }
@@ -733,6 +735,8 @@ namespace ForzaStudio
                 {
                     item.Choices.Price = savedPrice;
                 }
+                item.Choices.ColoursFrom = (f.Length > 9 && f[9].Length > 0) ? f[9] : null;
+                item.Choices.DigitalGauge = f.Length > 10 && f[10] == "1";
                 Dictionary<string, object> chosen = ParseFixes(f[7]);
                 if (chosen.Count > 0)
                 {

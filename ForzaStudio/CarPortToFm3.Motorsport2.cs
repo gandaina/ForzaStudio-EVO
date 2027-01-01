@@ -634,7 +634,13 @@ namespace ForzaStudio
             this.Line("car zip: {0} models, {1} textures, {2} entries (FM2 source; headers of {3})", models, textures, car.Entries.Count, this.DonorMediaName);
             string target = Path.Combine(Path.Combine(Path.Combine(this.TargetRoot, "Media"), "Cars"), this.carName + ".zip");
             this.ReviewMaterials();
+            ForzaZip dash = this.ProgramGauge(car, false);
             this.SaveNew(car, target, null);
+            if (dash != null)
+            {
+                this.PortDash(dash, false);
+                return;
+            }
             // FM2 cars have no digital dash: no gauge row (the FM3 donor's would show its dash).
             this.target.Execute("UPDATE Data_Car SET GaugeID = -1 WHERE Id = ?", this.carId);
             this.Line("dash: FM2 cars have none, GaugeID -1 (not the donor's)");

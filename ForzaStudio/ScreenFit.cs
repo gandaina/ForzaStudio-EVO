@@ -166,6 +166,10 @@ namespace ForzaStudio
             }
             foreach (Control c in pane.Controls)
             {
+                if (c is TabControl && c.Left < 0)
+                {
+                    continue;       // a tab host: its white border is outside on purpose (the strip and the page scrolled away, user 2027-01-01)
+                }
                 if (c.Visible && c.Dock == DockStyle.None && (c.Right > client.Width + 2 || c.Bottom > client.Height + 2))
                 {
                     return true;

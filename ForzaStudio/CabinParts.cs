@@ -30,6 +30,7 @@ namespace ForzaStudio
             public Dictionary<string, byte[]> Models;
             public Bitmap Interior, Body;                   // interior_lod0.xds and nodamage.xds of the car; Interior: of the 3D model, by Compose
             public Func<string, byte[]> File;               // another texture of the car, null when it has none
+            public byte[] Settings;                         // the car's shadersettings.xml
             public ObjMesh Mesh;                            // the 3D model, its UVs in Interior
             public Dictionary<string, string> Map;          // its material -> the cockpit's
         }
@@ -44,6 +45,7 @@ namespace ForzaStudio
             public Dictionary<string, byte[]> Models = new Dictionary<string, byte[]>();
             public byte[] Interior, Body;
             public Predicate<string> HasFile;
+            public byte[] Settings;                         // shadersettings.xml, null when it has none
             public CarbinFamily Family = CarbinFamily.Motorsport4;      // of the car's game; Models are in FM4's form (GameForm)
             public double Scale = 1;                        // of the pictures, at most: less leaves room for other pieces
         }
@@ -286,7 +288,63 @@ namespace ForzaStudio
                     }
                 }
             }
+            CarrySettings(car, source, new CarbinModel(cockpitBytes), names, result);
             return result;
+        }
+
+        // What the source car says of its materials (shadersettings.xml): without it the Zonda's wheel, "mottled" nearly without shine there,
+        // was white in the M3 (user 2026-12-31). A material other parts of the cockpit use stays as this car has it.
+        private static void CarrySettings(Target car, Source source, CarbinModel cockpit, List<string> names, Result result)
+        {
+            if (source.Models == null || source.Settings == null)
+            {
+                return;
+            }
+            const string File = "shadersettings.xml", Cockpit = "_cockpit.carbin";
+            ShaderSettings from = ShaderSettings.Parse(source.Settings), into = (car.Settings == null) ? new ShaderSettings() : ShaderSettings.Parse(car.Settings);
+            HashSet<string> done = new HashSet<string>();
+            bool changed = false;
+            foreach (CarbinModel.Section section in cockpit.Sections.FindAll(delegate(CarbinModel.Section s) { return names.Contains(s.Name); }))
+            {
+                foreach (CarbinModel.SubSection sub in section.SubSections)
+                {
+                    string material = sub.Name, technique = ShaderSettings.TechniqueName(material, Cockpit);
+                    if (!done.Add(material))
+                    {
+                        continue;
+                    }
+                    ShaderSettings.Entry has = into.Find(technique), wanted = from.Find(technique);
+                    if (Text(has) == Text(wanted))
+                    {
+                        continue;
+                    }
+                    CarbinModel.Section other = cockpit.Sections.Find(delegate(CarbinModel.Section s) { return !names.Contains(s.Name) && s.SubSections.Exists(delegate(CarbinModel.SubSection x) { return x.Name == material; }); });
+                    if (other != null)
+                    {
+                        result.Log.Add(material + ": looks as in this car, " + other.Name + " has it too");
+                        continue;
+                    }
+                    if (has != null)
+                    {
+                        into.Entries[into.Entries.IndexOf(has)] = (wanted == null) ? new ShaderSettings.Entry { Name = technique } : wanted.Copy(technique);
+                    }
+                    else
+                    {
+                        into.Entries.Add(wanted.Copy(technique));
+                    }
+                    changed = true;
+                    result.Log.Add(material + ": looks as in its own car (" + File + ")");
+                }
+            }
+            if (changed)
+            {
+                result.Files[File] = into.ToBytes();
+            }
+        }
+
+        private static string Text(ShaderSettings.Entry entry)
+        {
+            return (entry == null) ? "" : string.Join("", entry.Parameters.ConvertAll<string>(delegate(ShaderSettings.Parameter p) { return p.Xml; }).ToArray());
         }
 
         // The 3D model alone as a part of the cockpit, for a look at it before it is used: its UVs lie on source.Interior.

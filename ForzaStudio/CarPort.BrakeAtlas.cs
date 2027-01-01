@@ -182,6 +182,28 @@ namespace ForzaStudio
             return ((((buffer.Data[o] << 8) | buffer.Data[o + 1]) / 65535f) * sub.Uv[(axis * 2) + 1]) + sub.Uv[axis * 2];
         }
 
+        // rotor0.xds at 512x512: FM3's and FM4's are; FH1's and FH2's is the same page at 256x256.
+        private static Bitmap RotorPageBitmap(XdsTexture rotor)
+        {
+            Bitmap page = rotor.GetLevelBitmap(0);
+            if (page.Width == RotorPage)
+            {
+                return page;
+            }
+            Bitmap full = new Bitmap(RotorPage, RotorPage, PixelFormat.Format32bppArgb);
+            using (page)
+            using (Graphics g = Graphics.FromImage(full))
+            using (ImageAttributes edges = new ImageAttributes())
+            {
+                edges.SetWrapMode(WrapMode.TileFlipXY);
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(page, new Rectangle(0, 0, RotorPage, RotorPage), 0, 0, page.Width, page.Height, GraphicsUnit.Pixel, edges);
+            }
+            return full;
+        }
+
         private void BrakeAtlas(ForzaZip car, string prefix)
         {
             List<ForzaZip.Entry> brakes = car.Entries.Where(e => this.genericBrakeFiles.Contains(e.Name)).ToList();
@@ -355,7 +377,7 @@ namespace ForzaStudio
             Directory.CreateDirectory(temp);
             try
             {
-                using (Bitmap page = rotor.GetLevelBitmap(0))
+                using (Bitmap page = RotorPageBitmap(rotor))
                 {
                     if (quadrant.X != 256 || quadrant.Y != 0)
                     {

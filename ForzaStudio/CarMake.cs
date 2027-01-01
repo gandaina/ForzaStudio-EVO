@@ -40,6 +40,7 @@ namespace ForzaStudio
         public string Name;             // DisplayName, English; the other languages get it too
         public string Profile;          // Profile, English; the other languages get it too
         public string Logo;             // an image file (png, jpg, bmp, tga, dds), fitted in each folder's size
+        public bool FromGame;           // another game's make (CarPortToFh.NewMake): a logo the target already holds stays
         public string TemplateBase;     // an existing make whose logos give each folder's size and format
         public Dictionary<string, string> Names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);       // language -> name
         public Dictionary<string, string> Profiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);    // language -> profile
@@ -555,7 +556,7 @@ namespace ForzaStudio
         // that folder (size, format, gamma, mips) holding the image fitted in its size.
         private static Dictionary<string, byte[]> BuildLogos(CarMakeSpec spec, ForzaZip textures, string texconv, StringBuilder report, string[] folders)
         {
-            string template = string.IsNullOrEmpty(spec.TemplateBase) ? "Acura" : spec.TemplateBase;
+            string template = string.IsNullOrEmpty(spec.TemplateBase) ? "Audi" : spec.TemplateBase;
             Dictionary<string, byte[]> files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             using (Image image = LoadImage(spec.Logo))
             {
@@ -564,11 +565,21 @@ namespace ForzaStudio
                     string name = "UI4/Logos/" + folder + "/L_MAN_" + spec.Base + "_Logo.xds";
                     if (textures.Find(name) != null)
                     {
+                        if (spec.FromGame)
+                        {
+                            report.AppendLine("logo " + folder + ": the game has it already, kept");
+                            continue;
+                        }
                         throw new InvalidOperationException("Textures.zip already has " + name + ".");
                     }
                     ForzaZip.Entry model = textures.Find("UI4/Logos/" + folder + "/L_MAN_" + template + "_Logo.xds");
                     if (model == null)
                     {
+                        if (!textures.Entries.Exists(delegate(ForzaZip.Entry e) { return e.Name.StartsWith("UI4/Logos/" + folder + "/", StringComparison.OrdinalIgnoreCase); }))
+                        {
+                            report.AppendLine("logo " + folder + ": the game has no such folder, left out");
+                            continue;
+                        }
                         throw new InvalidOperationException("The template make " + template + " has no logo in " + folder + ".");
                     }
                     XdsTexture like = new XdsTexture(textures.Read(model));

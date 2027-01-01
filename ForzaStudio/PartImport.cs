@@ -72,6 +72,11 @@ namespace ForzaStudio
                 this.RunMotorsport2();     // an FM2 car: its own writer (PartImport.Motorsport2.cs)
                 return;
             }
+            if (this.Target.ContainsKey("") && GameForm.Family(this.Target[""]) == CarbinFamily.Horizon)
+            {
+                this.RunHorizon();         // an FH1 / FH2 car: PartImport.Horizon.cs
+                return;
+            }
             string refKey = this.OnlyFile ?? "";
             string sourceKey = (this.OnlyFile != null) ? (this.SourceFile ?? this.OnlyFile) : "";
             if ((this.OnlyFile == null && !this.Source.ContainsKey("")) || !this.Target.ContainsKey(""))

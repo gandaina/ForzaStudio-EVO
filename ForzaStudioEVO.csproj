@@ -241,7 +241,12 @@
     <Compile Include="ForzaStudio\CarPortToFm3.Motorsport2.cs" />
     <Compile Include="ForzaStudio\CarbinModelFm2ToMotorsport3.cs" />
     <Compile Include="ForzaStudio\CarPortToFh.cs" />
+    <Compile Include="ForzaStudio\CarPortToFh.Choices.cs" />
     <Compile Include="ForzaStudio\CarPortToFh.Dash.cs" />
+    <Compile Include="ForzaStudio\CarPortToFh.Emissive.cs" />
+    <Compile Include="ForzaStudio\CarPortToFh.Extras.cs" />
+    <Compile Include="ForzaStudio\FhPack.cs" />
+    <Compile Include="ForzaStudio\PortLook.cs" />
     <Compile Include="ForzaStudio\CarPortToFh.Database.cs" />
     <Compile Include="ForzaStudio\CarPortToFh.Files.cs" />
     <Compile Include="ForzaStudio\HorizonDlc.cs" />
@@ -249,6 +254,9 @@
     <Compile Include="ForzaStudio\CarPortToFh.Sources.cs" />
     <Compile Include="ForzaStudio\CarbinModelMotorsport3ToHorizon.cs" />
     <Compile Include="ForzaStudio\CarPortFhForm.cs" />
+    <Compile Include="ForzaStudio\CarPortFhForm.Choices.cs" />
+    <Compile Include="ForzaStudio\CarPortFhForm.Pack.cs" />
+    <Compile Include="ForzaStudio\CarPortFhForm.Upgrades.cs" />
     <Compile Include="ForzaStudio\Fm2SoundBanks.cs" />
     <Compile Include="ForzaStudio\Fm2SoundFit.cs" />
     <Compile Include="ForzaStudio\Fm2SoundToNewer.cs" />
@@ -281,6 +289,7 @@
     <Compile Include="ForzaStudio\GameCarFiles.Materials.cs" />
     <Compile Include="ForzaStudio\GameMaterial.cs" />
     <Compile Include="ForzaStudio\GameRenderer.cs" />
+    <Compile Include="ForzaStudio\GameViewForm.Photo.cs" />
     <Compile Include="ForzaStudio\GameRenderer.Device.cs" />
     <Compile Include="ForzaStudio\GameScenery.cs" />
     <Compile Include="ForzaStudio\GameHome.cs" />
@@ -525,6 +534,7 @@
     <Compile Include="ForzaStudio\ArchiveEditorForm.PartImport.cs" />
     <Compile Include="ForzaStudio\BodyKitPlan.cs" />
     <Compile Include="ForzaStudio\PartImport.cs" />
+    <Compile Include="ForzaStudio\PartImport.Horizon.cs" />
     <Compile Include="ForzaStudio\PartImport.Motorsport2.cs" />
     <Compile Include="ForzaStudio\PartSource.cs" />
     <Compile Include="ForzaStudio\PartLogos.cs" />
@@ -606,6 +616,7 @@
     <Compile Include="ForzaStudio\DlcPackage.Fm3.cs" />
     <Compile Include="ForzaStudio\DlcPackage.Fm2.cs" />
     <Compile Include="ForzaStudio\DlcPackage.Names.cs" />
+    <Compile Include="ForzaStudio\PackSwap.cs" />
     <Compile Include="ForzaStudio\GameBanner.cs" />
     <Compile Include="ForzaStudio\DlcFixer.Fm3.cs" />
     <Compile Include="ForzaStudio\DlcSource.cs" />

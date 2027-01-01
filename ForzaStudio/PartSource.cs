@@ -9,7 +9,7 @@ namespace ForzaStudio
     // works between files of one game) can take parts from another game's car.
     // Scope set by the user 2026-11-17: parts FROM FH1 / FH2 into every Motorsport, and between the Motorsports
     // (2 <-> 3, 2 <-> 4, 3 <-> 4). Done so far: FM3 -> FM4, FH1 / FH2 -> FM4, FM2 -> FM4, and every one of them plus
-    // FM4 -> FM3 (below). FM2 targets are refused with a message until they are built.
+    // FM4 -> FM3 (below), FM2 targets, FH1 / FH2 targets (2027-01-01, ForHorizon).
     //
     // FM3 -> FM4: each file goes through CarPort.ConvertModel, the conversion the FM3 -> FM4 car port uses (header,
     // sections, 40-byte vertices, FM4 material names, _lod0 light variants in the _lod0 file), so a copied part is
@@ -153,6 +153,32 @@ namespace ForzaStudio
             if (notes != null)
             {
                 notes.Add("then put in FM3's layout as the FM4 -> FM3 port does (UVs become FM3 halves)");
+            }
+            return result;
+        }
+
+        // The source car's model files for an FH1 / FH2 target, in FM4 form (PartImport.RunHorizon): an FH car with its own names (its parts
+        // are then taken from its own files, SourceNative), an FM4 car as it is, FM3 / FM2 as for an FM4 target.
+        public static Dictionary<string, byte[]> ForHorizon(Dictionary<string, byte[]> files, List<string> notes, Dictionary<string, List<string>> unknown, Dictionary<string, byte[]> targetAsMotorsport4)
+        {
+            byte[] main;
+            if (!files.TryGetValue("", out main))
+            {
+                throw new InvalidOperationException("The source car has no main model.");
+            }
+            if (GameForm.Family(main) == CarbinFamily.Horizon)
+            {
+                Dictionary<string, byte[]> same = new Dictionary<string, byte[]>();
+                foreach (KeyValuePair<string, byte[]> pair in files)
+                {
+                    same[pair.Key] = GameForm.ToMotorsport4(pair.Value);
+                }
+                return same;
+            }
+            Dictionary<string, byte[]> result = ForMotorsport4(files, notes, unknown, targetAsMotorsport4);
+            if (notes != null)
+            {
+                notes.Add("source part put in Forza Horizon's layout as the ports into FH1 / FH2 do");
             }
             return result;
         }

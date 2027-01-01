@@ -1425,9 +1425,11 @@ namespace ForzaStudio
                 {
                     string name = (string) table[0];
                     List<string> have = new List<string>();
+                    bool keyed = false;
                     foreach (object[] column in target.Query("PRAGMA table_info(" + SqliteDatabase.Quote(name) + ")").Rows)
                     {
                         have.Add((string) column[1]);
+                        keyed |= Convert.ToInt64(column[5]) != 0;
                     }
                     List<string> columns = new List<string>();
                     foreach (object[] column in patch.Query("PRAGMA table_info(" + SqliteDatabase.Quote(name) + ")").Rows)
@@ -1443,14 +1445,54 @@ namespace ForzaStudio
                     }
                     string list = string.Join(", ", columns.ToArray());
                     string marks = string.Join(", ", new List<string>(columns).ConvertAll<string>(delegate(string c) { return "?"; }).ToArray());
+                    // Without a primary key nothing is replaced: a row the target already has (the second disc's cars, whose rows are
+                    // also the game's: CarPartPositions) would be there twice. An equal row is left, one with the same ID gives way.
+                    Dictionary<string, bool> equal = new Dictionary<string, bool>();
+                    Dictionary<string, bool> ids = new Dictionary<string, bool>();
+                    int id = keyed ? -1 : columns.FindIndex(delegate(string c) { return c.Equals(SqliteDatabase.Quote("ID"), StringComparison.OrdinalIgnoreCase); });
+                    if (!keyed)
+                    {
+                        foreach (object[] row in target.Query("SELECT " + list + " FROM " + SqliteDatabase.Quote(name)).Rows)
+                        {
+                            equal[RowKey(row)] = true;
+                            if (id >= 0)
+                            {
+                                string key = RowKey(new object[] { row[id] });
+                                if (ids.ContainsKey(key))
+                                {
+                                    id = -1;    // not a key in this table
+                                    continue;
+                                }
+                                ids[key] = true;
+                            }
+                        }
+                    }
                     foreach (object[] row in patch.Query("SELECT " + list + " FROM " + SqliteDatabase.Quote(name)).Rows)
                     {
+                        if (!keyed && equal.ContainsKey(RowKey(row)))
+                        {
+                            continue;
+                        }
+                        if (id >= 0 && ids.ContainsKey(RowKey(new object[] { row[id] })))
+                        {
+                            target.Execute("DELETE FROM " + SqliteDatabase.Quote(name) + " WHERE " + columns[id] + " = ?", row[id]);
+                        }
                         target.Execute("INSERT OR REPLACE INTO " + SqliteDatabase.Quote(name) + " (" + list + ") VALUES (" + marks + ")", row);
                         count++;
                     }
                 }
             }
             return count;
+        }
+
+        private static string RowKey(object[] row)
+        {
+            string[] text = new string[row.Length];
+            for (int i = 0; i < row.Length; i++)
+            {
+                text[i] = (row[i] is double) ? ((double) row[i]).ToString("R", System.Globalization.CultureInfo.InvariantCulture) : Convert.ToString(row[i], System.Globalization.CultureInfo.InvariantCulture);
+            }
+            return string.Join("\u0001", text);
         }
 
         // A folder replaced by <folder>.zip of its files.

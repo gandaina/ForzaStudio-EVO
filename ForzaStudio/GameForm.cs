@@ -145,6 +145,12 @@ namespace ForzaStudio
             return file.EndsWith(".xds", StringComparison.Ordinal) ? Pictures + media.ToLowerInvariant() + Ours + "/" + file : Gauges + gauge + "/" + gauge + Path.GetExtension(file);
         }
 
+        // The path of a picture of our own dash, as the page of an FM3 car names it.
+        public static string Fm3Picture(string media, string path)
+        {
+            return @"GAME:\MEDIA\UI\TEXTURES\UI4\DASHBOARDS\" + (media + Ours + "\\" + Path.GetFileNameWithoutExtension(path.Replace('/', '\\'))).ToUpperInvariant() + ".TGA";
+        }
+
         // The other way: the name in the car's folder of a package's file; null: not of this car's dash.
         public static string Fm3Name(string media, string path)
         {
@@ -184,10 +190,7 @@ namespace ForzaStudio
                         {
                             throw new NotSupportedException("This page uses what no dash of Forza Motorsport 3 has (" + string.Join(", ", cannot.ToArray()) + ").");
                         }
-                        data = Fm3Dash.ToMotorsport3(data, bgf, delegate(string path)
-                        {
-                            return @"GAME:\MEDIA\UI\TEXTURES\UI4\DASHBOARDS\" + (media + Ours + "\\" + Path.GetFileNameWithoutExtension(path.Replace('/', '\\'))).ToUpperInvariant() + ".TGA";
-                        }, unknown);
+                        data = Fm3Dash.ToMotorsport3(data, bgf, path => Fm3Picture(media, path), unknown);
                     }
                     else if (end == ".bgf")
                     {

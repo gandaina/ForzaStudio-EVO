@@ -62,6 +62,11 @@ namespace ForzaStudio
             }
             object reference = db.Scalar("SELECT UnlockDescription FROM " + Table + " WHERE UnlockDescription LIKE '\\_&%' ESCAPE '\\' LIMIT 1");
             uint sample;
+            if (reference == null)
+            {
+                report.AppendLine("  titles: " + Table + " is empty (FH1 / FH2 have no make titles), none added");
+                return null;
+            }
             if (!(reference is string) || !uint.TryParse(((string) reference).Substring(2), NumberStyles.None, CultureInfo.InvariantCulture, out sample))
             {
                 throw new InvalidOperationException(Table + " has no string id to model the new ones on.");

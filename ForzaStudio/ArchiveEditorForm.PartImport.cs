@@ -996,15 +996,34 @@ namespace ForzaStudio
             }
         }
 
-        // "Bring the donor's interior texture" ticked in the Copy Part window: the donor's interior atlas and this car's
+        // "Bring the donor's interior texture" ticked in the Copy Part window: the donor's texture (in this car's game form) and this car's
         // atlas entry, for RunPartImport (InteriorAtlas). Set only between the window and RunPartImport.
         private sealed class InteriorCarry
         {
             public byte[] DonorAtlas;
             public ForzaZip.Entry TargetAtlas;
+            public string Root;             // this car's game folder: what each material reads
         }
 
         private InteriorCarry interiorCarry;
+
+        // The game folder whose shaders say what this car's materials read: the car's own; for a car opened outside of a game, the one in
+        // Tools > Settings > Folders.
+        private string MaterialsRoot(CarbinFamily family)
+        {
+            ModCar mod = ModCarOf(this.zip.FilePath);
+            string root = (family != CarbinFamily.Motorsport4 && mod != null) ? mod.Root : this.GameRoot;
+            if (root != null)
+            {
+                return root;
+            }
+            switch (family)
+            {
+                case CarbinFamily.Motorsport3: return GameInfo.ConfiguredFolder(ForzaGame.Motorsport3);
+                case CarbinFamily.Horizon: return GameInfo.ConfiguredFolder(ForzaGame.Horizon2) ?? GameInfo.ConfiguredFolder(ForzaGame.Horizon1);
+            }
+            return GameInfo.ConfiguredFolder(ForzaGame.Motorsport4);
+        }
 
         private void ImportPartFromCar()
         {
@@ -1051,15 +1070,15 @@ namespace ForzaStudio
             Dictionary<string, byte[]> sourceData = new Dictionary<string, byte[]>();
             List<string> sourceNotes = new List<string>();
             Dictionary<string, List<string>> sourceUnknown = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            // an FM3 car (ST-03, user 2026-11-17): its files in FM4 form for the placement and the list (memory only), the
-            // source FM3 files as they are when the source is an FM3 car too (their vertex bytes are kept)
+            // an FM3 car (ST-03, user 2026-11-17) or an FH1 / FH2 one (Dan 2027-01-01): its files in FM4 form for the placement and the
+            // list (memory only), the source files as they are when the source is of the same family (their vertex bytes are kept)
             Dictionary<string, byte[]> targetAsFm4 = null;
             Dictionary<string, byte[]> sourceNative = null;
             // an FM2 car (ST-03, user 2026-11-18): its one model read by Fm2CarbinModel; an FM2 source car's parts too
             Fm2CarbinModel targetFm2 = null;
             Fm2CarbinModel sourceFm2 = null;
             bool sourceHorizon = false;
-            bool bothFm4 = false;       // "Bring the donor's interior texture": FM4 car into FM4 car only (InteriorAtlas)
+            CarbinFamily sourceGame, targetGame;
             try
             {
                 Cursor.Current = Cursors.WaitCursor;
@@ -1068,14 +1087,13 @@ namespace ForzaStudio
                     sourceData[pair.Key] = source.Read(pair.Value);
                 }
                 byte[] targetMainData = this.zip.Read(targetFiles[""]);
-                CarbinFamily sourceGame = CarbinFormat.Identify(sourceData[""]).Family;
-                CarbinFamily targetGame = CarbinFormat.Identify(targetMainData).Family;
-                if (targetGame != CarbinFamily.Motorsport4 && targetGame != CarbinFamily.Motorsport3 && targetGame != CarbinFamily.Motorsport2)
+                sourceGame = CarbinFormat.Identify(sourceData[""]).Family;
+                targetGame = CarbinFormat.Identify(targetMainData).Family;
+                if (targetGame != CarbinFamily.Motorsport2 && !GameForm.Handles(targetMainData))
                 {
-                    throw new NotSupportedException(string.Format("Copying a part into a {0} car is not supported yet (today: FM4, FM3, FM2, FH1 and FH2 cars into FM4, FM3 and FM2 cars).", PartSource.GameName(targetGame)));
+                    throw new NotSupportedException(string.Format("Copying a part into a {0} car is not supported.", PartSource.GameName(targetGame)));
                 }
                 sourceHorizon = sourceGame == CarbinFamily.Horizon;
-                bothFm4 = sourceGame == CarbinFamily.Motorsport4 && targetGame == CarbinFamily.Motorsport4;
                 if (targetGame == CarbinFamily.Motorsport2)
                 {
                     sourceData = PartSource.ForMotorsport2(sourceData, sourceNotes, sourceUnknown);
@@ -1101,6 +1119,20 @@ namespace ForzaStudio
                     sourceData = PartSource.ForMotorsport3(sourceData, sourceNotes, sourceUnknown, targetAsFm4);
                     sourceLabel += " (" + PartSource.GameName(sourceGame) + ")";
                 }
+                else if (targetGame == CarbinFamily.Horizon)
+                {
+                    targetAsFm4 = new Dictionary<string, byte[]>();
+                    foreach (KeyValuePair<string, ForzaZip.Entry> pair in targetFiles)
+                    {
+                        targetAsFm4[pair.Key] = GameForm.ToMotorsport4((pair.Key.Length == 0) ? targetMainData : this.zip.Read(pair.Value));
+                    }
+                    if (sourceGame == CarbinFamily.Horizon)
+                    {
+                        sourceNative = new Dictionary<string, byte[]>(sourceData);
+                    }
+                    sourceData = PartSource.ForHorizon(sourceData, sourceNotes, sourceUnknown, targetAsFm4);
+                    sourceLabel += " (" + PartSource.GameName(sourceGame) + ")";
+                }
                 else if (sourceGame != targetGame)
                 {
                     // this car's model files: an FH part takes its damage words from them (PartSource)
@@ -1121,11 +1153,6 @@ namespace ForzaStudio
                         (targetFm2 != null) ? "An FM2 car has only its main model: " : "Open this car's lod0 or cockpit model to copy into it, or "));
                 }
                 sourceLabel += " - " + PartImport.FileLabel(sourceKey) + " model, into this car's " + PartImport.FileLabel(fileKey);
-                // FH1 / FH2 cars into an FH car: refused, for now (user 2026-11-16). Into FM4 they arrive converted above.
-                if (sourceMain != null && sourceMain.IsHorizon)
-                {
-                    throw new NotSupportedException("Forza Horizon .carbin: it can be read for study, but copying parts from FH models is not supported.");
-                }
             }
             catch (Exception exception)
             {
@@ -1272,8 +1299,12 @@ namespace ForzaStudio
             // default: without it the UVs stay the donor's, as the rule of 2026-11-17 says.
             string sourceModelFolder = sourceFiles[sourceKey].Name.Substring(0, sourceFiles[sourceKey].Name.LastIndexOf('/') + 1);
             string targetModelFolder = targetFiles[""].Name.Substring(0, targetFiles[""].Name.LastIndexOf('/') + 1);
-            ForzaZip.Entry donorAtlasEntry = bothFm4 ? source.Find(sourceModelFolder + InteriorAtlas.AtlasFile) : null;
-            ForzaZip.Entry targetAtlasEntry = bothFm4 ? this.zip.Find(targetModelFolder + InteriorAtlas.AtlasFile) : null;
+            // FM3, FM4 and FH cars, of any of these games (Dan 2027-01-01; FM2 has no interior texture). The cockpit file's UVs lie on the
+            // interior atlas, the main and lod0 files' on the body one.
+            bool interiors = sourceGame != CarbinFamily.Motorsport2 && targetGame != CarbinFamily.Motorsport2;
+            string donorFile = (sourceKey == "_cockpit") ? InteriorAtlas.AtlasFile : "nodamage.xds";
+            ForzaZip.Entry donorAtlasEntry = interiors ? source.Find(sourceModelFolder + donorFile) : null;
+            ForzaZip.Entry targetAtlasEntry = (interiors && fileKey == "_cockpit") ? this.zip.Find(targetModelFolder + InteriorAtlas.AtlasFile) : null;
             CheckBox carry = new CheckBox();
             carry.Text = "Bring the donor's interior texture (into free room of this car's interior_lod0.xds, UVs moved)";
             carry.Checked = false;
@@ -1282,7 +1313,7 @@ namespace ForzaStudio
             carry.Enabled = donorAtlasEntry != null && targetAtlasEntry != null;
             if (!carry.Enabled)
             {
-                carry.Text += bothFm4 ? "  - an interior_lod0.xds is missing" : "  - FM4 cars only";
+                carry.Text += !interiors ? "  - not with FM2 cars" : (fileKey != "_cockpit") ? "  - cockpit model only" : "  - " + ((donorAtlasEntry == null) ? "the donor has no " + donorFile : "this car has no " + InteriorAtlas.AtlasFile);
             }
             multiNote.Location = new System.Drawing.Point(0, 130);
             extra.Size = new Size(620, 150);
@@ -1377,7 +1408,8 @@ namespace ForzaStudio
                 this.interiorCarry = null;
                 if (carry.Enabled && carry.Checked)
                 {
-                    this.interiorCarry = new InteriorCarry { DonorAtlas = source.Read(donorAtlasEntry), TargetAtlas = targetAtlasEntry };
+                    this.interiorCarry = new InteriorCarry { DonorAtlas = GameForm.Texture(source.Read(donorAtlasEntry), donorFile, sourceGame, targetGame), TargetAtlas = targetAtlasEntry,
+                        Root = this.MaterialsRoot(targetGame) };
                 }
             }
             this.RunPartImport(sourceData, sourceNotes, sourceUnknown, targetFiles, sourceLabel, plan, alignChecked, fitChecked, fileKey, sourceKey, targetAsFm4, sourceNative, sourceHorizon);
@@ -1463,8 +1495,8 @@ namespace ForzaStudio
         private void RunPartImport(Dictionary<string, byte[]> sourceData, List<string> sourceNotes, Dictionary<string, List<string>> sourceUnknown, Dictionary<string, ForzaZip.Entry> targetFiles, string sourceLabel, List<string[]> plan, bool alignChecked, bool fitChecked, string onlyFile, string sourceFile, Dictionary<string, byte[]> targetAsFm4, Dictionary<string, byte[]> sourceNative, bool sourceHorizon)
         {
             PartImport import = new PartImport();
-            import.TargetAsMotorsport4 = targetAsFm4;     // an FM3 car: its files in FM4 form (null otherwise)
-            import.SourceNative = sourceNative;           // FM3 -> FM3: the source's own FM3 files
+            import.TargetAsMotorsport4 = targetAsFm4;     // an FM3 / FH car: its files in FM4 form (null otherwise)
+            import.SourceNative = sourceNative;           // FM3 -> FM3, FH -> FH: the source's own files
             import.SourceIsHorizon = sourceHorizon;       // an FM2 car takes an FH part's damage words from its nearest vertex
             import.SourceFile = sourceFile;     // the source car's chosen file (may differ in kind from onlyFile)
             import.OnlyFile = onlyFile;     // the open file's kind only (null = every file, as before)
@@ -1561,7 +1593,7 @@ namespace ForzaStudio
                     {
                         carried[key] = import.Steps.ConvertAll(delegate(PartImport.Step s) { return s.NewName; });
                     }
-                    ShaderTextures table = ShaderTextures.For(this.GameRoot);
+                    ShaderTextures table = ShaderTextures.For(carry.Root);
                     InteriorAtlas.Result moved = InteriorAtlas.Carry(models, carried, this.zip.Read(carry.TargetAtlas), carry.DonorAtlas,
                         delegate(string key, string material) { return InteriorAtlas.Reads(table, key, material); },
                         Path.Combine(System.Windows.Forms.Application.StartupPath, "texconv.exe"));

@@ -11,7 +11,7 @@ namespace ForzaStudio
     // The whole car as FM4 mounts it, in its own window (user 2026-12-15): the open model file by default (_lod0 = LOD 0,
     // _cockpit = the cockpit, the main file = LOD 1), the LOD chosen by hand like "FM4 LOD Live", never by distance; rims,
     // tyres, positions, body kits and tyre compound from the database. Nothing is written: the menus only change the view.
-    internal sealed class GameViewForm : Form
+    internal sealed partial class GameViewForm : Form
     {
         private const int Cockpit = 6;      // views 0-5 = LODs
 
@@ -649,6 +649,10 @@ namespace ForzaStudio
         // back by itself.
         private bool PutScenery()
         {
+            if (this.photo)
+            {
+                return false;       // GameViewForm.Photo.cs
+            }
             string name = (string) this.sceneryBox.SelectedItem;
             GameScenery scenery = GameScenery.Ready(name, this.files.SceneryRoot);
             if (scenery != null && scenery.IsSpent && !this.viewport.Shows(scenery))
@@ -1169,7 +1173,7 @@ namespace ForzaStudio
         }
 
         // The 3D view (GameRenderer): drag turns, middle drag moves, wheel zooms, F frames the car.
-        internal sealed class ViewPanel : Panel
+        internal sealed partial class ViewPanel : Panel
         {
             private sealed class Item
             {

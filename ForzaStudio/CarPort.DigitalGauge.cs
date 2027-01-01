@@ -23,6 +23,35 @@ namespace ForzaStudio
             get { return Path.Combine(Path.Combine(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Service"), "DigitalGauge"), "DigitalGauge.zip"); }
         }
 
+        // The same gauge on a car in FH's form (CarPortToFh.CompleteCar): the screen converted to an FH model, the dash to FH's layout.
+        internal static void HorizonDigitalGauge(ForzaZip car, string prefix, string carName, System.Text.StringBuilder report)
+        {
+            CarPort port = new CarPort();
+            port.Report = report;
+            port.MediaName = carName;
+            port.traffic = true;
+            port.DigitalGauge = true;
+            port.gaugeForHorizon = true;
+            port.AddProgramDigitalGauge(car, prefix);
+        }
+
+        // The same gauge on a finished FM3 car zip (CarPortToFm3): the screen converted to an FM3 model, the dash handed back in FM4's
+        // form (digitalgauge/dash_<car>.*), which CarPortToFm3.PortDash puts where FM3 keeps it.
+        internal static ForzaZip Motorsport3DigitalGauge(ForzaZip car, string prefix, string carName, System.Text.StringBuilder report)
+        {
+            CarPort port = new CarPort();
+            port.Report = report;
+            port.MediaName = carName;
+            port.traffic = true;
+            port.DigitalGauge = true;
+            port.gaugeDash = ForzaZip.CreateLike(car);
+            port.AddProgramDigitalGauge(car, prefix);
+            return port.gaugeDash;
+        }
+
+        private ForzaZip gaugeDash;     // FM3: where the dash goes (not null: the car is in FM3's form)
+        private bool gaugeForHorizon;
+
         private void AddProgramDigitalGauge(ForzaZip car, string prefix)
         {
             if (!this.DigitalGauge)
@@ -65,7 +94,15 @@ namespace ForzaStudio
 
             // mesh
             CarbinModel gauge = new CarbinModel(from.Read(gaugeCockpit));
-            CarbinModel cockpit = new CarbinModel(car.Read(cockpitEntry));
+            if (this.gaugeForHorizon)
+            {
+                gauge = new CarbinModel(CarbinModelToHorizon.ConvertMotorsport4ToHorizon(gauge, null, null).ToBytes());
+            }
+            if (this.gaugeDash != null)
+            {
+                gauge.ConvertMotorsport4ToMotorsport3();
+            }
+            CarbinModel cockpit = new CarbinModel(car.Read(cockpitEntry), this.gaugeDash != null);
             CarbinModel.Section interior = cockpit.Find("interior"), wheel = cockpit.Find("steering_wheel");
             CarbinModel.Section gaugeInterior = gauge.Find("interior"), gaugeWheel = gauge.Find("steering_wheel");
             if (interior == null || wheel == null)
@@ -103,7 +140,8 @@ namespace ForzaStudio
                 screen.Bounds[c] += wheel.Bounds[c] - gaugeWheel.Bounds[c];
             }
             cockpit.MergeSection(temporary, "interior");
-            car.Replace(cockpitEntry, cockpit.ToBytes());
+            byte[] withScreen = cockpit.ToBytes();
+            car.Replace(cockpitEntry, (this.gaugeDash != null) ? new MaterialSlots(withScreen).ToBytes() : withScreen);
 
             // dash
             string sourcePrefix = "digitalgauge/dash_" + gaugeCar, targetPrefix = "digitalgauge/dash_" + this.CarName.ToLowerInvariant();
@@ -113,7 +151,8 @@ namespace ForzaStudio
                 this.Line("WARNING digital gauge: {0} lacks {1}.fbf/.bgf/.bsg: the screen is in the cockpit but shows no dash", sourcePath, sourcePrefix);
                 return;
             }
-            bool replaced = car.Find(targetPrefix + ".fbf") != null;
+            ForzaZip into = this.gaugeDash ?? car;
+            bool replaced = into.Find(targetPrefix + ".fbf") != null;
             AnarkFbf fbf = AnarkFbf.Read(from.Read(fbfEntry));
             List<string> images = new List<string>();
             foreach (AnarkFbf.Record record in fbf.Records)
@@ -135,9 +174,15 @@ namespace ForzaStudio
                 }
                 record.Path = @"GAME:\MEDIA\CARS\" + this.CarName.ToUpperInvariant() + path.Substring(at);
             }
-            PutEntry(car, targetPrefix + ".fbf", fbf.Write());
-            PutEntry(car, targetPrefix + ".bgf", from.Read(bgfEntry));
-            PutEntry(car, targetPrefix + ".bsg", from.Read(bsgEntry));
+            byte[] layout = fbf.Write();
+            if (this.gaugeForHorizon)
+            {
+                int layers, samples;
+                layout = CarPortToFh.DashToHorizon(layout, from.Read(bgfEntry), null, null, out layers, out samples);
+            }
+            PutEntry(into, targetPrefix + ".fbf", layout);
+            PutEntry(into, targetPrefix + ".bgf", from.Read(bgfEntry));
+            PutEntry(into, targetPrefix + ".bsg", from.Read(bsgEntry));
             List<string> missing = new List<string>();
             foreach (string image in images)
             {
@@ -147,7 +192,7 @@ namespace ForzaStudio
                     missing.Add(image);
                     continue;
                 }
-                PutEntry(car, "digitalgauge/" + image + ".xds", from.Read(picture));
+                PutEntry(into, "digitalgauge/" + image + ".xds", from.Read(picture));
             }
             this.Line("digital gauge: the program's ({0}) screen in the cockpit interior at x {1:0.000} y {2:0.000} (steering wheel), its dash {3} as {4}.fbf/.bgf/.bsg + {5} pictures{6}; move the screen in the editor if needed",
                 gaugeCar, wheel.Bounds[0], wheel.Bounds[1], replaced ? "replaces the car's" : "added", targetPrefix, images.Count - missing.Count,

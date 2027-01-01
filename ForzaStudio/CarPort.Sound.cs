@@ -885,8 +885,10 @@ namespace ForzaStudio
             byte[] picture;
             if (from == null)
             {
-                picture = Fm2Source.GenericThumbnail();
-                this.Line("thumbnail: the source has none, a generic picture is put");
+                string zip = GamePaths.FindMedia(this.SourceRoot, "cars", this.MediaName), problem = "its zip was not found";
+                picture = (zip == null) ? null : GameViewForm.Photo(this.SourceRoot, zip, this.MediaName, out problem);
+                this.Line((picture != null) ? "thumbnail: the source has none, drawn from the car's model" : "thumbnail: the source has none and it could not be drawn ({0}), a generic picture is put", problem);
+                picture = picture ?? Fm2Source.GenericThumbnail();
             }
             else
             {

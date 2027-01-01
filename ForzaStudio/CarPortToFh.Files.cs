@@ -33,6 +33,7 @@ namespace ForzaStudio
             string sourceTables = Media(this.SourceRoot, "stringtables");
             Dictionary<string, Dictionary<string, StrFile>> targetFiles = new Dictionary<string, Dictionary<string, StrFile>>(StringComparer.OrdinalIgnoreCase);   // table -> language -> file
             Dictionary<string, Dictionary<string, StrFile>> sourceFiles = new Dictionary<string, Dictionary<string, StrFile>>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, Dictionary<string, StrFile>> packFiles = new Dictionary<string, Dictionary<string, StrFile>>(StringComparer.OrdinalIgnoreCase);
             int added = 0;
             HashSet<string> touched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (Row row in this.rows.Where(r => r.FromSource))
@@ -49,6 +50,11 @@ namespace ForzaStudio
                     Dictionary<string, StrFile> tf = this.StrFiles(targetFiles, targetTables, table, true);
                     Dictionary<string, StrFile> sf = this.StrFiles(sourceFiles, sourceTables, table, false);
                     int key = (int) (n & 0xFFFF);
+                    Dictionary<string, StrFile> pf = (this.PackRoot == null) ? null : this.StrFiles(packFiles, Media(this.PackRoot, "stringtables"), table, false);
+                    if (pf != null && Entry(pf, "EN", key) != null)
+                    {
+                        sf = pf;    // the package's own table holds its cars' names
+                    }
                     StrFile.Entry en = Entry(sf, "EN", key);
                     if (en == null || tf.Count == 0)
                     {
@@ -110,7 +116,7 @@ namespace ForzaStudio
                 return files;
             }
             files = new Dictionary<string, StrFile>(StringComparer.OrdinalIgnoreCase);
-            foreach (string zip in Directory.GetFiles(folder, "*.zip"))
+            foreach (string zip in Directory.Exists(folder) ? Directory.GetFiles(folder, "*.zip") : new string[0])
             {
                 ForzaZip archive = new ForzaZip(target ? this.Read(zip) : zip);
                 ForzaZip.Entry entry = archive.Entries.FirstOrDefault(e => Eq(Path.GetFileName(e.Name), table + ".str"));
@@ -138,19 +144,17 @@ namespace ForzaStudio
         {
             string thumb = S(this.source.Scalar("SELECT Thumbnail FROM Data_Car WHERE Id = ?", this.sourceId)).Replace('\\', '/');
             int at = thumb.IndexOf("Thumbnails/", StringComparison.OrdinalIgnoreCase);
-            ForzaZip from = new ForzaZip(Find(Media(this.SourceRoot, "ui"), "Textures.zip"));
-            ForzaZip.Entry se = (at < 0) ? null : from.Entries.FirstOrDefault(e => Eq(e.Name, thumb.Substring(at)));
-            if (se == null)
-            {
-                this.Line("thumbnail: WARNING {1} has no {0}: the car shows no picture (Set Generated Thumbnail)", thumb, GameName(this.sourceGame));
-                return;
-            }
+            byte[] data = ((at < 0) ? null : this.SourcePicture(thumb.Substring(at))) ?? this.DrawnPicture(thumb);
             string zip = Find(Media(this.TargetRoot, "ui"), "Textures.zip");
             ForzaZip to = new ForzaZip(this.Read(zip));
             string name = "Thumbnails/Thumbnail_" + this.carId.ToString(CultureInfo.InvariantCulture) + ".xds";
-            byte[] data = from.Read(se);
             string rescaled;
             data = this.ThumbnailForHorizon(data, out rescaled);   // FM2 / FM3 pictures: FH's 768x288 canvas
+            if (this.ForPack)
+            {
+                this.LooseThumbnail(name, data);
+                return;
+            }
             ForzaZip.Entry old = to.Entries.FirstOrDefault(e => Eq(e.Name, name));
             if (old != null)
             {
@@ -164,7 +168,24 @@ namespace ForzaStudio
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             to.Save(output);
             this.changedZips.Add(zip);
-            this.Line("thumbnail: {0} ({1} bytes{3}) -> Textures.zip {2}", se.Name, data.Length, name, rescaled != null ? ", " + rescaled : "");
+            this.Line("thumbnail: {0} ({1} bytes{3}) -> Textures.zip {2}", thumb, data.Length, name, rescaled != null ? ", " + rescaled : "");
+        }
+
+        // A car without a picture in its game (the traffic cars): drawn by the Game view, else the generic plate of the other ports.
+        private byte[] DrawnPicture(string thumb)
+        {
+            string zip = this.FindSource("cars", this.MediaName + ".zip");
+            string problem = "its zip was not found";
+            byte[] data = (zip == null) ? null : GameViewForm.Photo(this.SourceRoot, zip, this.MediaName, out problem);
+            this.Line((data != null) ? "thumbnail: {0} has no {1}: drawn from the car's model" : "thumbnail: {0} has no {1} and it could not be drawn ({2}): a generic picture is put",
+                GameName(this.sourceGame), (thumb.Length > 0) ? thumb : "picture", problem);
+            return data ?? Fm2Source.GenericThumbnail();
+        }
+
+        private void LooseThumbnail(string name, byte[] data)
+        {
+            this.Write(Path.Combine(this.TargetRoot, "Media\\UI\\Textures\\" + name.Replace('/', '\\')), data);
+            this.Line("thumbnail: {0} ({1} bytes)", name, data.Length);
         }
 
         #endregion
@@ -183,7 +204,7 @@ namespace ForzaStudio
                 this.BuildCarZipMotorsport2();
                 return;
             }
-            string path = Find(Media(this.SourceRoot, "cars"), this.MediaName + ".zip");
+            string path = this.FindSource("cars", this.MediaName + ".zip");
             if (path == null)
             {
                 throw new InvalidOperationException("FM4 has no zip for " + this.MediaName + " (a disc 2 / DLC car: open its package first).");
@@ -270,6 +291,7 @@ namespace ForzaStudio
             {
                 this.Line("car zip: WARNING no physicsdefinition.bin (no usable physics/maxdata.xml): FH loads every car with one");
             }
+            this.CompleteCar(car, false);
             string target = Path.Combine(Media(this.TargetRoot, "cars"), this.carName + ".zip");
             this.SaveNew(car, target, donorPath);
             this.Line("car zip: {0} carbins in FH form + {0} stripped_, {1} other entries as FM4 has them, {2} left out (versiondata.xml ...); {3} entries, headers like {4}", carbins, others, dropped, car.Entries.Count, this.donorMedia);
@@ -338,7 +360,7 @@ namespace ForzaStudio
                 this.Line("wheel zip: {0}'s own {1}.zip", GameName(this.targetGame), this.wheelName);
                 return;
             }
-            string path = Find(Media(this.SourceRoot, "wheels"), this.wheelName + ".zip");
+            string path = this.FindSource("wheels", this.wheelName + ".zip");
             if (path == null)
             {
                 throw new InvalidOperationException(GameName(this.sourceGame) + " has no wheel zip " + this.wheelName + ".");
@@ -421,7 +443,7 @@ namespace ForzaStudio
                 return;
             }
             string sa = Media(this.SourceRoot, "audio", "cars"), ta = Media(this.TargetRoot, "audio", "cars");
-            List<string> engines = this.source.Query("SELECT DISTINCT e.MediaName FROM List_UpgradeEngine u JOIN Data_Engine e ON e.EngineID = u.EngineID WHERE u.Ordinal = ?", this.sourceId).Rows.Select(r => S(r[0])).ToList();
+            List<string> engines = this.source.Query("SELECT DISTINCT e.MediaName FROM List_UpgradeEngine u JOIN Data_Engine e ON e.EngineID = u.EngineID WHERE u.Ordinal = ?" + ((this.SoundFrom == null) ? "" : " AND u.Level > 0"), this.sourceId).Rows.Select(r => S(r[0])).ToList();   // another car's sound chosen: only the swaps' tunings
             List<string> hts = new List<string>(), banks = new List<string>();
             this.Tunings(sa, ta, "Engines", "EngineTuning.zip", engines.Select(m => new string[] { m + "_ET.xml", m + "_ET.xml" }).ToList(), delegate(string text)
             {
@@ -439,11 +461,12 @@ namespace ForzaStudio
             });
             this.Tunings(sa, ta, null, "CarModelTuning.zip", new List<string[]> { new string[] { this.MediaName + "_CMT.xml", this.carName + "_CMT.xml" } }, null);
             int copied = 0, same = 0, kept = 0;
+            string packBanks = (this.PackRoot == null) ? null : Path.Combine(Media(this.PackRoot, "audio", "cars"), "Engines\\Soundbanks\\LOD1");
             string sourceBanks = Path.Combine(Path.Combine(Path.Combine(sa, "Engines"), "Soundbanks"), "LOD1");
             string targetBanks = Path.Combine(Path.Combine(Path.Combine(ta, "Engines"), "Soundbanks"), "LOD1");
             foreach (string bank in banks)
             {
-                string s = Find(sourceBanks, bank), t = Find(targetBanks, bank);
+                string s = ((packBanks == null) ? null : Find(packBanks, bank)) ?? Find(sourceBanks, bank), t = Find(targetBanks, bank);
                 if (s == null)
                 {
                     this.Line("sound: WARNING bank {0} is in neither game's LOD1 folder as {1} names it", bank, GameName(this.sourceGame));
@@ -478,11 +501,15 @@ namespace ForzaStudio
                 return;
             }
             ForzaZip from = new ForzaZip(sourceZip);
+            string packFolder = (this.PackRoot == null) ? null : Media(this.PackRoot, "audio", "cars");
+            string packZip = (packFolder == null) ? null : Find(sub == null ? packFolder : Path.Combine(packFolder, sub), zipName);
+            ForzaZip pack = (packZip == null) ? null : new ForzaZip(packZip);
             ForzaZip to = new ForzaZip(this.Read(targetZip));
             bool changed = false;
             foreach (string[] n in names)
             {
-                ForzaZip.Entry se = from.Entries.FirstOrDefault(e => Eq(Path.GetFileName(e.Name), n[0]));
+                ForzaZip.Entry packed = (pack == null) ? null : pack.Entries.FirstOrDefault(e => Eq(Path.GetFileName(e.Name), n[0]));
+                ForzaZip.Entry se = packed ?? from.Entries.FirstOrDefault(e => Eq(Path.GetFileName(e.Name), n[0]));
                 ForzaZip.Entry te = to.Entries.FirstOrDefault(e => Eq(Path.GetFileName(e.Name), n[1]));
                 if (se == null)
                 {
@@ -490,7 +517,7 @@ namespace ForzaStudio
                     this.Line("sound: {0} {1}: not in {3}{2}", zipName, n[0], te != null ? ", " + GameName(this.targetGame) + "'s" : "", GameName(this.sourceGame));
                     continue;
                 }
-                byte[] data = from.Read(se);
+                byte[] data = ((packed != null) ? pack : from).Read(se);
                 if (transform != null)
                 {
                     data = transform(n[1], data);

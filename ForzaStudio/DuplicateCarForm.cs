@@ -985,6 +985,7 @@ namespace ForzaStudio
         private void Create()
         {
             string question;
+            PackSwap swap = null;      // the pack with this offer already in Xenia
             this.replacePack = false;
             if (this.toFile.Checked)
             {
@@ -1015,6 +1016,11 @@ namespace ForzaStudio
                     this.packageOutput = dialog.SelectedPath;
                 }
                 AppSettings.Set(key, this.packageOutput);
+                swap = PackSwap.Ask(this, this.Text, this.packageOutput, title, (int) this.packOffer.Value, true);
+                if (swap == null)
+                {
+                    return;
+                }
                 question = "Build the DLC package file \"" + this.packName.Text.Trim() + "\" (offer " + (int) this.packOffer.Value + ") with the copy " + this.newName.Text.Trim() + " in " + this.packageOutput + " now? The game folder is not changed.";
             }
             else if (this.toPack.Checked)
@@ -1028,6 +1034,11 @@ namespace ForzaStudio
                     }
                     this.replacePack = true;
                 }
+                swap = PackSwap.Ask(this, this.Text, this.xeniaContent, InstalledDlc.TitleId(GameInfo.Detect(this.target)).ToString("X8", CultureInfo.InvariantCulture), offer, false);
+                if (swap == null)
+                {
+                    return;
+                }
                 question = "Build the DLC pack \"" + this.packName.Text.Trim() + "\" (offer " + offer + ") with the copy " + this.newName.Text.Trim() + " in Xenia's content folder now? The game folder is not changed.";
             }
             else
@@ -1038,10 +1049,20 @@ namespace ForzaStudio
             {
                 return;
             }
+            CarDuplicate duplicate = null;
+            StringBuilder swapped = new StringBuilder();
             try
             {
-                CarDuplicate duplicate = this.Build();
+                if (swap != null)
+                {
+                    swap.Take();
+                }
+                duplicate = this.Build();
                 duplicate.Run();
+                if (swap != null)
+                {
+                    swap.Done(duplicate.Report);
+                }
                 this.CreatedName = duplicate.NewMediaName;
                 this.summary.Text = duplicate.Report.ToString().Replace("\n", "\r\n");
                 this.next.Enabled = false;
@@ -1055,7 +1076,18 @@ namespace ForzaStudio
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, this.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (swap != null)
+                {
+                    if (duplicate != null && duplicate.PackageFile != null && File.Exists(duplicate.PackageFile))
+                    {
+                        swap.Done(swapped);     // the new package is written: what failed came after it
+                    }
+                    else
+                    {
+                        swap.Undo(swapped);
+                    }
+                }
+                MessageBox.Show(this, ex.Message + ((swapped.Length > 0) ? "\n\n" + swapped : ""), this.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
     }

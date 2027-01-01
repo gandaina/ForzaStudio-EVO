@@ -4,6 +4,7 @@ namespace ForzaStudio
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Drawing;
+    using System.Drawing.Drawing2D;
     using System.Globalization;
     using System.IO;
     using System.Threading;
@@ -338,6 +339,7 @@ namespace ForzaStudio
             filter.Controls.Add(this.search);
             filter.Controls.Add(this.showInFm4);
             filter.Controls.Add(this.includeDlc);
+            filter.Resize += delegate { PortWindowParts.FitFilter(filter, this.search, this.showInFm4, this.includeDlc); };
 
             this.cars = new ListView();
             this.cars.Dock = DockStyle.Fill;
@@ -451,20 +453,20 @@ namespace ForzaStudio
             options.Controls.Add(this.tires);
             // Brakes for a car whose source has none (traffic, FM2...): the game's generic ones, chosen here.
             Label brakeLabel = new Label();
-            brakeLabel.Text = "FRONT brakes (only if the car has none):";
+            brakeLabel.Text = "FRONT brakes (if the car has none):";
             brakeLabel.Location = new Point(8, 99);
             brakeLabel.AutoSize = true;
-            this.frontCaliper = BrakeCombo(options, 268, 96, new string[] { "from the car", "2 pistons", "4 pistons", "6 pistons" });
+            this.frontCaliper = BrakeCombo(options, 236, 96, new string[] { "from the car", "2 pistons", "4 pistons", "6 pistons" });
             Label frontAngleLabel = new Label();
             frontAngleLabel.Text = "caliper angle, degrees:";
             frontAngleLabel.Location = new Point(344, 99);
             frontAngleLabel.AutoSize = true;
             this.frontAngle = BrakeAngle(options, 480, 96, "");
             Label rearLabel = new Label();
-            rearLabel.Text = "REAR brakes (only if the car has none):";
+            rearLabel.Text = "REAR brakes (if the car has none):";
             rearLabel.Location = new Point(8, 127);
             rearLabel.AutoSize = true;
-            this.rearCaliper = BrakeCombo(options, 268, 124, new string[] { "from the car", "2 pistons", "4 pistons", "6 pistons" });
+            this.rearCaliper = BrakeCombo(options, 236, 124, new string[] { "from the car", "2 pistons", "4 pistons", "6 pistons" });
             Label rearAngleLabel = new Label();
             rearAngleLabel.Text = "caliper angle, degrees:";
             rearAngleLabel.Location = new Point(344, 127);
@@ -480,7 +482,9 @@ namespace ForzaStudio
             caliperLabel.Location = new Point(748, 99);
             caliperLabel.AutoSize = true;
             options.Controls.Add(caliperLabel);
-            this.caliperColour = new CaliperColourPicker(options, 812, 96);
+            // DLC: no buttons in the last row, so Colours and the calipers' colour go there and the whole panel is seen without scrolling
+            caliperLabel.Location = (mode == PortMode.Dlc) ? new Point(544, 155) : caliperLabel.Location;
+            this.caliperColour = (mode == PortMode.Dlc) ? new CaliperColourPicker(options, 600, 152) : new CaliperColourPicker(options, 812, 96);
             Label priceLabel = new Label();
             priceLabel.Text = "Price, credits:";
             priceLabel.Location = new Point(544, 127);
@@ -488,13 +492,13 @@ namespace ForzaStudio
             this.price = PriceBox(options, 646, 124);
             Label coloursLabel = new Label();
             coloursLabel.Text = "Colours:";
-            coloursLabel.Location = new Point(544, 157);
+            coloursLabel.Location = new Point((mode == PortMode.Dlc) ? 8 : 544, 155);
             coloursLabel.AutoSize = true;
             options.Controls.Add(coloursLabel);
             this.colours = new ComboBox();
             this.colours.DropDownStyle = ComboBoxStyle.DropDownList;
-            this.colours.Location = new Point(646, 154);
-            this.colours.Width = 300;
+            this.colours.Location = new Point((mode == PortMode.Dlc) ? 66 : 646, 152);
+            this.colours.Width = 290;
             this.colours.MaxDropDownItems = 24;
             new ToolTip().SetToolTip(this.colours, "The paint colours the car is offered in (Combo_Colors): the source's own, or the whole list of an FM4 car\n(same make first, nearest year first). The textures stay the car's own.");
             options.Controls.Add(this.colours);
@@ -600,16 +604,23 @@ namespace ForzaStudio
             new ToolTip().SetToolTip(suggest, "Put the first number the game's database and Xenia's packages do not use");
             suggest.Click += delegate { this.SuggestOffer(); };
             this.packOfferLabel = new Label();
-            this.packOfferLabel.Location = new Point(188, 69);
             this.packOfferLabel.Size = new Size(170, 18);
-            this.packOfferLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            this.packOfferLabel.AutoEllipsis = true;
+            this.packOfferLabel.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             this.packOfferLabel.ForeColor = SystemColors.GrayText;
             Label firstCarLabel = new Label();
             firstCarLabel.Text = "First car id:";
-            firstCarLabel.Location = new Point(8, 99);
+            firstCarLabel.Location = new Point(190, 69);
             firstCarLabel.AutoSize = true;
-            this.packFirstCarBox.Location = new Point(82, 96);
-            this.packFirstCarBox.Width = 70;
+            this.packFirstCarBox.Location = new Point(262, 66);
+            this.packFirstCarBox.Width = 50;
+            Button suggestCar = new Button();
+            suggestCar.Text = "Free";
+            suggestCar.Location = new Point(316, 65);
+            suggestCar.Size = new Size(46, 24);
+            new ToolTip().SetToolTip(suggestCar, "Put the first car id neither the FM4 folder nor an installed pack uses");
+            suggestCar.Click += delegate { this.SuggestFirstCar(); };
+            packPanel.Controls.Add(suggestCar);
             this.packFirstCarBox.MaxLength = 8;
             this.packFirstCarBox.Text = AppSettings.Get("CarPort.PackFirstCar", "");
             this.packFirstCarBox.TextChanged += delegate
@@ -620,7 +631,7 @@ namespace ForzaStudio
             };
             new ToolTip().SetToolTip(this.packFirstCarBox, "The Id of the pack's first car, the next cars take the next free ones. Choose a range apart from the cars installed in the game (they start at 3000) and from your other packs.");
             this.packList = new ListView();
-            this.packList.Location = new Point(8, 126);
+            this.packList.Location = new Point(8, 100);
             this.packList.Size = new Size(350, 150);
             this.packList.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             this.packList.View = View.Details;
@@ -628,7 +639,8 @@ namespace ForzaStudio
             this.packList.MultiSelect = false;
             this.packList.HideSelection = false;
             this.packList.Columns.Add("Car", 140);
-            this.packList.Columns.Add("Donor", 130);
+            this.packList.Columns.Add("Media name", 120);
+            this.packList.Columns.Add("Template", 100);
             this.packList.Columns.Add("Review", 70);
             this.packList.SelectedIndexChanged += delegate { this.PackSelected(); };
             this.packList.ColumnClick += delegate(object sender, ColumnClickEventArgs e)
@@ -698,7 +710,7 @@ namespace ForzaStudio
             this.removePack.Click += delegate { this.RemovePack(); };
             this.buildXbox = PackButton(packPanel, "Build for Xbox 360...", 8, bottom, 238);
             this.buildXbox.Click += delegate { this.BuildXbox(); };
-            this.addToPackage = PackButton(packPanel, "Add To Package...", 250, bottom, 108);
+            this.addToPackage = PackButton(packPanel, "Add To Package...", 250, bottom, 120);
             this.addToPackage.Click += delegate { this.AddToPackage(); };
             this.packStatus = new Label();
             this.packStatus.Size = new Size(350, 48);
@@ -721,16 +733,17 @@ namespace ForzaStudio
             {
                 int h = packPanel.ClientSize.Height;
                 int w = packPanel.ClientSize.Width;
-                this.packStatus.Bounds = new Rectangle(8, h - 52, w - 16, 48);
-                this.buildXbox.Top = this.addToPackage.Top = h - 84;
-                this.trialPack.Top = this.buildPack.Top = this.removePack.Top = h - 116;
-                this.xeniaInfo.Bounds = new Rectangle(8, h - 146, w - 104, 20);
-                xeniaBrowse.Location = new Point(w - 88, h - 150);
-                xeniaLabel.Location = new Point(8, h - 168);
-                this.newPack.Top = h - 204;
-                this.packName.Width = w - 66;
-                this.packOfferLabel.Width = w - 196;
-                this.packList.Bounds = new Rectangle(8, this.packList.Top, w - 16, Math.Max(40, h - 212 - this.packList.Top));
+                int up = (h < PortWindowParts.LowPackPanel) ? 32 : 0;
+                this.packStatus.Bounds = new Rectangle(8, h - 52 + up, w - 16, 48 - up);
+                this.buildXbox.Top = this.addToPackage.Top = h - 84 + up;
+                this.trialPack.Top = this.buildPack.Top = this.removePack.Top = h - 116 + up;
+                this.xeniaInfo.Bounds = new Rectangle(8, h - 146 + up, w - 104, 20);
+                xeniaBrowse.Location = new Point(w - 88, h - 150 + up);
+                xeniaLabel.Location = new Point(8, h - 168 + up);
+                this.newPack.Location = (up > 0) ? new Point(w - 196, h - 176 + up) : new Point(8, h - 204);
+                this.packName.Width = w - 76;
+                this.packOfferLabel.Bounds = (up > 0) ? new Rectangle(120, h - 168 + up, w - 324, 18) : new Rectangle(118, h - 200, w - 126, 18);
+                this.packList.Bounds = new Rectangle(8, this.packList.Top, w - 16, Math.Max(40, h - ((up > 0) ? 148 : 212) - this.packList.Top));
             };
 
             // Report and review, as tabs under the two areas.
@@ -878,6 +891,7 @@ namespace ForzaStudio
             this.BackColor = ForzaTheme.Background;
             this.ForeColor = ForzaTheme.Text;
             ForzaTheme.Apply(this);
+            PortLook.Apply(this, this.load, this.install, this.buildPack);
             this.UpdatePackInfo();
         }
 
@@ -924,13 +938,23 @@ namespace ForzaStudio
             label.Text = text.ToUpperInvariant();
             label.Font = ForzaTheme.Bold;
             label.Dock = DockStyle.Top;
-            label.Height = 28;
-            label.Padding = new Padding(6, 7, 0, 0);
+            label.Height = 30;
+            label.Padding = new Padding(20, 8, 0, 0);
+            label.Resize += delegate { label.Invalidate(); };
             label.Paint += delegate(object sender, PaintEventArgs e)
             {
-                using (Pen pen = new Pen(ForzaTheme.Red))
+                // the slanted red mark of the game's headers, the rule fading to the right
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath mark = ForzaTheme.Slanted(new Rectangle(8, 9, 9, 12), 4))
+                using (Brush red = new SolidBrush(ForzaTheme.Red))
                 {
-                    e.Graphics.DrawLine(pen, 0, label.Height - 2, label.Width, label.Height - 2);
+                    e.Graphics.FillPath(red, mark);
+                }
+                e.Graphics.SmoothingMode = SmoothingMode.Default;
+                Rectangle rule = new Rectangle(0, label.Height - 2, Math.Max(1, label.Width), 1);
+                using (Brush fade = new LinearGradientBrush(rule, ForzaTheme.Red, ForzaTheme.Line, 0f))
+                {
+                    e.Graphics.FillRectangle(fade, rule);
                 }
             };
             return label;
@@ -945,11 +969,16 @@ namespace ForzaStudio
             ForzaTabStrip strip = new ForzaTabStrip(tabs);
             strip.Dock = DockStyle.None;
             tabs.Dock = DockStyle.None;
-            host.Resize += delegate
+            MethodInvoker place = delegate
             {
                 strip.Bounds = new Rectangle(0, 0, host.Width, strip.Height);
-                tabs.Bounds = new Rectangle(-4, strip.Height - 4, host.Width + 8, host.Height - strip.Height + 8);
+                // the page right under the strip: the tab control's own border (white) stays outside the host
+                Rectangle page = tabs.DisplayRectangle;
+                int right = tabs.Width - page.Right, bottom = tabs.Height - page.Bottom;
+                tabs.Bounds = new Rectangle(-page.X, strip.Height - page.Y, host.Width + page.X + right, host.Height - strip.Height + page.Y + bottom);
             };
+            host.Resize += delegate { place(); };
+            tabs.HandleCreated += delegate { tabs.BeginInvoke(place); };     // the page's place is known only then
             host.Controls.Add(tabs);
             host.Controls.Add(strip);
             strip.BringToFront();
@@ -1367,7 +1396,7 @@ namespace ForzaStudio
             this.openTrial.Enabled = !this.busy && this.trialFolder != null && Directory.Exists(this.trialFolder);
             this.uninstall.Enabled = !this.busy && car != null && (car.State == Status.Ported || car.PortedAs != null);
 
-            this.addToPack.Enabled = !this.busy && car != null && car.State == Status.New && this.FindEntry(car.MediaName) == null;
+            this.addToPack.Enabled = !this.busy && car != null && (car.State == Status.New || car.State == Status.InFm4) && this.FindEntry(car.MediaName) == null;     // FM4's own: beside it, as Install
             this.removeFromPack.Enabled = !this.busy && this.packList.SelectedItems.Count == 1;
             this.newPack.Enabled = !this.busy && this.pack.Count > 0;
             this.trialPack.Enabled = !this.busy && this.pack.Count > 0 && this.packFirstCar > 0;
@@ -1469,7 +1498,7 @@ namespace ForzaStudio
             ComboBox combo = new ComboBox();
             combo.DropDownStyle = ComboBoxStyle.DropDownList;
             combo.Location = new Point(x, y);
-            combo.Width = 74;
+            combo.Width = 106;
             combo.DropDownWidth = 110;
             combo.Items.AddRange(items);
             combo.SelectedIndex = 0;
@@ -1572,7 +1601,8 @@ namespace ForzaStudio
                     switch (column)
                     {
                         case 0: result = string.Compare(x.Car.Name, y.Car.Name, StringComparison.OrdinalIgnoreCase); break;
-                        case 1: result = string.Compare(x.Donor ?? "", y.Donor ?? "", StringComparison.OrdinalIgnoreCase); break;
+                        case 1: result = string.Compare(x.Car.MediaName, y.Car.MediaName, StringComparison.OrdinalIgnoreCase); break;
+                        case 2: result = string.Compare(x.Donor ?? "", y.Donor ?? "", StringComparison.OrdinalIgnoreCase); break;
                         default: result = ((x.Issues == null) ? -1 : x.Issues.Count).CompareTo((y.Issues == null) ? -1 : y.Issues.Count); break;
                     }
                     return (result != 0) ? sign * result : order.IndexOf(x).CompareTo(order.IndexOf(y));
@@ -1582,6 +1612,7 @@ namespace ForzaStudio
             {
                 ListViewItem item = new ListViewItem(entry.Car.Name);
                 item.Tag = entry;
+                item.SubItems.Add(entry.Car.MediaName);
                 item.SubItems.Add(entry.Donor);
                 item.SubItems.Add((entry.Issues == null) ? "" : (entry.Issues.Count == 0) ? "ok" : entry.Issues.Count + " to see");
                 item.Selected = entry == selected;
@@ -1673,7 +1704,7 @@ namespace ForzaStudio
                     }
                     foreach (Car car in this.horizonCars)
                     {
-                        if (string.Equals(car.MediaName, parts[0], StringComparison.OrdinalIgnoreCase) && car.State == Status.New)
+                        if (string.Equals(car.MediaName, parts[0], StringComparison.OrdinalIgnoreCase) && (car.State == Status.New || car.State == Status.InFm4))
                         {
                             PackEntry entry = new PackEntry();
                             entry.Car = car;
@@ -1795,6 +1826,27 @@ namespace ForzaStudio
             }
         }
 
+        // Free of the First car id, as SuggestPackIds.
+        private void SuggestFirstCar()
+        {
+            string target = this.targetBox.Text.Trim();
+            if (!File.Exists(CarMake.DatabasePath(target)))
+            {
+                return;
+            }
+            try
+            {
+                using (SqliteDatabase game = SqliteDatabase.FromBytes(File.ReadAllBytes(CarMake.DatabasePath(target))))
+                {
+                    this.packFirstCarBox.Text = DbIds.FirstPackCar(game, this.XeniaContent() ?? "").ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            catch (Exception e)
+            {
+                this.packStatus.Text = "The free car id was not found: " + e.Message;
+            }
+        }
+
         // The Free button: the first offer number neither the game's database nor Xenia's packages use.
         private void SuggestOffer()
         {
@@ -1904,6 +1956,11 @@ namespace ForzaStudio
                     port.FirstCarId = firstCar;
                     port.DeferIntegrity = true;   // checked once for the whole pack below
                     port.MediaName = entries[i].Car.MediaName;
+                    if (entries[i].Car.State == Status.InFm4)
+                    {
+                        port.RenameTo = RenamedPort(entries[i].Car);
+                        port.DisplaySuffix = RenamedSuffix;
+                    }
                     port.DonorMediaName = entries[i].Donor;
                     port.Arcade = entries[i].Arcade;
                     port.Brakes = CarPort.BrakeChoice.Parse(entries[i].Brakes);
@@ -2012,6 +2069,11 @@ namespace ForzaStudio
             {
                 return;
             }
+            PackSwap swap = PackSwap.Ask(this, this.Text, content, DlcPackage.TitleId, offer, false);
+            if (swap == null)
+            {
+                return;
+            }
             this.bottomTabs.SelectedIndex = 0;
             this.report.Text = string.Format("Building the DLC package \"{0}\" (offer {1}) into {2}\r\n", name, offer, content);
             this.packStatus.Text = "Building...";
@@ -2023,9 +2085,11 @@ namespace ForzaStudio
                 Stopwatch watch = Stopwatch.StartNew();
                 try
                 {
+                    swap.Take();
                     DlcPackage.Remove(content, offer);
                     // The target game is the base: in the DLC workflow its files stay untouched.
                     package = DlcPackage.BuildFolder(target, target, trial, content, offer, name, text);
+                    swap.Done(text);
                 }
                 catch (Exception ex)
                 {
@@ -2037,6 +2101,7 @@ namespace ForzaStudio
                     catch (IOException)
                     {
                     }
+                    swap.Undo(text);
                 }
                 return delegate
                 {
@@ -2044,7 +2109,7 @@ namespace ForzaStudio
                     if (error != null)
                     {
                         this.report.Text += "\r\nFAILED: " + error.Message + "\r\n";
-                        this.packStatus.Text = "The build failed (see the report); nothing was left in Xenia.";
+                        this.packStatus.Text = "The build failed (see the report); nothing of it was left in Xenia.";
                     }
                     else
                     {
@@ -2080,7 +2145,7 @@ namespace ForzaStudio
             List<string> names = new List<string>();
             foreach (PackEntry entry in this.pack)
             {
-                names.Add(entry.Car.MediaName);
+                names.Add((entry.Car.State == Status.InFm4) ? RenamedPort(entry.Car) : entry.Car.MediaName);
             }
             List<string> shadowed = DlcPackage.ShadowedBy(target, names);
             return shadowed.Count == 0 || MessageBox.Show(this, "The FM4 folder already has these zips of the pack's cars (from an earlier Install In FM4):\n\n" + string.Join("\n", shadowed.ToArray())
@@ -2219,6 +2284,11 @@ namespace ForzaStudio
             {
                 return;
             }
+            PackSwap swap = PackSwap.Ask(this, this.Text, output, DlcPackage.TitleId, offer, true);
+            if (swap == null)
+            {
+                return;
+            }
             byte[] thumbnail = PackThumbnail(this.Icon);
             this.bottomTabs.SelectedIndex = 0;
             // The strings of the FM4 packs installed in Xenia (null: the game's alone).
@@ -2234,13 +2304,16 @@ namespace ForzaStudio
                 Stopwatch watch = Stopwatch.StartNew();
                 try
                 {
+                    swap.Take();
                     string content = Path.Combine(work, "00000002");
                     string folder = DlcPackage.BuildFolder(target, target, trial, content, installed, offer, name, text);
                     file = DlcPackage.BuildConsolePackage(folder, output, name, thumbnail, text);
+                    swap.Done(text);
                 }
                 catch (Exception ex)
                 {
                     error = ex;
+                    swap.Undo(text);
                 }
                 finally
                 {
@@ -3219,7 +3292,7 @@ namespace ForzaStudio
             int hidden = hiddenPorted + hiddenInFm4 + hiddenInPack + hiddenNoFiles;
             this.showInFm4.Text = "Also show cars already in target" + ((hidden > 0) ? " (" + hidden + " hidden)" : "");
             this.showInFmTip.SetToolTip(this.showInFm4, (why.Count > 0) ? "Hidden now: " + string.Join(", ", why.ToArray()) + ".\nTick to show them (a car's note says why it is in the target)." : "No car hidden.");
-            this.includeDlc.Left = Math.Max(620, this.showInFm4.Right + 16);
+            PortWindowParts.FitFilter(this.search.Parent, this.search, this.showInFm4, this.includeDlc);
             if (this.sortColumn >= 0)
             {
                 int column = this.sortColumn;

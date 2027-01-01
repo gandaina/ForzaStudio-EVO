@@ -328,7 +328,7 @@ namespace ForzaStudio
                 return false;
             }
             string kits = KitPackOf(car.Content, car.Media);
-            if (kits != null && MessageBox.Show(this, "The body kit pack \"" + kits + "\" is installed for this car. The game shows only one package per car, so the kits and this mod pack would not both be seen.\n\nWrite the mod pack anyway?",
+            if (kits != null && MessageBox.Show(this, "The body kit pack \"" + kits + "\" is installed for this car. The game shows only one package per car, so the kits and this mod pack would not both be seen.\n\nTo have both: No here, Uninstall the kit pack in Body Kit Pack, Save again, then make the kits on the new mod pack (Body Kit Pack starts from it).\n\nWrite the mod pack anyway?",
                 "Mod Pack", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
             {
                 car.Pending = true;

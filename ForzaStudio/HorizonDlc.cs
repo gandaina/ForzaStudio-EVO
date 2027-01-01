@@ -21,6 +21,12 @@ namespace ForzaStudio
 
         // content: Xenia's ...\content\0000000000000000 (null: the CarPort.Xenia setting)
         public HorizonDlc(ForzaGame game, string content)
+            : this(game, content, null)
+        {
+        }
+
+        // without: a package file left out (the one a new pack replaces), or null
+        public HorizonDlc(ForzaGame game, string content, string without)
         {
             uint title = (game == ForzaGame.Horizon2) ? 0x4D530AA4u : 0x4D5309C9u;
             if (string.IsNullOrEmpty(content))
@@ -34,6 +40,10 @@ namespace ForzaStudio
             }
             foreach (string file in Directory.GetFiles(folder))
             {
+                if (without != null && string.Equals(Path.GetFileName(file), Path.GetFileName(without), StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
                 StfsReader package;
                 try
                 {
@@ -53,6 +63,15 @@ namespace ForzaStudio
                     if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
                     {
                         this.ReadZip(package, file, name);
+                    }
+                    else
+                    {
+                        // a loose file of DLCZips\<n>_pri_65\Media (the sound banks) under the name it has in the game
+                        int layer = name.IndexOf("_pri_", StringComparison.OrdinalIgnoreCase), media = (layer < 0) ? -1 : name.IndexOf("\\Media\\", layer, StringComparison.OrdinalIgnoreCase);
+                        if (media > 0)
+                        {
+                            this.Entries.Add(name.Substring(media + 1).Replace('\\', '/').ToLowerInvariant());
+                        }
                     }
                 }
             }

@@ -278,6 +278,16 @@ namespace ForzaStudio
                 {
                     note = e.Message;
                 }
+                if (note.IndexOf("damaged", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    // Not read: no line, so the port windows open the package themselves (a note here hid the Rally Expansion
+                    // Pack's cars after ForzaZip learnt to read its track zip).
+                    if (log != null)
+                    {
+                        log.WriteLine("{0} {1}: NOT in the catalog, {2} ({3})", GameInfo.Tag(game), Path.GetFileName(file), note, header.DisplayName);
+                    }
+                    continue;
+                }
                 output.WriteLine(string.Join("\t", new string[] { "P", GameInfo.Tag(game), header.ContentId, header.Size.ToString(CultureInfo.InvariantCulture), Path.GetFileName(file), offer.ToString(CultureInfo.InvariantCulture), Cell(header.DisplayName), Cell(note) }));
                 foreach (string car in cars)
                 {

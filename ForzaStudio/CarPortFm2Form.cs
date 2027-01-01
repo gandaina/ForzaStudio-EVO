@@ -340,6 +340,7 @@ namespace ForzaStudio
             filter.Controls.Add(this.search);
             filter.Controls.Add(this.showInFm2);
             filter.Controls.Add(this.includeDlc);
+            filter.Resize += delegate { PortWindowParts.FitFilter(filter, this.search, this.showInFm2, this.includeDlc); };
 
             this.cars = new ListView();
             this.cars.Dock = DockStyle.Fill;
@@ -357,6 +358,7 @@ namespace ForzaStudio
             this.cars.Columns.Add("In FM2", 220);
             this.cars.SelectedIndexChanged += delegate { this.ShowSourcePi(); this.ApplyRecord(); this.ShowMake(); this.ShowPrice(); this.ShowTrial(); this.UpdateButtons(); };
             CarPortFm3Form.StyleList(this.cars);
+            PortWindowParts.Sortable(this.cars, this.items, delegate { this.Filter(); });
 
             Panel options = new Panel();
             options.Dock = DockStyle.Fill;
@@ -427,19 +429,19 @@ namespace ForzaStudio
             new ToolTip().SetToolTip(this.arcade, "FM2: always. A car added to FM2 is always in its Arcade car list.");
             this.trial = new Button();
             this.trial.Text = "Trial Run";
-            this.trial.Size = new Size(100, 28);
-            this.trial.Location = new Point(8, 94);
+            this.trial.Size = new Size(100, 26);
+            this.trial.Location = new Point(8, 150);
             this.trial.Click += delegate { this.RunTrial(); };
             this.install = new Button();
             this.install.Text = "Install In FM2...";
-            this.install.Size = new Size(120, 28);
-            this.install.Location = new Point(114, 94);
+            this.install.Size = new Size(120, 26);
+            this.install.Location = new Point(114, 150);
             this.install.Click += delegate { this.Install(); };
             // user 2026-12-08: a car installed in FM2 (not as DLC) is already unlocked = put in the career garage
             this.garage = new CheckBox();
             this.garage.Text = "Also add it to my career garage (Xenia profile)";
             this.garage.Checked = AppSettings.Get("CarPort.Fm2Garage", "1") != "0";
-            this.garage.Location = new Point(350, 99);     // right of Uninstall... (240, 100 wide); 246 sat on it (user 2026-12-08, E40)
+            this.garage.Location = new Point(350, 154);     // right of Uninstall... (240, 100 wide); 246 sat on it (user 2026-12-08, E40)
             this.garage.AutoSize = true;
             this.garage.CheckedChanged += delegate { AppSettings.Set("CarPort.Fm2Garage", this.garage.Checked ? "1" : "0"); };
             new ToolTip().SetToolTip(this.garage, "After Install the car is put in the FM2 career garage of the Xenia profile (Tools > Savegame Editor), so it is owned at once. The savegame is backed up first.");
@@ -466,7 +468,7 @@ namespace ForzaStudio
             }
             Panel selectedCar = new Panel();
             selectedCar.Dock = DockStyle.Bottom;
-            selectedCar.Height = 162;
+            selectedCar.Height = 212;
             selectedCar.Controls.Add(options);
             selectedCar.Controls.Add(CarPortForm.SectionHeader("Selected car"));
 
@@ -638,7 +640,7 @@ namespace ForzaStudio
                 body.Panel1.Controls.Add(carsArea);
             }
             body.Panel2.Controls.Add(CarPortForm.TabHost(this.tabs));
-            this.Load += delegate { body.SplitterDistance = Math.Max(200, body.Height - ((body.Height < 600) ? 150 : 280)); };   // 720p screens: a lower report pane
+            this.Load += delegate { body.SplitterDistance = Math.Max(200, body.Height - ((body.Height < 600) ? 150 : 230)); };   // 720p screens: a lower report pane
 
             this.Controls.Add(body);
             this.Controls.Add(folders);
@@ -649,6 +651,7 @@ namespace ForzaStudio
             this.BackColor = ForzaTheme.Background;
             this.ForeColor = ForzaTheme.Text;
             ForzaTheme.Apply(this);
+            PortLook.Apply(this, this.load, this.install, this.buildPack);
             this.ShowTrial();
             this.UpdateButtons();
         }
@@ -766,14 +769,14 @@ namespace ForzaStudio
             label.AutoSize = true;
             TextBox box = new TextBox();
             box.Location = new Point(215, y);
-            box.Width = parent.Width - 215 - 290;
+            box.Width = parent.Width - 215 - 282;
             box.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             box.Text = value;
             Button browse = new Button();
             browse.Text = "Folder...";
-            browse.Size = new Size(72, 26);
+            browse.Size = new Size(72, 24);
             browse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            browse.Location = new Point(parent.Width - 282, y - 2);
+            browse.Location = new Point(parent.Width - 276, y - 2);
             if (packages)
             {
                 Button package = new Button();
@@ -1141,7 +1144,7 @@ namespace ForzaStudio
             }
             this.showInFm2.Text = "Also show cars already in target" + ((hidden > 0) ? " (" + hidden + " hidden)" : "");
             this.showInFm2Tip.SetToolTip(this.showInFm2, (hidden > 0) ? "Hidden now: " + hidden + " car(s) FM2 already has (the \"In FM2\" column says which).\nTick to show them (a ported one can be ported again over itself)." : "No car hidden.");
-            this.includeDlc.Left = Math.Max(620, this.showInFm2.Right + 16);
+            PortWindowParts.FitFilter(this.search.Parent, this.search, this.showInFm2, this.includeDlc);
             this.cars.BeginUpdate();
             this.cars.Items.Clear();
             this.cars.Items.AddRange(shown.ToArray());

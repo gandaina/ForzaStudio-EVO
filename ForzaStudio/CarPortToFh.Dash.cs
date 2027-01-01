@@ -223,7 +223,7 @@ namespace ForzaStudio
                 this.Line("car zip: WARNING digital dash: FM3 gauge {0} not in List_DigitalGauges, the car goes without it", gauge);
                 return;
             }
-            string zipPath = Find(Media(this.SourceRoot, "DigitalGauges"), media + ".zip");
+            string zipPath = this.FindSource("DigitalGauges", media + ".zip");
             if (zipPath == null)
             {
                 this.Line("car zip: WARNING digital dash: {0}.zip not found in FM3's Media\\DigitalGauges, the car goes without it", media);

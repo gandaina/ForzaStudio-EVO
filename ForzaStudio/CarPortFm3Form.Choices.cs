@@ -25,11 +25,17 @@ namespace ForzaStudio
             public string Sound;                // FM3 car whose sound files the car takes; null = its own
             public CarPort.BrakeChoice Brakes;  // pistons for a car without brakes, angles; null = the car's own
             public long? Price;                 // purchase price (Data_Car.BaseCost); null = the car's own
+            public bool DigitalGauge;           // the program's gauge for a car without a dash of its own
+            public string ColoursFrom;          // an FM3 car whose colour list (Combo_Colors) the car takes; null = its own
         }
 
         private TextBox price;
+        private ComboBox colours;
+        private List<PortWindowParts.ColourCar> colourCars = new List<PortWindowParts.ColourCar>();
 
         private CheckBox arcade;
+        private CheckBox digitalGauge;
+        private bool hasDash;       // the selected car has a digital dash of its own
         private ComboBox makes;
         private ComboBox sounds;
         private Button newMakeButton;
@@ -85,21 +91,29 @@ namespace ForzaStudio
             options.Controls.Add(soundLabel);
             options.Controls.Add(this.sounds);
 
+            this.digitalGauge = new CheckBox();
+            this.digitalGauge.Text = "Digital gauge (Bertone)";
+            new ToolTip().SetToolTip(this.digitalGauge, "A car without a digital dash: the program's digital gauge (Service\\DigitalGauge, the Bertone Mantide's screen and dash)\nis put in the cockpit behind the steering wheel. Off for a car that has a dash of its own: that one is kept.");
+            this.digitalGauge.Location = new Point(640, 30);
+            this.digitalGauge.AutoSize = true;
+            this.digitalGauge.Enabled = false;
+            options.Controls.Add(this.digitalGauge);
+
             Label brakeLabel = new Label();
-            brakeLabel.Text = "FRONT brakes (only if the car has none):";
+            brakeLabel.Text = "FRONT brakes (if the car has none):";
             brakeLabel.Location = new Point(8, 99);
             brakeLabel.AutoSize = true;
-            this.frontCaliper = CarPortForm.BrakeCombo(options, 268, 96, new string[] { "from the car", "2 pistons", "4 pistons", "6 pistons" });
+            this.frontCaliper = CarPortForm.BrakeCombo(options, 236, 96, new string[] { "from the car", "2 pistons", "4 pistons", "6 pistons" });
             Label frontAngleLabel = new Label();
             frontAngleLabel.Text = "caliper angle, degrees:";
             frontAngleLabel.Location = new Point(344, 99);
             frontAngleLabel.AutoSize = true;
             this.frontAngle = CarPortForm.BrakeAngle(options, 480, 96, "");
             Label rearLabel = new Label();
-            rearLabel.Text = "REAR brakes (only if the car has none):";
+            rearLabel.Text = "REAR brakes (if the car has none):";
             rearLabel.Location = new Point(8, 127);
             rearLabel.AutoSize = true;
-            this.rearCaliper = CarPortForm.BrakeCombo(options, 268, 124, new string[] { "from the car", "2 pistons", "4 pistons", "6 pistons" });
+            this.rearCaliper = CarPortForm.BrakeCombo(options, 236, 124, new string[] { "from the car", "2 pistons", "4 pistons", "6 pistons" });
             Label rearAngleLabel = new Label();
             rearAngleLabel.Text = "caliper angle, degrees:";
             rearAngleLabel.Location = new Point(344, 127);
@@ -119,7 +133,21 @@ namespace ForzaStudio
             caliperLabel.Text = "calipers:";
             caliperLabel.Location = new Point(748, 99);
             caliperLabel.AutoSize = true;
-            this.caliperColour = new CaliperColourPicker(options, 812, 96);
+            // DLC: in the last row, free of buttons there, as the FM4 window
+            caliperLabel.Location = (this.mode == PortMode.Dlc) ? new Point(544, 155) : caliperLabel.Location;
+            this.caliperColour = (this.mode == PortMode.Dlc) ? new CaliperColourPicker(options, 600, 152) : new CaliperColourPicker(options, 812, 96);
+            Label coloursLabel = new Label();
+            coloursLabel.Text = "Colours:";
+            coloursLabel.Location = new Point((this.mode == PortMode.Dlc) ? 8 : 544, 155);
+            coloursLabel.AutoSize = true;
+            this.colours = new ComboBox();
+            this.colours.DropDownStyle = ComboBoxStyle.DropDownList;
+            this.colours.Location = new Point((this.mode == PortMode.Dlc) ? 66 : 646, 152);
+            this.colours.Width = 290;
+            this.colours.MaxDropDownItems = 24;
+            new ToolTip().SetToolTip(this.colours, "The paint colours the car is offered in (Combo_Colors): the source's own, or the whole list of an FM3 car\n(same make first, nearest year first). The textures stay the car's own.");
+            options.Controls.Add(coloursLabel);
+            options.Controls.Add(this.colours);
             options.Controls.Add(rotorLabel);
             options.Controls.Add(caliperLabel);
             options.Controls.Add(priceLabel);
@@ -174,10 +202,18 @@ namespace ForzaStudio
             new ToolTip().SetToolTip(this.rearCaliper, why);
         }
 
+        private void ShowColours()
+        {
+            SourceCar car = (this.cars.SelectedItems.Count == 1) ? (SourceCar) this.cars.SelectedItems[0].Tag : null;
+            this.hasDash = car != null && PortWindowParts.HasDash(car.Root ?? this.sourceBox.Text.Trim(), car.MediaName);
+            PortWindowParts.FillColours(this.colours, this.colourCars, (car == null) ? null : car.MediaName, (car == null) ? 0 : (int) car.Year);
+        }
+
         private CarChoices CurrentChoices()
         {
             CarChoices choices = new CarChoices();
             choices.Arcade = this.arcade.Checked;
+            choices.DigitalGauge = this.digitalGauge.Enabled && this.digitalGauge.Checked;
             CarPort.Choice make = this.makes.SelectedItem as CarPort.Choice;
             if (make != null && make.Value != null)
             {
@@ -198,6 +234,8 @@ namespace ForzaStudio
             brakes.Caliper = this.rotor.Enabled ? this.caliperColour.Choice : null;
             choices.Brakes = brakes;
             choices.Price = CarPortForm.PriceChoice(this.price);
+            CarPort.Choice list = this.colours.SelectedItem as CarPort.Choice;
+            choices.ColoursFrom = (list != null) ? (string) list.Value : null;
             return choices;
         }
 

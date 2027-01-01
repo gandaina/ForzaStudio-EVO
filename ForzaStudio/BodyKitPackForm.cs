@@ -543,7 +543,7 @@ namespace ForzaStudio
                 this.opened = 0;
                 this.BackToOpened();
                 this.SetProject(next, DefaultName + " " + media);
-                this.status.Text = "Empty Kit... makes a kit from copies of the car's own parts.";
+                this.status.Text = (next.OnModPack ? "Made on the mod pack installed for this car: this pack takes its place, with all it holds. " : "") + "Empty Kit... makes a kit from copies of the car's own parts.";
             });
         }
 
@@ -661,6 +661,12 @@ namespace ForzaStudio
             {
                 return;
             }
+            if (this.project.OnModPack && ModPack.Find(this.pack.Content, this.project.Media) != null
+                && MessageBox.Show(this, "This car has a mod pack. The game shows only one package per car, so the kit pack takes its place, with the mod pack's files and rows in it. The mod pack is kept inside: Uninstall puts it back as it was.\r\n\r\n"
+                    + "To change the car itself later: Uninstall here, change and Save the car, then make the kits again on the new mod pack.\r\n\r\nGo on?", this.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                return;
+            }
             if (!XeniaGuard.Confirm(this, this.Text, "the DLC packages"))
             {
                 return;
@@ -691,11 +697,11 @@ namespace ForzaStudio
             }
             this.Run("Uninstall", delegate
             {
-                BodyKitPack.RemovePackage(file);
+                string back = BodyKitPack.Uninstall(file);
                 this.pack.Refresh();
                 this.FillInstalled(null);
                 this.SetProject(null, DefaultName);
-                this.status.Text = title + " is uninstalled.";
+                this.status.Text = title + " is uninstalled." + ((back == null) ? "" : " The mod pack it was made on is back: " + System.IO.Path.GetFileName(back) + ".");
             });
         }
 

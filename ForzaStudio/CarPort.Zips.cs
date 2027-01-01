@@ -817,6 +817,38 @@ namespace ForzaStudio
             port.BrakeAtlas(car, prefix);
         }
 
+        // FM2 / traffic cars into FH1 / FH2 (CarPortToFh.CompleteCar): the FH game's own generic brakes on the car's LOD 0 atlas (rotor0.xds
+        // of its Shared.zip), by the rule of the other routes. all: the car has no brake files (FM2), else only placeholders are replaced.
+        internal static void HorizonBrakes(ForzaZip car, string prefix, string fhRoot, SqliteDatabase source, string sourceMediaName, SqliteDatabase target, long carId, BrakeChoice brakes, bool all, StringBuilder report)
+        {
+            CarPort port = new CarPort();
+            port.Report = report;
+            port.Brakes = brakes ?? new BrakeChoice();
+            port.TargetRoot = fhRoot;
+            port.MediaName = sourceMediaName;
+            port.target = target;
+            port.carId = carId;
+            port.traffic = true;
+            port.fm2Stage = all;
+            port.ReadSourcePistons(source);
+            port.ReplacePlaceholderBrakes(car, car, prefix, prefix);
+            port.BrakeAtlas(car, prefix);
+        }
+
+        // The database side of a cockpit rebuilt from LOD 1 (wheel position, cameras), as Motorsport2HorizonCloseUps does it.
+        internal static void HorizonCockpitCameras(ForzaZip car, SqliteDatabase db, long carId, string carName, StringBuilder report)
+        {
+            CarPort port = new CarPort();
+            port.Report = report;
+            port.traffic = true;
+            port.cockpitFromLod1 = true;
+            port.target = db;
+            port.carId = carId;
+            port.carZip = car;
+            port.MediaName = carName;
+            port.SteeringWheelPosition();
+        }
+
         private byte[] DropMaterial(byte[] data, string file, string material)
         {
             CarbinModel model = new CarbinModel(data);

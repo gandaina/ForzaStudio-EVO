@@ -32,6 +32,8 @@ namespace ForzaStudio
         public bool Arcade = true;
         public long? MakeId;            // an FM3 make; null = the car's own
         public long? Price;             // Data_Car.BaseCost (credits); null = the car's own (written by step 2)
+        public string ColoursFrom;      // an FM3 car whose colour list the car takes; null = its own (step 2)
+        public bool DigitalGauge;       // the program's gauge for a car without a dash (step 2)
         public long? ChosenCarId;       // the DLC window's First car id (CarPortToFm3.ChosenCarId); null = the first free id
         public string SoundFrom;        // an FM3 car whose sound files the car takes; null = its own, converted
         // A pack trial: the FM4-form folder shared by every car of the pack (kept, the caller deletes it). Each car's step 1 then
@@ -138,6 +140,8 @@ namespace ForzaStudio
                 second.Arcade = this.Arcade;
                 second.MakeId = this.MakeId;
                 second.Price = this.Price;
+                second.ColoursFrom = this.ColoursFrom;
+                second.DigitalGauge = this.DigitalGauge;
                 second.ChosenCarId = this.ChosenCarId;   // the DLC window's First car id
                 second.SoundDonorMediaName = this.SoundFrom;   // (the brakes and their angles were written by step 1, with the model)
                 // the Horizon name again when FM3 has no car of that name

@@ -10,6 +10,8 @@ namespace ForzaStudio
         private readonly ForzaZip donor;
         private readonly string car;
         private readonly HaltechOwn own;
+        private readonly Label left = new Label();
+        private Label careful;
         private readonly PictureBox picture = new PictureBox();
         private readonly NumericUpDown max = new NumericUpDown(), red = new NumericUpDown();
         private readonly RadioButton keep = new RadioButton(), both = new RadioButton(), off = new RadioButton(), show = new RadioButton();
@@ -33,9 +35,9 @@ namespace ForzaStudio
             get { return this.off.Checked; }
         }
 
-        // own: the car's own dash, when both can be on the page (null: not offered).
+        // own: the car's own dash, to go on the page too; null: noOwn says why not (null as well: it has none to show).
         // scale: the end of the rev scale of the Haltech page the car has already, 0 = none. ownOff: its own screens are off. hasDash: the car has a page of its own; ownScreens: its cockpit has screens that show it; hasPart: the display is there already.
-        public HaltechDashForm(ForzaZip donor, string car, double redline, bool hasDash, bool ownScreens, bool hasPart, int scale, bool ownOff, HaltechOwn own)
+        public HaltechDashForm(ForzaZip donor, string car, double redline, bool hasDash, bool ownScreens, bool hasPart, int scale, bool ownOff, HaltechOwn own, string noOwn)
         {
             this.donor = donor;
             this.car = car;
@@ -86,13 +88,33 @@ namespace ForzaStudio
             this.Controls.AddRange(new Control[] { this.colours, this.colour });
 
             int y = 448;
+            if (own != null)
+            {
+                try
+                {
+                    new HaltechDash(donor, car, top, zone, (HaltechSkin) this.skins.SelectedItem, own);
+                }
+                catch (Exception e)
+                {
+                    noOwn = e.Message;
+                    this.own = own = null;
+                }
+            }
             if (hasDash || ownScreens)
             {
                 this.Caption((scale > 0) ? "This car has a Haltech or MoTeC page already:" : "This car has a digital dash of its own. The game has one per car, for every body of it:", 12, y, 640);
                 y += 24;
                 y = this.Choice(this.keep, (scale > 0) ? "Leave its page as it is" : "Keep it: the new display shows the car's page, not this one", hasDash, y);
-                y = this.Choice(this.both, (own == null) ? "" : "Keep the car's own dash and add this display: both on the page, this one at " + Math.Round(own.Scale * 100) + "% of its sharpness", own != null, y);
+                y = this.Choice(this.both, (own == null) ? "Keep the car's own dash and add this display: not for this car (" + noOwn + ")"
+                    : "Keep the car's own dash and add this display: both work, this one at " + Math.Round(own.Scale * 100) + "% of its sharpness" + ((own.Size < 0.995f) ? ", the car's at " + Math.Round(own.Size * 100) + "%" : ""), own != null || noOwn != null, y);
+                this.both.Enabled = own != null;
                 y = this.Choice(this.off, "Use this page and switch the car's own screens off", ownScreens, y);
+                if (ownScreens)
+                {
+                    // the display is a part of weight reduction 2 and 3, the screens are the car's for every body (user 2026-12-31)
+                    this.careful = this.Caption("Careful: they are black on the stock car too, where this display is not there (it comes with weight reduction 2 and 3).", 38, y - 4, 614);
+                    y += 20;
+                }
                 y = this.Choice(this.show, "Use this page on the car's own screens too (each shows its piece of it)", true, y);
                 ((own != null) ? this.both : (scale > 0) ? (ownOff ? this.off : this.show) : hasDash ? this.keep : this.off).Checked = true;
             }
@@ -103,8 +125,12 @@ namespace ForzaStudio
             string text = hasPart ? "The display is already in the cockpit and stays where you put it: the page changes, and its body when the page has another one."
                 : "The display starts in front of the dash, by the steering wheel. Then move, turn and scale it in the PART tab like any other part.";
             Label note = this.Caption(text + " It comes with weight reduction 2 and 3. The SHIFT strip follows the car's own limit. Oil, water and battery are made up from the rpm: the game does not give them.", 12, y + 4, 640);
-            note.Height = 36;
-            y += 44;
+            note.Height = 52;       // three lines
+            y += 60;
+            this.left.SetBounds(12, y, 640, 32);
+            this.left.Visible = own != null;        // empty it covered Add and Cancel
+            this.Controls.Add(this.left);
+            y += (own != null) ? 36 : 0;
             this.problem.SetBounds(12, y + 6, 420, 34);
             this.problem.ForeColor = ForzaTheme.Red;
             this.add.Text = hasPart ? "Apply" : "Add";
@@ -133,6 +159,10 @@ namespace ForzaStudio
             this.Enable();
             ForzaTheme.Apply(this);
             this.problem.ForeColor = ForzaTheme.Red;
+            if (this.careful != null)
+            {
+                this.careful.ForeColor = ForzaTheme.Red;
+            }
             this.Draw();
         }
 
@@ -210,7 +240,7 @@ namespace ForzaStudio
         {
             this.wait.Stop();
             this.Dash = null;
-            this.problem.Text = "";
+            this.problem.Text = this.left.Text = "";
             Cursor.Current = Cursors.WaitCursor;
             try
             {
@@ -222,6 +252,10 @@ namespace ForzaStudio
                     old.Dispose();
                 }
                 this.Dash = dash;
+                if (dash.Left.Count > 0)
+                {
+                    this.left.Text = "Only on the car's own dash, the game gives them to one of the two: " + string.Join(", ", dash.Left.ToArray()) + "." + (dash.Left.Contains("rpm bar") ? " Without the rpm bar go oil, water and battery too." : "");
+                }
             }
             catch (Exception exception)
             {

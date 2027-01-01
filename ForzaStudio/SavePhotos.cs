@@ -19,8 +19,9 @@ namespace ForzaStudio
     // A key is tried only if the signature matches, so a wrong key never yields a wrong picture.
     // FM4 photo keys (found 2026-12-25 in default.xex right after the garage keys, checked on two real photos and their metadata):
     //   AES e32bd964ca78216a836a2ba8c5687d32 (rotation 1), HMAC e476...be66 (rotation 0), same derivation as the profile.
-    // FM3: the two 16-byte keys after its garage keys, in FM4's order (not checked: no FM3 photo yet). FH1 / FH2: no photo key
-    // known, their profile and garage keys are tried. docs/SAVE_PHOTOS.md.
+    // FM3: the two 16-byte keys after its garage keys, in FM4's order (not checked: no FM3 photo yet). FH1: pieces of the same
+    // error message as its other keys (found 2027-01-02, checked on two photos). FH2: FH1's keys (not checked: no FH2 photo yet).
+    // docs/SAVE_PHOTOS.md.
     public static class SavePhotos
     {
         public sealed class Photo
@@ -89,11 +90,13 @@ namespace ForzaStudio
                 } },
             { "FH1", new[]
                 {
+                    new KeyHex("photo", "6869732074696d652e00556e61626c65", 5, 2, "20746865206f7468657220706c61796572277320636f6e736f6c652061742074", 4, 2),
                     new KeyHex("profile", "20756e61626c6520746f20636f6e6e65", -2, 2, "706c61796572277320636f6e736f6c6520617420746869732074696d652e0044", -4, 2),
                     new KeyHex("garage", "20617420746869732074696d652e0044", 3, 2, "637420746f20746865206f7468657220706c61796572277320636f6e736f6c65", 7, 2),
                 } },
             { "FH2", new[]
                 {
+                    new KeyHex("photo", "6869732074696d652e00556e61626c65", 5, 2, "20746865206f7468657220706c61796572277320636f6e736f6c652061742074", 4, 2),
                     new KeyHex("profile", "20756e61626c6520746f20636f6e6e65", -2, 2, "706c61796572277320636f6e736f6c6520617420746869732074696d652e0044", -4, 2),
                     new KeyHex("garage", "20617420746869732074696d652e0044", 3, 2, "637420746f20746865206f7468657220706c61796572277320636f6e736f6c65", 7, 2),
                 } },

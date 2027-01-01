@@ -1310,7 +1310,7 @@ namespace ForzaStudio
         }
 
         // The trial's files, loose where the game mounts them (a zip X.zip mounts at the folder X).
-        private static void CopyPortedFiles(string targetRoot, string trialRoot, string loose, Dictionary<string, bool> media, int offer, List<string> reusedMakes, Dictionary<string, long> makeIds, Dictionary<string, List<long>> unlockIds, StringBuilder report)
+        internal static void CopyPortedFiles(string targetRoot, string trialRoot, string loose, Dictionary<string, bool> media, int offer, List<string> reusedMakes, Dictionary<string, long> makeIds, Dictionary<string, List<long>> unlockIds, StringBuilder report)
         {
             string trialMedia = Path.Combine(trialRoot, "Media");
             string[] all = Directory.GetFiles(trialMedia, "*", SearchOption.AllDirectories);
@@ -1517,7 +1517,7 @@ namespace ForzaStudio
                 }
                 if (!offerRows)
                 {
-                    report.AppendLine("  no offer rows (FM2: the pack is not a row of the database)");
+                    report.AppendLine("  no offer rows (the pack is not a row of the database)");
                 }
                 else if (fm3)
                 {
@@ -1622,7 +1622,12 @@ namespace ForzaStudio
         // packs: 4D530910B97C9400 for offer 31; the game's own showroom packs 4D53091000000001-4).
         public static string OfferId(int offer)
         {
-            return TitleId + "FF" + offer.ToString("X4", CultureInfo.InvariantCulture) + "00";
+            return OfferId(offer, TitleId);
+        }
+
+        internal static string OfferId(int offer, string title)
+        {
+            return title + "FF" + offer.ToString("X4", CultureInfo.InvariantCulture) + "00";
         }
 
         // The pack row and one mapping row per car. IsInstalled and IsPurchased are 1 as in XTD's
@@ -1630,7 +1635,12 @@ namespace ForzaStudio
         // Description) are ContentOffers string keys, set when the string tables are written.
         internal static void AddOffer(SqliteDatabase game, SqliteDatabase merge, int offer, List<long> cars, StringBuilder report)
         {
-            string id = OfferId(offer);
+            AddOffer(game, merge, offer, cars, report, TitleId);
+        }
+
+        internal static void AddOffer(SqliteDatabase game, SqliteDatabase merge, int offer, List<long> cars, StringBuilder report, string title)
+        {
+            string id = OfferId(offer, title);
             long offerId = long.Parse(id, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
             if (Convert.ToInt64(game.Scalar("SELECT count(*) FROM ContentOffers WHERE OfferId = ? OR PubOfferingID = ?", offerId, offer)) > 0)
             {

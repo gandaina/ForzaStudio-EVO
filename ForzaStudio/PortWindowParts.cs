@@ -11,6 +11,20 @@ namespace ForzaStudio
 
     internal static class PortWindowParts
     {
+        // The car's zip has a digital dash of its own (FM3 keeps its dashes elsewhere: the port finds and keeps them).
+        public static bool HasDash(string root, string media)
+        {
+            try
+            {
+                string zip = GamePaths.FindMedia(root, "cars", media);
+                return zip != null && File.Exists(zip) && new ForzaZip(zip).Entries.Exists(delegate(ForzaZip.Entry e) { return e.Name.EndsWith(".fbf", StringComparison.OrdinalIgnoreCase); });
+            }
+            catch (Exception)
+            {
+                return false;       // the port looks again, and keeps a dash it finds
+            }
+        }
+
         // The window's size, as the FM4 window's: most of the screen (at 1360 x 900 the car list's columns and the pack's
         // scrolled sideways, user 2026-11-13), never below the minimum, never above the screen's working area.
         public static void SizeToScreen(Form form)
@@ -291,6 +305,109 @@ namespace ForzaStudio
             }
             return colors;
         }
+
+        // Click a header to sort by it, again to reverse, as the FM4 window's list. items: the window's rows, which 'show' puts in the list
+        // (its Filter). The arrow is drawn by CarPortFm3Form.StyleList from the header's Tag.
+        public static void Sortable(ListView list, List<ListViewItem> items, Action show)
+        {
+            list.ColumnClick += delegate(object sender, ColumnClickEventArgs e)
+            {
+                int column = e.Column, sign = ((list.Columns[column].Tag as string) == "▲") ? -1 : 1;
+                foreach (ColumnHeader header in list.Columns)
+                {
+                    header.Tag = (header.Index == column) ? ((sign > 0) ? "▲" : "▼") : null;
+                }
+                List<ListViewItem> before = new List<ListViewItem>(items);
+                Dictionary<ListViewItem, int> place = new Dictionary<ListViewItem, int>();
+                for (int i = 0; i < before.Count; i++)
+                {
+                    place[before[i]] = i;
+                }
+                items.Sort(delegate(ListViewItem x, ListViewItem y)
+                {
+                    string a = (column < x.SubItems.Count) ? x.SubItems[column].Text : "", b = (column < y.SubItems.Count) ? y.SubItems[column].Text : "";
+                    double p, q;
+                    // numbers, then texts, then the rows without a value
+                    int ka = double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out p) ? 0 : (a.Length > 0) ? 1 : 2;
+                    int kb = double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out q) ? 0 : (b.Length > 0) ? 1 : 2;
+                    int result = (ka != kb) ? sign * ka.CompareTo(kb) : (ka == 0) ? p.CompareTo(q) : string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+                    return (result != 0) ? sign * result : place[x].CompareTo(place[y]);
+                });
+                ListViewItem selected = (list.SelectedItems.Count == 1) ? list.SelectedItems[0] : null;
+                show();
+                if (selected != null && selected.ListView == list)
+                {
+                    selected.Selected = true;
+                    selected.EnsureVisible();
+                }
+                list.Invalidate();
+            };
+        }
+
+        // A target car whose colour list (Combo_Colors) a ported car can take.
+        public sealed class ColourCar
+        {
+            public string MediaName;
+            public string Name;
+            public long Year;
+            public long Count;
+        }
+
+        // "the source's", then the target's cars: the same make first, the nearest year first.
+        public static void FillColours(ComboBox box, List<ColourCar> cars, string media, int year)
+        {
+            box.Items.Clear();
+            box.Items.Add(new CarPort.Choice { Value = null, Label = "the source's" });
+            if (media != null)
+            {
+                string code = media.Split('_')[0] + "_";
+                List<ColourCar> sorted = new List<ColourCar>(cars);
+                sorted.Sort(delegate(ColourCar a, ColourCar b)
+                {
+                    long x = a.MediaName.StartsWith(code, StringComparison.OrdinalIgnoreCase) ? Math.Abs(a.Year - year) : 100000;
+                    long y = b.MediaName.StartsWith(code, StringComparison.OrdinalIgnoreCase) ? Math.Abs(b.Year - year) : 100000;
+                    return (x != y) ? x.CompareTo(y) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+                });
+                foreach (ColourCar car in sorted)
+                {
+                    box.Items.Add(new CarPort.Choice { Value = car.MediaName, Label = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}  ({1}, {2} colour{3})", car.Name, car.MediaName, car.Count, car.Count == 1 ? "" : "s") });
+                }
+            }
+            box.SelectedIndex = 0;
+        }
+
+        // The Package... files the kept pack's cars come from: opened again with the pack, or those cars would be left out of it.
+        public static void KeepPackFiles(string key, List<string> files, bool needed)
+        {
+            AppSettings.Set(key + ".PackFiles", needed ? string.Join("|", files.ToArray()) : "");
+        }
+
+        public static void RestorePackFiles(string key, string source, List<string> files)
+        {
+            if (!string.Equals(AppSettings.Get(key + ".PackSource", ""), source, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            foreach (string file in AppSettings.Get(key + ".PackFiles", "").Split('|'))
+            {
+                if (file.Length > 0 && System.IO.File.Exists(file) && !files.Contains(file))
+                {
+                    files.Add(file);
+                }
+            }
+        }
+
+        // The search row in the room there is: a narrow window gets a shorter search box instead of a scroll bar over the row.
+        public static void FitFilter(Control row, Control search, Control inTarget, Control withDlc)
+        {
+            int free = row.ClientSize.Width - 62 - 16 - inTarget.Width - 16 - withDlc.Width - 8;
+            search.Width = Math.Max(90, Math.Min(260, free));
+            inTarget.Left = search.Left + search.Width + 16;
+            withDlc.Left = (free >= 260) ? Math.Max(620, inTarget.Right + 16) : inTarget.Right + 16;
+        }
+
+        // A pack panel lower than this (720p screens) gets its rows closer: one line of hint, New Pack on the Xenia rows.
+        public const int LowPackPanel = 360;
 
         // The Xenia line of a pack panel, as the FM4 window's: the folder of Tools > Settings (set only there) and whether it
         // is there. Returns the text; problem: not set or not found (drawn yellow).

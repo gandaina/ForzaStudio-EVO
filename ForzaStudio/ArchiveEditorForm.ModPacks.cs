@@ -147,7 +147,7 @@ namespace ForzaStudio
             {
                 try
                 {
-                    File.Delete(files[i]);
+                    BodyKitPack.Uninstall(files[i]);        // a kit pack gives back the mod pack it was made on
                     foreach (string copy in ModCarCopies(cars[i]))
                     {
                         modCars.Remove(Path.GetFullPath(copy));

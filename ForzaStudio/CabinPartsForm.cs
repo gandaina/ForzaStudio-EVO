@@ -1125,7 +1125,7 @@ namespace ForzaStudio
             Step step = this.chain.Find(delegate(Step s) { return s.Key == key; });
             if (step == null)
             {
-                step = new Step { Key = key, Made = new CabinParts.Result(), After = new CabinParts.Target { Interior = this.car.Interior, Body = this.car.Body, HasFile = this.car.HasFile, Scale = scale } };
+                step = new Step { Key = key, Made = new CabinParts.Result(), After = new CabinParts.Target { Interior = this.car.Interior, Body = this.car.Body, Settings = this.car.Settings, HasFile = this.car.HasFile, Scale = scale } };
                 foreach (KeyValuePair<string, byte[]> model in this.car.Models)
                 {
                     byte[] left = Without(model.Value, orphans);
@@ -1170,6 +1170,7 @@ namespace ForzaStudio
                             all.Files[file.Key] = file.Value;
                         }
                     }
+                    now.Settings = one.Files.ContainsKey("shadersettings.xml") ? one.Files["shadersettings.xml"] : step.After.Settings;
                     all.Log.AddRange(step.Made.Log);
                     all.Log.AddRange(one.Log);
                     all.Warnings.AddRange(step.Made.Warnings);

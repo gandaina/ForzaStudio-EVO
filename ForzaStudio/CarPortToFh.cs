@@ -26,6 +26,7 @@ namespace ForzaStudio
     public sealed partial class CarPortToFh
     {
         public string SourceRoot;       // FM4 / FM3 / FM2 (or FH for the copy route) game folder (read)
+        public string PackRoot;         // optional: a staged DLC package of the source game (DlcSource.Stage + Materialize): its rows, files and strings first, the game folder for the rest
         public string TargetRoot;       // FH1 / FH2 game folder (read: database, strings, donor files)
         public string OutputRoot;       // where the result goes (required; never the FH folder)
         public string MediaName;        // the source car
@@ -36,6 +37,10 @@ namespace ForzaStudio
         public bool KeepDigitalDash = true;        // the FM4 dash in FH's Anark layout (false: digitalgauge\ left out)
         public bool ForceWheelConversion;          // write the wheel zip even when FH has a wheel of that name (check runs)
         public string XeniaContent;     // Xenia content root (...\content\0000000000000000) for the installed DLC, or null
+        // DLC pack (FhPack): OutputRoot is a stage that already holds the database and strings to build on, and the earlier cars of the pack.
+        public bool ForPack;            // the thumbnail as a loose file, not in a copy of Textures.zip
+        public long WantedCarId;        // the id the car had in the package being replaced (0: none); taken when it is free
+        public string ReplacedPackage;  // the installed package the new one replaces: not counted as installed
         public readonly StringBuilder Report = new StringBuilder();
 
         private ForzaGame sourceGame, targetGame;
@@ -83,11 +88,16 @@ namespace ForzaStudio
             {
                 throw new NotSupportedException(GameName(this.sourceGame) + " -> " + GameName(this.targetGame) + ": not written yet. " + MissingFor(this.sourceGame));
             }
-            this.source = SqliteDatabase.FromBytes(File.ReadAllBytes(Db(this.SourceRoot)));
-            this.target = SqliteDatabase.FromBytes(File.ReadAllBytes(Db(this.TargetRoot)));
+            this.source = this.OpenSource();
+            this.EnsureMake();       // CarPortToFh.Extras.cs
+            this.target = SqliteDatabase.FromBytes(File.ReadAllBytes(this.Read(Db(this.TargetRoot))));
             this.db = SqliteDatabase.FromBytes(this.target.ToBytes());
             this.sourceSchema = DbIds.Schema(this.source);
             this.targetSchema = DbIds.Schema(this.target);
+            if (string.IsNullOrEmpty(this.RenameTo) && this.Chosen != null)
+            {
+                this.RenameTo = this.Chosen.RenameTo;
+            }
             this.carName = string.IsNullOrEmpty(this.RenameTo) ? this.MediaName : this.RenameTo;
             object id = this.source.Scalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", this.MediaName);
             if (id == null)
@@ -95,9 +105,10 @@ namespace ForzaStudio
                 throw new InvalidOperationException(this.MediaName + " is not in the " + GameName(this.sourceGame) + " database.");
             }
             this.sourceId = Convert.ToInt64(id, CultureInfo.InvariantCulture);
+            this.RemoveSwaps();
             this.Line("{0} ({1} id {2}) -> {3} as {4}", this.MediaName, GameName(this.sourceGame), this.sourceId, GameName(this.targetGame), this.carName);
 
-            this.dlc = new HorizonDlc(this.targetGame, this.XeniaContent);
+            this.dlc = new HorizonDlc(this.targetGame, this.XeniaContent, this.ReplacedPackage);
             this.Line("installed {0} DLC: {1} package(s), {2} car(s)", GameName(this.targetGame), this.dlc.Packages, this.dlc.Cars.Count);
             this.ChooseCarId();
             this.ChooseDonor();
@@ -110,12 +121,15 @@ namespace ForzaStudio
                 this.PortDatabase();
             }
             this.Performance();
+            this.ApplyChoices();     // CarPortToFh.Choices.cs
             this.CheckDatabase();
             this.PortStrings();
             this.PortThumbnail();
             this.BuildCarZip();
             this.BuildWheelZip();
+            this.PortTires();
             this.PortSound();
+            this.ApplyModelSound();
             this.SaveLog();     // before UpdateManifest: the manifest line carries the zip's final size
             this.Write(Db(this.TargetRoot), this.db.ToBytes());
             this.Line("database: {0}", this.Out(Db(this.TargetRoot)));
@@ -133,7 +147,7 @@ namespace ForzaStudio
             }
             if (game == ForzaGame.Motorsport2)
             {
-                return "FM2: in-game test pending; _lod0 / _cockpit rebuilt from LOD 1 (FM2 has none); no brakes (FM2 has none).";
+                return "FM2: in-game test pending; _lod0 / _cockpit rebuilt from LOD 1 (FM2 has none); brakes are FH's generic ones.";
             }
             return "Only FM4, FM3, FM2 and FH1 / FH2 sources are written.";
         }
@@ -175,10 +189,20 @@ namespace ForzaStudio
             {
                 first = Math.Max(first, pack + 1);
             }
+            if (this.FirstCarId >= DbIds.InstallFirstCar)
+            {
+                first = this.FirstCarId;    // the pack's first id: the next free one from it
+            }
             this.carId = first;
             while (DbIds.Taken(this.target, this.carId) || this.CarColumnUse(this.carId) != null || this.dlc.Cars.ContainsKey(this.carId))
             {
                 this.carId++;
+            }
+            if (this.WantedCarId >= DbIds.InstallFirstCar && !DbIds.Taken(this.target, this.WantedCarId) && this.CarColumnUse(this.WantedCarId) == null && !this.dlc.Cars.ContainsKey(this.WantedCarId))
+            {
+                this.carId = this.WantedCarId;
+                this.Line("car id {0}: the one it has in the package being replaced", this.carId);
+                return;
             }
             this.Line("car id {0} (first free above the {1} limit {2} and the installed DLC; keys {0}000..{0}999)", this.carId, GameName(this.targetGame), GameIdLimits.MaxCar(this.targetGame));
         }
@@ -224,6 +248,10 @@ namespace ForzaStudio
             double best = double.MaxValue;
             foreach (object[] r in this.target.Query("SELECT Id, MediaName, CarTypeID, DriveTypeID, EnginePlacementID, FamilyBodyID, Year, CurbWeight, FamilyModelID FROM Data_Car WHERE IsSelectable = 1 AND ContentId = 0").Rows)
             {
+                if (Find(Media(this.TargetRoot, "cars"), S(r[1]) + ".zip") == null)
+                {
+                    continue;   // a pack's car (FhPack's database has them too): the donor's zip is read from the game folder
+                }
                 double score = 0;
                 score += D(r[2]) != D(s.Rows[0][0]) ? 100 : 0;
                 score += D(r[3]) != D(s.Rows[0][1]) ? 30 : 0;

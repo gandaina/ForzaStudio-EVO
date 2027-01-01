@@ -54,8 +54,9 @@ namespace ForzaStudio
                 throw new NotSupportedException("The FH1 <-> FH2 copy keeps the car's name (its zip, tuning and string names follow it).");
             }
             this.copyRoute = true;
-            this.source = SqliteDatabase.FromBytes(File.ReadAllBytes(Db(this.SourceRoot)));
-            this.target = SqliteDatabase.FromBytes(File.ReadAllBytes(Db(this.TargetRoot)));
+            this.source = this.OpenSource();
+            this.EnsureMake();       // CarPortToFh.Extras.cs
+            this.target = SqliteDatabase.FromBytes(File.ReadAllBytes(this.Read(Db(this.TargetRoot))));
             this.db = SqliteDatabase.FromBytes(this.target.ToBytes());
             this.sourceSchema = DbIds.Schema(this.source);
             this.targetSchema = DbIds.Schema(this.target);
@@ -65,21 +66,25 @@ namespace ForzaStudio
                 throw new InvalidOperationException(this.MediaName + " is not in the " + GameName(this.sourceGame) + " database.");
             }
             this.sourceId = L(id);
+            this.RemoveSwaps();
             this.carName = S(this.source.Scalar("SELECT MediaName FROM Data_Car WHERE Id = ?", this.sourceId));
             this.Line("{0} ({1} id {2}) -> {3}: COPY (the {1} data as it is, only what {3} needs changes)", this.carName, GameName(this.sourceGame), this.sourceId, GameName(this.targetGame));
 
-            this.dlc = new HorizonDlc(this.targetGame, this.XeniaContent);
+            this.dlc = new HorizonDlc(this.targetGame, this.XeniaContent, this.ReplacedPackage);
             this.Line("installed {0} DLC: {1} package(s), {2} car(s)", GameName(this.targetGame), this.dlc.Packages, this.dlc.Cars.Count);
             this.ChooseCopyId();
             this.ChooseDonor();
             this.CopyDatabase();
             this.CopyClass();
+            this.ApplyChoices();     // CarPortToFh.Choices.cs
             this.CheckDatabase();
             this.PortStrings();
             this.CopyThumbnail();
             this.CopyCarZip();
             this.CopyWheelZips();
+            this.PortTires();
             this.PortSound();
+            this.ApplyModelSound();
             this.Write(Db(this.TargetRoot), this.db.ToBytes());
             this.Line("database: {0}", this.Out(Db(this.TargetRoot)));
             this.UpdateManifest();
@@ -268,12 +273,23 @@ namespace ForzaStudio
         private void CopyMakes()
         {
             List<string> missing = new List<string>();
+            int chosenIndex = Array.FindIndex(this.carRow.Columns, c => Eq(c, "MakeID"));
+            long? chosen = this.ChosenMake();
+            if (chosen.HasValue)
+            {
+                this.carRow.Values[chosenIndex] = chosen.Value;
+            }
             foreach (Row row in this.rows.Where(r => r.FromSource).ToList())
             {
                 for (int i = 0; i < row.Columns.Length; i++)
                 {
                     long v;
                     int col = i;
+                    if (chosen.HasValue && row == this.carRow && i == chosenIndex)
+                    {
+                        row.Fixed[i] = true;    // the window's choice, an FH make already
+                        continue;
+                    }
                     if (!long.TryParse(S(row.Values[i]), out v) || GameDbSchema.IsNone(v)
                         || !GameDbSchema.For(this.sourceGame).Any(x => Eq(x.Table, row.Table) && Eq(x.Column, row.Columns[col]) && Eq(x.Target, "List_CarMake") && !x.IsComposite))
                     {
@@ -281,8 +297,15 @@ namespace ForzaStudio
                     }
                     object code = this.source.Scalar("SELECT ManufacturerCode FROM List_CarMake WHERE ID = ?", v);
                     object own = this.target.Scalar("SELECT ManufacturerCode FROM List_CarMake WHERE ID = ?", v);
+                    long mapped;
                     if (code != null && (own == null || !Eq(S(own), S(code))))
                     {
+                        if (this.makes.TryGetValue(v, out mapped))
+                        {
+                            row.Values[i] = mapped;
+                            row.Fixed[i] = true;
+                            continue;
+                        }
                         string m = v + " (" + S(code) + ", " + row.Table + "." + row.Columns[i] + ")";
                         if (!missing.Contains(m)) missing.Add(m);
                     }
@@ -476,18 +499,17 @@ namespace ForzaStudio
         {
             string thumb = S(this.source.Scalar("SELECT Thumbnail FROM Data_Car WHERE Id = ?", this.sourceId)).Replace('\\', '/');
             int at = thumb.IndexOf("Thumbnails/", StringComparison.OrdinalIgnoreCase);
-            ForzaZip from = new ForzaZip(Find(Media(this.SourceRoot, "ui"), "Textures.zip"));
-            ForzaZip.Entry se = (at < 0) ? null : from.Entries.FirstOrDefault(e => Eq(e.Name, thumb.Substring(at)));
+            byte[] data = (at < 0) ? null : this.SourcePicture(thumb.Substring(at));
             string zip = Find(Media(this.TargetRoot, "ui"), "Textures.zip");
             ForzaZip to = new ForzaZip(this.Read(zip));
             string name = "Thumbnails/Thumbnail_" + this.carId.ToString(CultureInfo.InvariantCulture) + ".xds";
             ForzaZip.Entry old = to.Entries.FirstOrDefault(e => Eq(e.Name, name));
-            if (se == null)
+            if (data == null && old != null)
             {
-                this.Line("thumbnail: WARNING {0} has no {1}{2}", GameName(this.sourceGame), thumb, old != null ? "; " + GameName(this.targetGame) + "'s own " + name + " is used" : ": the car shows no picture (Set Generated Thumbnail)");
+                this.Line("thumbnail: {0} has no {1}; {2}'s own {3} is used", GameName(this.sourceGame), thumb, GameName(this.targetGame), name);
                 return;
             }
-            byte[] data = from.Read(se);
+            data = data ?? this.DrawnPicture(thumb);
             if (old != null && old.Crc == ForzaZip.Crc32(data) && old.UncompressedSize == data.Length)
             {
                 this.Line("thumbnail: {0} same in {1}", name, GameName(this.targetGame));
@@ -498,18 +520,23 @@ namespace ForzaStudio
                 this.Line("thumbnail: {0} kept: {1}'s own picture of id {2} ({3} bytes; {4}'s {5} bytes not written)", name, GameName(this.targetGame), this.carId, old.UncompressedSize, GameName(this.sourceGame), data.Length);
                 return;
             }
+            if (this.ForPack)
+            {
+                this.LooseThumbnail(name, data);
+                return;
+            }
             to.Add(name, data);
             string output = this.Out(zip);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             to.Save(output);
             this.changedZips.Add(zip);
-            this.Line("thumbnail: {0} ({1} bytes) -> Textures.zip {2}", se.Name, data.Length, name);
+            this.Line("thumbnail: {0} ({1} bytes) -> Textures.zip {2}", thumb, data.Length, name);
         }
 
         // media\cars\<car>.zip byte for byte. Checks only: big-endian .gr2 into FH1 (one WARNING per file), CarAttribs Version.
         private void CopyCarZip()
         {
-            string from = Find(Media(this.SourceRoot, "cars"), this.carName + ".zip");
+            string from = this.FindSource("cars", this.carName + ".zip");
             if (from == null)
             {
                 throw new InvalidOperationException(GameName(this.sourceGame) + " has no media\\cars\\" + this.carName + ".zip (a DLC car: its package's zip is not on the disc).");
@@ -548,6 +575,14 @@ namespace ForzaStudio
                 }
             }
             string targetPath = Path.Combine(Media(this.TargetRoot, "cars"), this.carName + ".zip");
+            ForzaZip completed = this.CompletedCopy(from);
+            if (completed != null)
+            {
+                string like = Find(Media(this.TargetRoot, "cars"), this.carName + ".zip");
+                this.SaveNew(completed, targetPath, Find(Media(this.TargetRoot, "cars"), this.donorMedia + ".zip"));
+                this.Line("car zip: {0}.zip, {1} entries ({2}'s, completed){3}", this.carName, completed.Entries.Count, GameName(this.sourceGame), like != null ? ", replaces " + GameName(this.targetGame) + "'s unused one" : "");
+                return;
+            }
             string existing = Find(Media(this.TargetRoot, "cars"), this.carName + ".zip");
             if (existing != null && File.ReadAllBytes(existing).SequenceEqual(data))
             {
@@ -600,7 +635,7 @@ namespace ForzaStudio
         {
             foreach (string[] w in this.wheelZips)
             {
-                string from = Find(Media(this.SourceRoot, "wheels"), w[0] + ".zip");
+                string from = this.FindSource("wheels", w[0] + ".zip");
                 string existing = Find(Media(this.TargetRoot, "wheels"), w[0] + ".zip");
                 if (from == null)
                 {

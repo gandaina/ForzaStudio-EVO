@@ -57,6 +57,8 @@ namespace ForzaStudio
                 target.Interior = (interior == null) ? null : this.zip.Read(interior);
                 target.Body = (body == null) ? null : this.zip.Read(body);
                 target.Family = family;
+                ForzaZip.Entry settings = this.zip.Find(folder + "shadersettings.xml");
+                target.Settings = (settings == null) ? null : this.zip.Read(settings);
                 target.HasFile = delegate(string name) { return this.zip.Find(folder + name) != null; };
                 List<KeyValuePair<int, string>> now;
                 using (SqliteDatabase db = SqliteDatabase.FromBytes(rowsOf.Database))
@@ -244,7 +246,7 @@ namespace ForzaStudio
                 }
             }
             Func<string, byte[]> texture = delegate(string name) { return GameForm.Texture(read(name), name, family, target.Family); };
-            CabinParts.Source source = new CabinParts.Source { Label = label, Models = files, File = texture };
+            CabinParts.Source source = new CabinParts.Source { Label = label, Models = files, File = texture, Settings = read("shadersettings.xml") };
             source.Interior = Picture(texture(InteriorAtlas.AtlasFile));
             source.Body = Picture(texture("nodamage.xds"));
             return source;

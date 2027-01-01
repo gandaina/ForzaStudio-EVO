@@ -25,6 +25,9 @@ namespace ForzaStudio
     internal static class InteriorAtlas
     {
         public const string AtlasFile = "interior_lod0.xds";
+        // Copy Part: the atlas grows (512, 1024, 2048) until the donor's pictures keep their pixels; at 1024 the Recaro of the M3 E30 was
+        // blurred in FH1 (user 2027-01-01).
+        private const int Largest = 2048;
         private const int Grid = 128;          // cells per side: 8 pixels on a 1024 atlas (two DXT blocks)
 
         public sealed class Result
@@ -49,7 +52,22 @@ namespace ForzaStudio
         {
             using (Bitmap donor = new XdsTexture((byte[]) donorAtlas.Clone()).GetLevelBitmap(0))
             {
-                return Carry(models, carried, targetAtlas, donor, reads, texconv, 0.5, 0);
+                try
+                {
+                    return Carry(models, carried, targetAtlas, donor, reads, texconv, 0.5, Largest);
+                }
+                catch (NoRoomException)
+                {
+                    // no room at half the size: as Add Seats does, smaller still on a larger texture (Dan 2027-01-01)
+                    return Carry(models, carried, targetAtlas, donor, reads, texconv, 0.12, Largest);
+                }
+            }
+        }
+
+        private sealed class NoRoomException : InvalidOperationException
+        {
+            public NoRoomException(string message) : base(message)
+            {
             }
         }
 
@@ -70,7 +88,7 @@ namespace ForzaStudio
                 {
                     continue;
                 }
-                CarbinModel model = new CarbinModel(data);
+                CarbinModel model = new CarbinModel(data, true);     // in its own game's layout: FM3, FM4, FH
                 List<int[]> meshes = new List<int[]>();
                 for (int s = 0; s < model.Sections.Count; s++)
                 {
@@ -163,7 +181,7 @@ namespace ForzaStudio
             bool[,] used = new bool[Grid, Grid];
             foreach (KeyValuePair<string, byte[]> pair in models)
             {
-                CarbinModel model = new CarbinModel(pair.Value);
+                CarbinModel model = new CarbinModel(pair.Value, true);
                 List<string> skip;
                 carried.TryGetValue(pair.Key, out skip);
                 foreach (CarbinModel.Section section in model.Sections)
@@ -174,7 +192,7 @@ namespace ForzaStudio
                     }
                     foreach (CarbinModel.SubSection sub in section.SubSections)
                     {
-                        if (!reads(pair.Key, sub.Name))
+                        if (sub.Stripped != null || !reads(pair.Key, sub.Name))     // stripped (FH): no triangles in the file
                         {
                             continue;
                         }
@@ -186,9 +204,9 @@ namespace ForzaStudio
                             {
                                 continue;
                             }
-                            Microsoft.Xna.Framework.Vector2 a = Wrap(CarbinModel.VertexUv(buffer, t[0], sub, 0));
-                            Microsoft.Xna.Framework.Vector2 b = Wrap(CarbinModel.VertexUv(buffer, t[1], sub, 0));
-                            Microsoft.Xna.Framework.Vector2 c = Wrap(CarbinModel.VertexUv(buffer, t[2], sub, 0));
+                            Microsoft.Xna.Framework.Vector2 a = Wrap(CarbinModel.LayoutUv(section, buffer, t[0], sub, 0));
+                            Microsoft.Xna.Framework.Vector2 b = Wrap(CarbinModel.LayoutUv(section, buffer, t[1], sub, 0));
+                            Microsoft.Xna.Framework.Vector2 c = Wrap(CarbinModel.LayoutUv(section, buffer, t[2], sub, 0));
                             Mark(used, a.X, a.Y, b.X, b.Y, c.X, c.Y);
                         }
                         if (DebugFolder != null)
@@ -239,7 +257,7 @@ namespace ForzaStudio
             }
             if (!placed)
             {
-                throw new InvalidOperationException("This car's interior atlas has no free room for the donor's pictures, even made smaller. Nothing was changed; the part keeps the donor's UVs (move them by hand in MESH > UV Mapper).");
+                throw new NoRoomException("This car's interior atlas has no free room for the donor's pictures, even made smaller. Nothing was changed; the part keeps the donor's UVs (move them by hand in MESH > UV Mapper).");
             }
 
             // 4. pixels and UVs

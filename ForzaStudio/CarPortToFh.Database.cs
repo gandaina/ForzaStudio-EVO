@@ -375,7 +375,8 @@ namespace ForzaStudio
                                 }
                             }
                             // (not on the FH1 <-> FH2 copy: there the car keeps its own engine values; a differing row = a new key below)
-                            if (Eq(rel.Target, "Data_Engine") && dr.Rows.Count > 0 && Eq(S(Val(sr, "MediaName")), S(Val(dr, "MediaName"))) && !this.copyRoute)
+                            bool ownEngine = Eq(rel.Target, "Data_Engine") && this.NeedsOwnEngine(v);
+                            if (!ownEngine && Eq(rel.Target, "Data_Engine") && dr.Rows.Count > 0 && Eq(S(Val(sr, "MediaName")), S(Val(dr, "MediaName"))) && !this.copyRoute)
                             {
                                 this.Line("  Data_Engine {0} ({1}): {2}'s own engine{3}", v, S(Val(dr, "MediaName")), GameName(this.targetGame), cmp == "same" ? "" : " (differs: " + cmp + ")");
                                 continue;
@@ -389,6 +390,11 @@ namespace ForzaStudio
                             {
                                 nk = parentNew * 1000 + v % 1000;
                                 what = "follows its engine / drivetrain -> " + nk;
+                            }
+                            else if (ownEngine)
+                            {
+                                nk = this.NextKey(rel.Target, rel.TargetColumn);
+                                what = "a row of the car's own, for the chosen engine sound -> " + nk;
                             }
                             else if (cmp == "same")
                             {
@@ -531,15 +537,22 @@ namespace ForzaStudio
             long make = L(this.carRow.Values[mi]);
             object code = this.source.Scalar("SELECT ManufacturerCode FROM List_CarMake WHERE ID = ?", make);
             object own = this.target.Scalar("SELECT ManufacturerCode FROM List_CarMake WHERE ID = ?", make);
-            if (own == null || !Eq(S(own), S(code)))
+            long? chosen = this.ChosenMake();
+            if (chosen.HasValue)
             {
-                object byCode = this.target.Scalar("SELECT ID FROM List_CarMake WHERE ManufacturerCode = ? COLLATE NOCASE", code);
-                if (byCode == null)
-                {
-                    throw new InvalidOperationException("Make " + make + " (" + S(code) + ") is not an " + GameName(this.targetGame) + " make: a new make (List_CarMake row, strings, logos) is not written by this port yet.");
-                }
-                make = L(byCode);
+                make = chosen.Value;
+                code = this.target.Scalar("SELECT ManufacturerCode FROM List_CarMake WHERE ID = ?", make);
                 this.carRow.Values[mi] = make;
+                this.carRow.Fixed[mi] = true;
+            }
+            else if (own == null || !Eq(S(own), S(code)))
+            {
+                if (!this.makes.TryGetValue(make, out make))
+                {
+                    throw new InvalidOperationException("The car's make (" + S(code) + ") is not in " + GameName(this.targetGame) + ". Choose one of its makes in the window.");
+                }
+                this.carRow.Values[mi] = make;
+                this.carRow.Fixed[mi] = true;
             }
             int ni = Array.FindIndex(this.carRow.Columns, c => Eq(c, "MakeName"));
             object name = this.target.Scalar("SELECT DisplayName FROM List_CarMake WHERE ID = ?", make);

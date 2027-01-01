@@ -163,7 +163,7 @@ namespace ForzaStudio
         // After Insert: CarPartPositions part 9 + CameraOverrides from the FM3 cockpit model (see the class comment).
         private void Motorsport3Camera()
         {
-            string path = Find(Media(this.SourceRoot, "cars"), this.MediaName + ".zip");
+            string path = this.FindSource("cars", this.MediaName + ".zip");
             ForzaZip zip = (path == null) ? null : new ForzaZip(path);
             ForzaZip.Entry entry = (zip == null) ? null : zip.Entries.FirstOrDefault(e => Eq(e.Name, this.MediaName + "_cockpit.carbin"));
             Microsoft.Xna.Framework.Vector3 point;
@@ -243,6 +243,14 @@ namespace ForzaStudio
             foreach (string line in log)
             {
                 this.Line("    {0}", line);
+            }
+            foreach (string column in new string[] { "MakeID", "MakeName" })
+            {
+                int at = Array.FindIndex(this.carRow.Columns, c => Eq(c, column));     // Fm2CarData writes FM2's own make id
+                if (at >= 0)
+                {
+                    this.db.Execute("UPDATE Data_Car SET " + Q(column) + " = ? WHERE Id = ?", this.carRow.Values[at], this.carId);
+                }
             }
             this.DropReplacedDonorRows();
         }
@@ -333,7 +341,7 @@ namespace ForzaStudio
         // FM3: every model converted directly, the other files as FM3 has them (textures to the 360 gamma curve).
         private void BuildCarZipMotorsport3()
         {
-            string path = Find(Media(this.SourceRoot, "cars"), this.MediaName + ".zip");
+            string path = this.FindSource("cars", this.MediaName + ".zip");
             if (path == null)
             {
                 throw new InvalidOperationException("FM3 has no zip for " + this.MediaName + " (a disc 2 / DLC car: open its package first).");
@@ -447,6 +455,7 @@ namespace ForzaStudio
             {
                 this.Line("car zip: WARNING no physicsdefinition.bin (no usable physics/maxdata.xml): FH loads every car with one");
             }
+            this.CompleteCar(car, false);
             string target = Path.Combine(Media(this.TargetRoot, "cars"), this.carName + ".zip");
             this.SaveNew(car, target, donorPath);
             foreach (string line in modelReport.ToString().Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Where(l => l.Contains("absurd") || l.Contains("grown")))
@@ -460,7 +469,7 @@ namespace ForzaStudio
         // FM2: the main model (+ the stock wheel as its "wheel" part) in FH form, FM2's textures, masks and files.
         private void BuildCarZipMotorsport2()
         {
-            string path = Find(Media(this.SourceRoot, "cars"), this.MediaName + ".zip");
+            string path = this.FindSource("cars", this.MediaName + ".zip");
             if (path == null)
             {
                 throw new InvalidOperationException("FM2 has no zip for " + this.MediaName + ".");
@@ -480,7 +489,7 @@ namespace ForzaStudio
             byte[] lights = HorizonLightRecords.LightBlockFrom(fm2, year);
             List<double[]> points = FhPhysicsDefinitionWriter.ModelPoints(fm2);
             List<string> log = new List<string>();
-            Fm2CarbinModel stockWheel = Fm2Source.StockWheelModel(this.SourceRoot, null, Db(this.SourceRoot), this.MediaName, log);
+            Fm2CarbinModel stockWheel = Fm2Source.StockWheelModel(this.SourceRoot, this.PackRoot, Db(this.PackRoot ?? this.SourceRoot), this.MediaName, log);
             CarbinModel main = CarbinModel.HorizonFromMotorsport2(fm2, stockWheel, lights, log);
             byte[] fh = main.ToBytes();
             string mainName = this.carName + ".carbin";
@@ -578,9 +587,10 @@ namespace ForzaStudio
             {
                 this.Line("car zip: WARNING {0} of 2 close-up files rebuilt (see the lines above): the car may vanish up close / have no cockpit", closeUps.Count);
             }
+            this.CompleteCar(car, false);
             string target = Path.Combine(Media(this.TargetRoot, "cars"), this.carName + ".zip");
             this.SaveNew(car, target, donorPath);
-            this.Line("car zip: FM2 main model written directly in FH form, _lod0 / _cockpit rebuilt from its LOD 1 ({3}), each + stripped_ (no brakes: FM2 has none), {0} textures FM2 sRGB -> 360 gamma; {1} entries, headers like {2}", written, car.Entries.Count, this.donorMedia, closeUps.Count == 0 ? "none" : string.Join(", ", closeUps.ToArray()));
+            this.Line("car zip: FM2 main model written directly in FH form, _lod0 / _cockpit rebuilt from its LOD 1 ({3}), each + stripped_, {0} textures FM2 sRGB -> 360 gamma; {1} entries, headers like {2}", written, car.Entries.Count, this.donorMedia, closeUps.Count == 0 ? "none" : string.Join(", ", closeUps.ToArray()));
         }
 
         #endregion
@@ -785,6 +795,7 @@ namespace ForzaStudio
             string donorEngine = this.DonorEngineMedia();
             Fm2SoundToNewer converter = new Fm2SoundToNewer();
             converter.Fm2Root = this.SourceRoot;
+            converter.Fm2PackRoot = this.PackRoot;
             converter.TargetRoot = this.TargetRoot;
             converter.Target = this.targetGame;
             converter.Banks = Fm2SoundToNewer.BankFormat.Auto;   // FH: FSB4 XMA2

@@ -30,6 +30,8 @@ namespace ForzaStudio
             public string Class = "";   // the source game's class and shown PI ("B 441"); FM3's are computed by the port
             public long Fm3Id;          // a car this window ported into the FM3 folder (id above FM3's own): its id, for Uninstall (D2); else 0
             public string Fm3Media;     // that car's MediaName in FM3 (the source's, or <name>_FM4 / _FH / _FM2)
+            public bool NoFiles;        // the source folder has its rows but not its zip (disc 2 and DLC cars): the package has it
+            public bool GameRows;       // files from the package, rows from the game folder (the second disc's cars)
             public int? CaliperRgb;     // the source game's Data_Car.CaliperRGBFront (0xRRGGBB), null if none: the calipers' colour on the brake atlas
 
             public string Fm3Text
@@ -37,6 +39,7 @@ namespace ForzaStudio
                 get
                 {
                     return (this.Fm3Id > 0) ? "ported, car " + this.Fm3Id.ToString(CultureInfo.InvariantCulture) + (string.Equals(this.Fm3Media, this.MediaName, StringComparison.OrdinalIgnoreCase) ? "" : " as " + this.Fm3Media)
+                        : this.NoFiles ? "no files here: its package (Include the game's DLC)"
                         : this.InFm3 ? "yes (ported under another name)" : "";
                 }
             }
@@ -75,6 +78,7 @@ namespace ForzaStudio
         private readonly TextBox report;
         private readonly ToolStripStatusLabel status;
         private readonly List<string> packFiles = new List<string>();
+        private bool packFilesKept;     // the kept pack's files were added (once: a window opened again)
         private readonly List<ListViewItem> items = new List<ListViewItem>();
         private readonly List<PackItem> pack = new List<PackItem>();
         private TextBox xeniaBox;                // not shown: holds the Xenia folder of Tools > Settings for XeniaContent()
@@ -202,6 +206,7 @@ namespace ForzaStudio
             };
             filter.Controls.Add(this.showInFm3);
             filter.Controls.Add(this.includeDlc);
+            filter.Resize += delegate { PortWindowParts.FitFilter(filter, this.search, this.showInFm3, this.includeDlc); };
 
             this.cars = new ListView();
             this.cars.Dock = DockStyle.Fill;
@@ -217,8 +222,9 @@ namespace ForzaStudio
             this.cars.Columns.Add("Class", 76);
             this.cars.Columns.Add("DLC", 170);
             this.cars.Columns.Add("In FM3", 220);
-            this.cars.SelectedIndexChanged += delegate { this.price.Text = ""; this.ShowSourceCaliper(); this.ShowSourcePi(); this.UpdateButtons(); this.ShowUpgrades(); this.ShowSelectedFixes(); };
+            this.cars.SelectedIndexChanged += delegate { this.price.Text = ""; this.ShowColours(); this.ShowSourceCaliper(); this.ShowSourcePi(); this.UpdateButtons(); this.ShowUpgrades(); this.ShowSelectedFixes(); };
             StyleList(this.cars);
+            PortWindowParts.Sortable(this.cars, this.items, delegate { this.Filter(); });
 
             Panel options = new Panel();
             options.Dock = DockStyle.Fill;
@@ -235,19 +241,19 @@ namespace ForzaStudio
             this.BuildChoices(options);     // arcade, make (+), engine sound, brakes: as the FM4 window
             this.trial = new Button();
             this.trial.Text = "Trial Run";
-            this.trial.Size = new Size(100, 28);
-            this.trial.Location = new Point(8, 154);
+            this.trial.Size = new Size(100, 26);
+            this.trial.Location = new Point(8, 150);
             this.trial.Click += delegate { this.Port(false); };
             this.install = new Button();
             this.install.Text = "Install In FM3...";
-            this.install.Size = new Size(120, 28);
-            this.install.Location = new Point(114, 154);
+            this.install.Size = new Size(120, 26);
+            this.install.Location = new Point(114, 150);
             this.install.Click += delegate { this.Port(true); };
             // The last trial's files, as the FM4 window's button (the row: Trial Run, Install, Open Trial Folder, Uninstall).
             this.openTrial = new Button();
             this.openTrial.Text = "Open Trial Folder";
-            this.openTrial.Size = new Size(130, 28);
-            this.openTrial.Location = new Point(240, 154);
+            this.openTrial.Size = new Size(130, 26);
+            this.openTrial.Location = new Point(240, 150);
             this.openTrial.Click += delegate
             {
                 if (this.trialFolder != null && Directory.Exists(this.trialFolder))
@@ -266,7 +272,7 @@ namespace ForzaStudio
             }
             Panel selectedCar = new Panel();
             selectedCar.Dock = DockStyle.Bottom;
-            selectedCar.Height = (mode == PortMode.Import) ? 216 : 182;
+            selectedCar.Height = 212;
             selectedCar.Controls.Add(options);
             selectedCar.Controls.Add(CarPortForm.SectionHeader("Selected car"));
 
@@ -337,6 +343,7 @@ namespace ForzaStudio
             this.ForeColor = ForzaTheme.Text;
             ForzaTheme.Apply(this);
             ForzaTheme.GreenItems(this.donors);
+            PortLook.Apply(this, this.load, this.install, this.buildXenia);
             this.UpdateButtons();
         }
 
@@ -437,14 +444,14 @@ namespace ForzaStudio
             label.AutoSize = true;
             TextBox box = new TextBox();
             box.Location = new Point(215, y);
-            box.Width = parent.Width - 215 - 290;
+            box.Width = parent.Width - 215 - 282;
             box.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             box.Text = value;
             Button browse = new Button();
             browse.Text = "Folder...";
-            browse.Size = new Size(72, 26);
+            browse.Size = new Size(72, 24);
             browse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            browse.Location = new Point(parent.Width - 282, y - 2);
+            browse.Location = new Point(parent.Width - 276, y - 2);
             browse.Click += delegate
             {
                 using (FolderBrowserDialog dialog = new FolderBrowserDialog())
@@ -517,7 +524,7 @@ namespace ForzaStudio
                     e.Graphics.FillRectangle(brush, e.Bounds);
                 }
                 Rectangle text = new Rectangle(e.Bounds.X + 4, e.Bounds.Y, e.Bounds.Width - 6, e.Bounds.Height);
-                TextRenderer.DrawText(e.Graphics, e.Header.Text.ToUpperInvariant(), ForzaTheme.Bold, text, ForzaTheme.TextDim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(e.Graphics, e.Header.Text.ToUpperInvariant() + ((e.Header.Tag is string) ? "  " + e.Header.Tag : ""), ForzaTheme.Bold, text, (e.Header.Tag is string) ? ForzaTheme.Text : ForzaTheme.TextDim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
                 using (Pen pen = new Pen(ForzaTheme.Red))
                 {
                     e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
@@ -603,6 +610,11 @@ namespace ForzaStudio
             bool fm2 = game == ForzaGame.Motorsport2;
             ForzaGame packGame = fm2 ? ForzaGame.Motorsport2 : ForzaGame.Motorsport4;
             bool packsToo = !horizon || fm2;
+            if (this.mode == PortMode.Dlc && !this.packFilesKept)
+            {
+                this.packFilesKept = true;
+                PortWindowParts.RestorePackFiles("PortFm3", source, this.packFiles);
+            }
             List<string> files = packsToo ? new List<string>(this.packFiles) : new List<string>();
             bool includeNow = this.includeDlc.Checked && packsToo;
             this.status.Text = "Reading the databases...";
@@ -611,6 +623,7 @@ namespace ForzaStudio
                 StringBuilder notes = new StringBuilder();
                 List<SourceCar> list = new List<SourceCar>();
                 List<string[]> donorList = new List<string[]>();
+                List<PortWindowParts.ColourCar> colourList = new List<PortWindowParts.ColourCar>();
                 HashSet<string> inFm3 = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 Dictionary<string, long> ported3 = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
                 Dictionary<long, string> engines3 = new Dictionary<long, string>();
@@ -627,7 +640,7 @@ namespace ForzaStudio
                         drive3.Add(Convert.ToInt64(row[0], CultureInfo.InvariantCulture));
                     }
                     long ownMax = GameIdLimits.MaxCarBase(ForzaGame.Motorsport3);
-                    foreach (object[] row in to.Query("SELECT MediaName, DisplayName, Id FROM Data_Car ORDER BY MediaName").Rows)
+                    foreach (object[] row in to.Query("SELECT MediaName, DisplayName, Id, Year, (SELECT count(*) FROM Combo_Colors c WHERE c.Ordinal = Data_Car.Id) FROM Data_Car ORDER BY MediaName").Rows)
                     {
                         string media = row[0] as string;
                         if (media == null)
@@ -640,10 +653,15 @@ namespace ForzaStudio
                         {
                             ported3[media] = id;     // a car a port added (above FM3's own ids, not a second disc / DLC car): Uninstall (D2)
                         }
+                        string name = (names3 != null) ? names3.Lookup("Data_Car", "DisplayName", row[1] as string) : null;
+                        name = string.IsNullOrEmpty(name) ? media : name;
+                        if (Convert.ToInt64(row[4], CultureInfo.InvariantCulture) > 0)
+                        {
+                            colourList.Add(new PortWindowParts.ColourCar { MediaName = media, Name = name, Year = (row[3] == null || row[3] is DBNull) ? 0 : Convert.ToInt64(row[3], CultureInfo.InvariantCulture), Count = Convert.ToInt64(row[4], CultureInfo.InvariantCulture) });
+                        }
                         if (GamePaths.FindMedia(target, "cars", media) != null)
                         {
-                            string name = (names3 != null) ? names3.Lookup("Data_Car", "DisplayName", row[1] as string) : null;
-                            donorList.Add(new[] { media, string.IsNullOrEmpty(name) ? media : name });
+                            donorList.Add(new[] { media, name });
                         }
                     }
                 }
@@ -773,6 +791,18 @@ namespace ForzaStudio
                         }
                         string root = pack.Stage(notes);
                         this.ReadCars(root, root, label, list, inFm3, notes);
+                        // the second disc's packages hold files only: their cars' rows are the game's own
+                        foreach (string media in pack.CarFolders())
+                        {
+                            SourceCar own = list.Find(delegate(SourceCar c) { return c.NoFiles && string.Equals(c.MediaName, media, StringComparison.OrdinalIgnoreCase); });
+                            if (own != null)
+                            {
+                                own.Root = root;
+                                own.Dlc = label;
+                                own.NoFiles = false;
+                                own.GameRows = true;
+                            }
+                        }
                     }
                     catch (Exception e)
                     {
@@ -816,7 +846,7 @@ namespace ForzaStudio
                         item.SubItems.Add(car.Class);
                         item.SubItems.Add(car.Dlc);
                         item.SubItems.Add(car.Fm3Text);
-                        if (car.InFm3)
+                        if (car.InFm3 || car.NoFiles)
                         {
                             item.ForeColor = ForzaTheme.TextDim;
                         }
@@ -832,6 +862,8 @@ namespace ForzaStudio
                         this.donors.Items.Add(donor[1] + "  (" + donor[0] + ")");
                     }
                     this.donors.Tag = donorList;
+                    this.colourCars = colourList;
+                    this.ShowColours();
                     this.FillChoices(makeList, soundList, horizon);
                     this.Filter();
                     if (this.mode == PortMode.Dlc && this.packOffer.Text.Trim().Length == 0)
@@ -920,7 +952,13 @@ namespace ForzaStudio
                     }
                     if (!listed.Add((string) row[1]))
                     {
-                        continue;   // the game's own row, or the same car in another package: listed once
+                        // the game's own row, or the same car in another package: listed once; but a car whose files are only here takes them from here
+                        int at = (packRoot == null) ? -1 : into.FindIndex(delegate(SourceCar c) { return c.NoFiles && string.Equals(c.MediaName, (string) row[1], StringComparison.OrdinalIgnoreCase); });
+                        if (at < 0 || !PackHas(root, (string) row[1]))
+                        {
+                            continue;
+                        }
+                        into.RemoveAt(at);
                     }
                     SourceCar car = new SourceCar();
                     car.Id = Convert.ToInt64(row[0], CultureInfo.InvariantCulture);
@@ -930,6 +968,7 @@ namespace ForzaStudio
                     car.Year = (row[3] == null) ? 0 : Convert.ToInt64(row[3], CultureInfo.InvariantCulture);
                     car.Root = packRoot;
                     car.Dlc = pack;
+                    car.NoFiles = packRoot == null && GamePaths.FindMedia(root, "cars", car.MediaName) == null;
                     car.InFm3 = inFm3.Contains(car.MediaName);
                     car.Traffic = horizonSource && IsTraffic(root, car.MediaName, lazy);
                     if (row[4] != null && !(row[4] is DBNull))
@@ -969,6 +1008,18 @@ namespace ForzaStudio
             {
                 return false;
             }
+        }
+
+        // The database with the car's rows.
+        private string CarDb(SourceCar car)
+        {
+            return Db((car.Root == null || car.GameRows) ? this.sourceBox.Text.Trim() : car.Root);
+        }
+
+        // Whether a staged package holds the car's own files.
+        private static bool PackHas(string root, string media)
+        {
+            return DlcSource.LazyCars(root).ContainsKey(media) || GamePaths.FindMedia(root, "cars", media) != null;
         }
 
         // A staged pack keeps its merge database under Media\db\patch (or the stage's own db): the first one with a Data_Car table.
@@ -1011,7 +1062,7 @@ namespace ForzaStudio
                 {
                     continue;
                 }
-                if (car.InFm3 && !this.showInFm3.Checked)
+                if ((car.InFm3 || car.NoFiles) && !this.showInFm3.Checked)
                 {
                     hidden++;
                     continue;
@@ -1019,8 +1070,8 @@ namespace ForzaStudio
                 shown.Add(item);
             }
             this.showInFm3.Text = "Also show cars already in target" + ((hidden > 0) ? " (" + hidden + " hidden)" : "");
-            this.showInFm3Tip.SetToolTip(this.showInFm3, (hidden > 0) ? "Hidden now: " + hidden + " car(s) FM3 already has (the \"In FM3\" column says which).\nTick to show them." : "No car hidden.");
-            this.includeDlc.Left = Math.Max(620, this.showInFm3.Right + 16);
+            this.showInFm3Tip.SetToolTip(this.showInFm3, (hidden > 0) ? "Hidden now: " + hidden + " car(s) FM3 already has (the \"In FM3\" column says which), or without files in the source folder.\nTick to show them." : "No car hidden.");
+            PortWindowParts.FitFilter(this.search.Parent, this.search, this.showInFm3, this.includeDlc);
             this.cars.BeginUpdate();
             this.cars.Items.Clear();
             this.cars.Items.AddRange(shown.ToArray());
@@ -1459,7 +1510,7 @@ namespace ForzaStudio
             }
             try
             {
-                string path = Db(car.Root ?? this.sourceBox.Text.Trim());
+                string path = this.CarDb(car);
                 using (SqliteDatabase db = SqliteDatabase.FromBytes(File.ReadAllBytes(path)))
                 {
                     foreach (object[] row in db.Query("SELECT u.Level, u.EngineID, e.MediaName, u.IsStock FROM List_UpgradeEngine u LEFT JOIN Data_Engine e ON e.EngineID = u.EngineID WHERE u.Ordinal = ? ORDER BY u.Level", car.Id).Rows)
@@ -1525,9 +1576,10 @@ namespace ForzaStudio
 
         private void UpdateButtons()
         {
-            bool ready = !this.busy && this.cars.SelectedItems.Count == 1 && this.donors.SelectedIndex >= 0;
+            bool ready = !this.busy && this.cars.SelectedItems.Count == 1 && !((SourceCar) this.cars.SelectedItems[0].Tag).NoFiles && this.donors.SelectedIndex >= 0;
             this.trial.Enabled = ready;
             this.install.Enabled = ready;
+            this.digitalGauge.Enabled = !this.busy && this.cars.SelectedItems.Count == 1 && !this.hasDash;
             this.load.Enabled = !this.busy;
             if (this.openTrial != null)
             {
@@ -1708,15 +1760,16 @@ namespace ForzaStudio
             {
                 int h = packPanel.ClientSize.Height;
                 int w = packPanel.ClientSize.Width;
-                this.packInfo.Bounds = new Rectangle(8, h - 52, w - 16, 48);
-                this.buildXbox.Top = this.addToPackage.Top = h - 84;
-                this.packTrial.Top = this.buildXenia.Top = this.removeXenia.Top = h - 116;
-                this.xeniaInfo.Bounds = new Rectangle(8, h - 146, w - 104, 20);
-                xeniaBrowse.Location = new Point(w - 88, h - 150);
-                xeniaLabel.Location = new Point(8, h - 168);
-                this.newPack.Top = h - 204;
-                this.packName.Width = w - 66;
-                this.packList.Bounds = new Rectangle(8, this.packList.Top, w - 16, Math.Max(40, h - 212 - this.packList.Top));
+                int up = (h < PortWindowParts.LowPackPanel) ? 32 : 0;
+                this.packInfo.Bounds = new Rectangle(8, h - 52 + up, w - 16, 48 - up);
+                this.buildXbox.Top = this.addToPackage.Top = h - 84 + up;
+                this.packTrial.Top = this.buildXenia.Top = this.removeXenia.Top = h - 116 + up;
+                this.xeniaInfo.Bounds = new Rectangle(8, h - 146 + up, w - 104, 20);
+                xeniaBrowse.Location = new Point(w - 88, h - 150 + up);
+                xeniaLabel.Location = new Point(8, h - 168 + up);
+                this.newPack.Location = (up > 0) ? new Point(w - 196, h - 176 + up) : new Point(8, h - 204);
+                this.packName.Width = w - 76;
+                this.packList.Bounds = new Rectangle(8, this.packList.Top, w - 16, Math.Max(40, h - ((up > 0) ? 148 : 212) - this.packList.Top));
             };
             return packPanel;
         }
@@ -2013,19 +2066,39 @@ namespace ForzaStudio
             {
                 return;
             }
+            PackSwap swap = PackSwap.Ask(this, this.Text, content, DlcPackage.TitleIdFm3, offer, true);
+            if (swap == null)
+            {
+                return;
+            }
             AppSettings.Set(SettingsForm.XeniaKey, this.xeniaBox.Text.Trim());
             this.report.Text = string.Format("Building the pack \"{0}\" (offer {1}) in {2}\r\n", name, offer, content);
             this.Background(delegate
             {
                 StringBuilder text = new StringBuilder();
                 string error = null;
+                bool building = false;
                 try
                 {
+                    swap.Take();
+                    building = true;      // no pack with this offer is there any more
                     DlcPackage.BuildFolderFm3(target, trial, content, offer, name, text);
+                    swap.Done(text);
                 }
                 catch (Exception e)
                 {
                     error = e.Message;
+                    try
+                    {
+                        if (building)
+                        {
+                            DlcPackage.RemoveFm3(content, offer);     // nothing half-built is left in Xenia
+                        }
+                    }
+                    catch (IOException)
+                    {
+                    }
+                    swap.Undo(text);
                 }
                 return delegate
                 {
@@ -2067,6 +2140,11 @@ namespace ForzaStudio
                 return;
             }
             AppSettings.Set("CarPort.XboxOut.FM3", output);
+            PackSwap swap = PackSwap.Ask(this, this.Text, output, DlcPackage.TitleIdFm3, offer, true);
+            if (swap == null)
+            {
+                return;
+            }
             string installed = this.XeniaContent();   // the strings of the FM3 packs installed in Xenia, if its folder is set
             this.report.Text = string.Format("Building the Xbox 360 package \"{0}\" (offer {1}) into {2}\r\n", name, offer, output);
             this.Background(delegate
@@ -2076,12 +2154,15 @@ namespace ForzaStudio
                 string work = Path.Combine(Path.Combine(Path.GetTempPath(), "ForzaStudio"), "XboxFm3_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture));
                 try
                 {
+                    swap.Take();
                     string folder = DlcPackage.BuildFolderFm3(target, trial, Path.Combine(work, "00000002"), installed, offer, name, text);
                     DlcPackage.BuildConsolePackage(folder, output, name, null, text, DlcPackage.TitleIdFm3, "Forza Motorsport 3");
+                    swap.Done(text);
                 }
                 catch (Exception e)
                 {
                     error = e.Message;
+                    swap.Undo(text);
                 }
                 finally
                 {
@@ -2311,6 +2392,8 @@ namespace ForzaStudio
                     chain.SoundFrom = choices.Sound;
                     chain.Brakes = choices.Brakes;
                     chain.Price = choices.Price;
+                    chain.ColoursFrom = choices.ColoursFrom;
+                    chain.DigitalGauge = choices.DigitalGauge;
                 }
                 try
                 {
@@ -2345,6 +2428,8 @@ namespace ForzaStudio
                     port.Brakes = choices.Brakes;   // the generic brakes of an FH traffic car or an FM2 car (FM3's own, CarPort.Motorsport3Brakes)
                 }
                 port.Price = choices.Price;
+                port.ColoursFrom = choices.ColoursFrom;
+                port.DigitalGauge = choices.DigitalGauge;
             }
             try
             {

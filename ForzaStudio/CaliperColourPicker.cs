@@ -33,7 +33,7 @@ namespace ForzaStudio
             this.value.Click += delegate { this.Pick(); };
             this.reset = new Button();
             this.reset.Text = "Source";
-            this.reset.Location = new Point(x + 150, y - 1);
+            this.reset.Location = new Point(x + 120, y - 1);
             this.reset.Size = new Size(64, 24);
             this.reset.Click += delegate
             {

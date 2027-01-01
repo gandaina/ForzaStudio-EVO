@@ -280,7 +280,7 @@
             }
             if (targetGame == "FH1" || targetGame == "FH2")
             {
-                new CarPortFhForm((targetGame == "FH2") ? ForzaGame.Horizon2 : ForzaGame.Horizon1).Show(this);   // CarPortToFh (import only)
+                new CarPortFhForm((targetGame == "FH2") ? ForzaGame.Horizon2 : ForzaGame.Horizon1, mode).Show(this);
                 return;
             }
             string root = (this.zip == null) ? null : GamePaths.FindRoot(this.zip.FilePath);

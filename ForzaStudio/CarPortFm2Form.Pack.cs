@@ -265,15 +265,16 @@ namespace ForzaStudio
             {
                 int h = panel.ClientSize.Height;
                 int w = panel.ClientSize.Width;
-                this.packInfo.Bounds = new Rectangle(8, h - 52, w - 16, 48);
-                this.buildXbox.Top = this.addToPackage.Top = h - 84;
-                this.packTrial.Top = this.buildPack.Top = this.removePack.Top = h - 116;
-                this.xeniaInfo.Bounds = new Rectangle(8, h - 146, w - 104, 20);
-                xeniaBrowse.Location = new Point(w - 88, h - 150);
-                xeniaLabel.Location = new Point(8, h - 168);
-                this.newPack.Location = new Point(8, h - 204);
-                this.packName.Width = w - 66;
-                this.packList.Bounds = new Rectangle(8, this.packList.Top, w - 16, Math.Max(40, h - 212 - this.packList.Top));
+                int up = (h < PortWindowParts.LowPackPanel) ? 32 : 0;
+                this.packInfo.Bounds = new Rectangle(8, h - 52 + up, w - 16, 48 - up);
+                this.buildXbox.Top = this.addToPackage.Top = h - 84 + up;
+                this.packTrial.Top = this.buildPack.Top = this.removePack.Top = h - 116 + up;
+                this.xeniaInfo.Bounds = new Rectangle(8, h - 146 + up, w - 104, 20);
+                xeniaBrowse.Location = new Point(w - 88, h - 150 + up);
+                xeniaLabel.Location = new Point(8, h - 168 + up);
+                this.newPack.Location = (up > 0) ? new Point(w - 196, h - 176 + up) : new Point(8, h - 204);
+                this.packName.Width = w - 76;
+                this.packList.Bounds = new Rectangle(8, this.packList.Top, w - 16, Math.Max(40, h - ((up > 0) ? 148 : 212) - this.packList.Top));
             };
             this.UpdatePackInfo();
             return panel;
@@ -879,6 +880,11 @@ namespace ForzaStudio
             {
                 return;
             }
+            PackSwap swap = PackSwap.Ask(this, this.Text, content, DlcPackage.TitleIdFm2, offer, false);
+            if (swap == null)
+            {
+                return;
+            }
             this.status.Text = "Building DLC" + offer + "...";
             this.Background(delegate
             {
@@ -886,9 +892,10 @@ namespace ForzaStudio
                 text.AppendLine("Building the pack \"" + name + "\" (offer " + offer + ") from " + trial + " into " + content + ":");
                 string failed = null;
                 Directory.CreateDirectory(content);
-                List<string> others = DbIds.PackDatabases(content);
                 try
                 {
+                    swap.Take();
+                    List<string> others = DbIds.PackDatabases(content);
                     string package = DlcPackage.BuildFolderFm2(target, trial, content, content, offer, name, text);
                     string merge = Path.Combine(Path.Combine(Path.Combine(Path.Combine(Path.Combine(Path.Combine(package, "Media"), "DLCZips"), DlcPackage.LayerFm2(offer)), "media"), "db"), "patch");
                     DbIntegrity.Result merged = DbIntegrity.CheckMerge(File.ReadAllBytes(CarPortFm2Chain.FindDatabase(target)), others,
@@ -903,6 +910,7 @@ namespace ForzaStudio
                         text.AppendLine("  warning: " + line);
                     }
                     DlcPackage.ZipLayerFm2(package, offer, text);
+                    swap.Done(text);
                     DlcPackage.RefreshNamesPack(ForzaGame.Motorsport2, target, content, text);
                 }
                 catch (Exception e)
@@ -915,6 +923,7 @@ namespace ForzaStudio
                     catch (IOException)
                     {
                     }
+                    swap.Undo(text);
                 }
                 return delegate
                 {
@@ -1033,6 +1042,11 @@ namespace ForzaStudio
                 return;
             }
             AppSettings.Set("CarPort.XboxOut.FM2", output);
+            PackSwap swap = PackSwap.Ask(this, this.Text, output, DlcPackage.TitleIdFm2, offer, true);
+            if (swap == null)
+            {
+                return;
+            }
             string installed = this.XeniaContent();   // the strings and ids of the FM2 packs installed in Xenia, if its folder is set
             this.status.Text = "Building the Xbox 360 package...";
             this.Background(delegate
@@ -1043,6 +1057,7 @@ namespace ForzaStudio
                 string work = Path.Combine(Path.Combine(Path.GetTempPath(), "ForzaStudio"), "XboxFm2_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture));
                 try
                 {
+                    swap.Take();
                     List<string> others = DbIds.PackDatabases(installed);
                     string folder = DlcPackage.BuildFolderFm2(target, trial, Path.Combine(work, "00000002"), installed, offer, name, text);
                     string merge = Path.Combine(Path.Combine(Path.Combine(Path.Combine(Path.Combine(Path.Combine(folder, "Media"), "DLCZips"), DlcPackage.LayerFm2(offer)), "media"), "db"), "patch");
@@ -1054,10 +1069,12 @@ namespace ForzaStudio
                     }
                     text.AppendLine("pack database check: merged into the game's database the rules hold");
                     DlcPackage.BuildConsolePackage(folder, output, name, null, text, DlcPackage.TitleIdFm2, "Forza Motorsport 2");   // the layer zipped deflate
+                    swap.Done(text);
                 }
                 catch (Exception e)
                 {
                     failed = e.Message;
+                    swap.Undo(text);
                 }
                 finally
                 {

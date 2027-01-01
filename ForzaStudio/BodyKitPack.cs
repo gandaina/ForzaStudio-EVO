@@ -32,6 +32,7 @@ namespace ForzaStudio
         public const string KitsKey = "kits";
         public const string CarKey = "kitcar";
         private const string EmptyKey = "empty";
+        private const string ModPackKey = "modpack", ModPackInside = "ForzaStudioModPack.bin";      // the mod pack the kits are made on, in the package: it comes back with Uninstall
         public const int MaxText = 82;
         public const long DefaultPrice = 5000;
         private const string TextTable = "Upgrades";
@@ -94,7 +95,16 @@ namespace ForzaStudio
             public HashSet<string> Loose = new HashSet<string>(StringComparer.OrdinalIgnoreCase);    // parts the package came with that no kit names: always seen, not ours to drop
             public byte[] Settings;         // shadersettings.xml of the car, for the preview
             public Dictionary<string, byte[]> Atlas = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);     // the car's own nodamage*.xds and damage*.xds, by name
-            internal byte[] Database;       // the game's with the car's own package
+            internal byte[] Database;       // the game's with the car's own package, and with the mod pack's rows
+            internal byte[] ModPackFile;    // the mod pack the kits are made on, whole; null = the car as the game has it
+            internal string ModPackName;    // its file name
+            internal byte[] ModPackRows;    // its database, null when it has none
+            internal HashSet<string> Added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);      // parts of the mod pack the game's car does not have
+
+            public bool OnModPack
+            {
+                get { return this.ModPackFile != null; }
+            }
         }
 
         public readonly ForzaGame Game;
@@ -334,8 +344,22 @@ namespace ForzaStudio
 
         #region A project
 
-        // The car as it is in the game, without kits.
+        // The car without kits: as its mod pack has it when one is installed (user 2026-12-31: the game shows one package per car, so the
+        // kit pack takes the mod pack's place with all it holds), else as it is in the game.
         public Project Start(string media)
+        {
+            string mod = ModPack.Find(this.Content, media);
+            if (mod == null || ModPack.Marker(mod).ContainsKey(KitsKey))
+            {
+                return this.Start(media, null, null);
+            }
+            Project project = this.Start(media, File.ReadAllBytes(mod), mod);
+            project.File = mod;         // Build writes in its place
+            return project;
+        }
+
+        // modPack: the mod pack to start from, name: its file; null = the game's car.
+        private Project Start(string media, byte[] modPack, string name)
         {
             Project project = new Project();
             project.Media = media;
@@ -374,6 +398,10 @@ namespace ForzaStudio
                     project.Database = ModCarDb.Apply(this.gameDb, new List<byte[]> { merge });
                 }
             }
+            if (modPack != null)
+            {
+                this.StartFrom(project, files, modPack, name);
+            }
             foreach (string key in ModelFiles)
             {
                 Func<byte[]> read;
@@ -405,6 +433,71 @@ namespace ForzaStudio
             }
             FindPieces(project);
             return project;
+        }
+
+        // The mod pack's files over the game's, its rows in the database; what it holds besides the models goes in the kit pack as it is.
+        private void StartFrom(Project project, Dictionary<string, Func<byte[]>> files, byte[] modPack, string name)
+        {
+            string folder = Path.Combine(Path.Combine(Path.GetTempPath(), "ForzaStudio"), "KitModPack"), file;
+            Directory.CreateDirectory(folder);
+            using (System.Security.Cryptography.SHA1 hash = System.Security.Cryptography.SHA1.Create())
+            {
+                file = Path.Combine(folder, BitConverter.ToString(hash.ComputeHash(modPack)).Replace("-", ""));
+            }
+            if (!File.Exists(file) || new FileInfo(file).Length != modPack.Length)
+            {
+                File.WriteAllBytes(file, modPack);
+            }
+            Dictionary<string, string> marker = ModPack.Marker(file);
+            DlcSource source = OpenAny(file);
+            if (marker == null || source == null)
+            {
+                throw new InvalidDataException("The mod pack of " + project.Media + " cannot be read.");
+            }
+            project.ModPackFile = modPack;
+            project.ModPackName = Path.GetFileName(name);
+            project.ModPackRows = ModPack.ReadMerge(file);
+            string offer;
+            int.TryParse(marker.TryGetValue("offer", out offer) ? offer : "", NumberStyles.None, CultureInfo.InvariantCulture, out project.Offer);
+            if (project.ModPackRows != null)
+            {
+                project.Database = ModCarDb.Apply(project.Database, new List<byte[]> { project.ModPackRows });
+            }
+            HashSet<string> game = new HashSet<string>(StringComparer.OrdinalIgnoreCase), own = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string car = "media/cars/" + project.Media.ToLowerInvariant() + "/";
+            foreach (string key in ModelFiles)
+            {
+                Func<byte[]> read;
+                string model = project.Media + key + ".carbin";
+                if (files.TryGetValue(model, out read))
+                {
+                    game.UnionWith(NewPart.Names(read()));
+                }
+            }
+            foreach (KeyValuePair<string, Func<byte[]>> one in source.GameFiles())
+            {
+                string path = one.Key.ToLowerInvariant();
+                if (path.StartsWith("media/db/", StringComparison.Ordinal) || path.IndexOf("stringtables/", StringComparison.Ordinal) >= 0 || path.IndexOf('/') < 0)
+                {
+                    continue;       // the rows are written with the kits'; the names of a DLC car are in its own package
+                }
+                string inside = path.StartsWith(car, StringComparison.Ordinal) ? path.Substring(car.Length) : null;
+                string key = (inside == null) ? null : Array.Find(ModelFiles, delegate(string k) { return inside.Equals(project.Media + k + ".carbin", StringComparison.OrdinalIgnoreCase); });
+                if (inside != null)
+                {
+                    files[inside] = one.Value;
+                }
+                if (key != null)
+                {
+                    own.UnionWith(NewPart.Names(one.Value()));
+                }
+                else
+                {
+                    project.Others[path] = one.Value();
+                }
+            }
+            own.ExceptWith(game);
+            project.Added = own;
         }
 
         private static long StockBody(SqliteDatabase db, long car)
@@ -460,7 +553,7 @@ namespace ForzaStudio
             }
             foreach (string name in names)
             {
-                if (name.EndsWith("race", StringComparison.OrdinalIgnoreCase) || name.StartsWith("lexan", StringComparison.OrdinalIgnoreCase)
+                if (project.Added.Contains(name) || name.EndsWith("race", StringComparison.OrdinalIgnoreCase) || name.StartsWith("lexan", StringComparison.OrdinalIgnoreCase)
                     || name.Equals("wheel", StringComparison.OrdinalIgnoreCase) || (name.IndexOf('_') >= 0 && !name.Equals("steering_wheel", StringComparison.OrdinalIgnoreCase)))
                 {
                     continue;
@@ -553,7 +646,7 @@ namespace ForzaStudio
             foreach (string name in NewPart.Names(project.Stock[""]))
             {
                 Match lettered = Lettered.Match(name);
-                if (name.EndsWith("race", StringComparison.OrdinalIgnoreCase) || name.StartsWith("lexan", StringComparison.OrdinalIgnoreCase) || (lettered.Success && lettered.Groups[2].Value != "a"))
+                if (project.Added.Contains(name) || name.EndsWith("race", StringComparison.OrdinalIgnoreCase) || name.StartsWith("lexan", StringComparison.OrdinalIgnoreCase) || (lettered.Success && lettered.Groups[2].Value != "a"))
                 {
                     continue;
                 }
@@ -824,7 +917,8 @@ namespace ForzaStudio
                 {
                     media = game.Scalar("SELECT MediaName FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", media) as string ?? media;      // written as the game does
                 }
-                Project project = this.Start(media);
+                Dictionary<string, string> kits = File.Exists(file) ? ModPack.Marker(file) : null;
+                Project project = this.Start(media, (kits == null) ? null : ModPackIn(file), (kits != null && kits.ContainsKey(ModPackKey)) ? kits[ModPackKey] : null);
                 if (project.Car.ToString(CultureInfo.InvariantCulture) != cars[0])
                 {
                     throw new InvalidDataException("The kits are for the car " + cars[0] + ", the models are of " + media + ".");
@@ -865,6 +959,31 @@ namespace ForzaStudio
                 this.RefuseMore(project, db);
                 return project;
             }
+        }
+
+        // The mod pack a kit pack is made on, or null.
+        private static byte[] ModPackIn(string file)
+        {
+            StfsReader package = StfsReader.Open(file);
+            return package.Files().Exists(delegate(string f) { return f.Equals(ModPackInside, StringComparison.OrdinalIgnoreCase); }) ? package.ReadFile(ModPackInside) : null;
+        }
+
+        // Takes a kit pack away; the mod pack it was made on comes back in its place. Returns its file, null when there was none.
+        public static string Uninstall(string item)
+        {
+            byte[] mod = File.Exists(item) ? ModPackIn(item) : null;
+            string back = null;
+            if (mod != null)
+            {
+                Dictionary<string, string> marker = ModPack.Marker(item);
+                back = Path.Combine(Path.GetDirectoryName(item), Path.GetFileName(marker[ModPackKey]));
+                if (!File.Exists(back))
+                {
+                    File.WriteAllBytes(back, mod);
+                }
+            }
+            RemovePackage(item);
+            return back;
         }
 
         private void ReadFiles(Project project, Dictionary<string, Func<byte[]>> files)
@@ -1006,7 +1125,7 @@ namespace ForzaStudio
         private void RefuseMore(Project project, SqliteDatabase old)
         {
             List<string> more = new List<string>();
-            using (SqliteDatabase made = SqliteDatabase.FromBytes(this.Rows(project, new List<string>(), new StringBuilder())))
+            using (SqliteDatabase made = SqliteDatabase.FromBytes(WithModPack(project, this.Rows(project, new List<string>(), new StringBuilder()))))
             {
                 foreach (KeyValuePair<string, List<string>> table in DbIds.Schema(old))
                 {
@@ -1237,7 +1356,7 @@ namespace ForzaStudio
                     throw new InvalidOperationException("The database check failed, nothing was written:\r\n" + taken);
                 }
                 Dictionary<string, byte[]> files = new Dictionary<string, byte[]>(project.Others, StringComparer.OrdinalIgnoreCase);
-                files["media/db/patch/" + offer + ((this.Game == ForzaGame.Motorsport3) ? "005" : "000") + "_merge.slt"] = merge;
+                files["media/db/patch/" + offer + ((this.Game == ForzaGame.Motorsport3) ? "005" : "000") + "_merge.slt"] = WithModPack(project, merge);
                 Dictionary<string, byte[]> models = Clean(project, report), native = new Dictionary<string, byte[]>();
                 foreach (KeyValuePair<string, byte[]> model in models)
                 {
@@ -1279,6 +1398,12 @@ namespace ForzaStudio
                 marker.Append("standalone=" + (project.InGame ? "1" : "0") + "\r\n");
                 marker.Append("written=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "\r\n");
                 marker.Append("Made by ForzaStudio EVO: body kits for the upgrade shop. Take the kit off your cars before you delete the package.\r\n");
+                if (project.OnModPack)
+                {
+                    marker.Insert(0, ModPackKey + "=" + project.ModPackName + "\r\n");
+                    File.WriteAllBytes(Path.Combine(package, ModPackInside), project.ModPackFile);
+                    report.AppendLine("made on the mod pack " + project.ModPackName + ": its files and rows are in this package");
+                }
                 File.WriteAllText(Path.Combine(package, ModPack.MarkerName), marker.ToString());
                 string stfs = Path.Combine(temp, "package.stfs");
                 string id = StfsPackage.Write(package, stfs, InstalledDlc.TitleId(this.Game), 2, name, "ForzaStudio EVO body kits: " + count + " for " + project.Media,
@@ -1378,6 +1503,32 @@ namespace ForzaStudio
                 string header = Path.Combine(Path.Combine(Path.Combine(Path.GetDirectoryName(type), "Headers"), Path.GetFileName(type)), Path.GetFileName(full) + ".header");
                 Directory.Delete(full, true);
                 File.Delete(header);
+            }
+        }
+
+        // The kits' rows with those of the mod pack they are made on; where both have a row the kits' wins (camera, wings: made from the mod pack's).
+        private static byte[] WithModPack(Project project, byte[] rows)
+        {
+            if (project.ModPackRows == null)
+            {
+                return rows;
+            }
+            using (SqliteDatabase game = SqliteDatabase.FromBytes(project.Database))
+            using (SqliteDatabase kits = SqliteDatabase.FromBytes(rows))
+            using (SqliteDatabase merge = SqliteDatabase.FromBytes(project.ModPackRows))
+            {
+                foreach (KeyValuePair<string, List<string>> table in DbIds.Schema(kits))
+                {
+                    List<string> columns = DlcPackage.CreateLike(DbIds.HasTable(game, table.Key) ? game : kits, merge, table.Key);
+                    string key = ModCarDb.PrimaryKey(game, table.Key) ?? table.Value[0], name = SqliteDatabase.Quote(table.Key);
+                    List<Dictionary<string, object>> all = ReadRows(kits, table.Key, "1 = 1");
+                    foreach (Dictionary<string, object> row in all)
+                    {
+                        merge.Execute("DELETE FROM " + name + " WHERE " + SqliteDatabase.Quote(key) + " = ?", row[key]);
+                    }
+                    DlcPackage.Insert(merge, table.Key, columns, all.ConvertAll<object[]>(delegate(Dictionary<string, object> row) { return DlcPackage.RowOf(columns, row); }));
+                }
+                return merge.ToBytes();
             }
         }
 

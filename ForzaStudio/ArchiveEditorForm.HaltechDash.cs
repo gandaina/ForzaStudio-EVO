@@ -68,17 +68,19 @@ namespace ForzaStudio
                 }
                 // the car's own dash: from the open car while its page is still that, else as the game has it
                 HaltechOwn own = null;
-                string game = (scale > 0) ? GamePaths.FindCar(root, car) : null;
-                if (scale == 0 && family == CarbinFamily.Motorsport4)
+                string noOwn = null;
+                try
                 {
-                    own = HaltechOwn.From(this.zip, folder, car);
+                    Func<string, byte[]> files = CarFiles(this.zip, folder), game = (scale > 0) ? OriginalFiles(root, (mod == null) ? null : mod.PackageFile, car) : files;
+                    own = (game == null) ? null : (family == CarbinFamily.Motorsport3) ? HaltechOwn.FromFm3(root, Fm3GaugeOf(rowsOf, car), car, game(car.ToLowerInvariant() + "_cockpit.carbin")) : HaltechOwn.From(game, car);
+                    noOwn = (own == null && HaltechScreen.HasOwnScreens(model)) ? ((game == null) ? "its files are not at hand" : "its screens leave no room on the page, or its dash is not in its files") : null;
                 }
-                else if (family == CarbinFamily.Motorsport4 && game != null && File.Exists(game))
+                catch (Exception e)
                 {
-                    own = HaltechOwn.From(new ForzaZip(game), "", car);
+                    noOwn = e.Message;
                 }
                 using (HaltechDashForm form = new HaltechDashForm(Directory.Exists(donor) ? ForzaZip.OpenFolder(donor) : new ForzaZip(donor), (mod != null) ? mod.Media : car, this.RedlineOf(mod, root, car),
-                    this.zip.Find(stem + ".fbf") != null || (family == CarbinFamily.Motorsport3 && HasFm3Gauge(rowsOf)), HaltechScreen.HasOwnScreens(model), has, scale, HaltechScreen.OwnAreOff(model), own))
+                    this.zip.Find(stem + ".fbf") != null || (family == CarbinFamily.Motorsport3 && HasFm3Gauge(rowsOf)), HaltechScreen.HasOwnScreens(model), has, scale, HaltechScreen.OwnAreOff(model), own, noOwn))
                 {
                     form.Icon = this.Icon;
                     if (form.ShowDialog(this) != DialogResult.OK)
@@ -107,7 +109,7 @@ namespace ForzaStudio
                     }
                     if (form.Dash != null && form.Own != null)
                     {
-                        after = HaltechScreen.ShowOwn(after, form.Own.Cockpit, form.Own.Shift);
+                        after = HaltechScreen.ShowOwn(after, form.Own.Cockpit, form.Own.Size, form.Own.Shift);
                     }
                     byte[] written = GameForm.Back(native, before, after);
                     if (form.Dash != null && form.Own == null && form.SwitchOwnOff)
@@ -116,7 +118,7 @@ namespace ForzaStudio
                     }
                     Dictionary<string, byte[]> files = (form.Dash == null) ? new Dictionary<string, byte[]>()
                         : form.Dash.Files(Path.Combine(System.Windows.Forms.Application.StartupPath, "texconv.exe"));
-                    if (form.Dash != null && form.Own != null)
+                    if (form.Dash != null && form.Own != null && form.Own.InCar)
                     {
                         foreach (KeyValuePair<string, byte[]> picture in form.Own.Pictures)
                         {
@@ -185,6 +187,54 @@ namespace ForzaStudio
         }
 
         private const string OnlyFromDatabase = "Open this car with Open Car Model, from the game's database: the piece needs rows in the database, and Save then writes a mod pack with the model and the rows.";
+
+        // The files of a car by their name in its folder; null: no such file.
+        private static Func<string, byte[]> CarFiles(ForzaZip zip, string folder)
+        {
+            return delegate(string name)
+            {
+                ForzaZip.Entry entry = zip.Find(folder + name);
+                return (entry == null) ? null : zip.Read(entry);
+            };
+        }
+
+        // The car as the game or its own package (a DLC's file, may be null) has it, whatever was done to the open one; null when it is in neither.
+        private static Func<string, byte[]> OriginalFiles(string root, string package, string car)
+        {
+            string path = GamePaths.FindCar(root, car);
+            if (path != null)
+            {
+                return CarFiles(Directory.Exists(path) ? ForzaZip.OpenFolder(path) : new ForzaZip(path), "");
+            }
+            if (package == null || !File.Exists(package) || ModPack.IsModPack(package))
+            {
+                return null;
+            }
+            Dictionary<string, Func<byte[]>> files = new Dictionary<string, Func<byte[]>>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, Func<byte[]>> file in DlcSource.OpenPackage(package, true).GameFiles())
+            {
+                files[file.Key.Replace('\\', '/')] = file.Value;
+            }
+            return delegate(string name)
+            {
+                Func<byte[]> read;
+                return files.TryGetValue("media/cars/" + car + "/" + name, out read) ? read() : null;
+            };
+        }
+
+        // The name of the FM3 car's own dash: the game's row, or the car's name (all but one) when the row is already our page's.
+        private static string Fm3GaugeOf(WeightDb rows, string car)
+        {
+            string name = null;
+            if (rows.Database != null)
+            {
+                using (SqliteDatabase db = SqliteDatabase.FromBytes(rows.Database))
+                {
+                    name = db.Scalar("SELECT g.MediaName FROM Data_Car c JOIN List_DigitalGauges g ON g.GaugeID = c.GaugeID WHERE c.MediaName = ? COLLATE NOCASE", rows.Media) as string;
+                }
+            }
+            return (string.IsNullOrEmpty(name) || name.Equals(GameForm.Fm3Gauge(car), StringComparison.OrdinalIgnoreCase)) ? "Dash_" + car : name;
+        }
 
         // The FM3 car has a dash, of the game or of its own mod pack.
         private static bool HasFm3Gauge(WeightDb rows)
