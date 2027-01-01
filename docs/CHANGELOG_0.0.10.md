@@ -17,6 +17,9 @@ seen in game and what was not. The last stable version is **0.0.9**; 0.0.10 has 
 | Boss kit, seats, steering wheels, displays (E91, E92) | FM3, FH1, FH2 | `4b811c7` | To check |
 | New Part (E93) | FH1, FH2 | `4b811c7` | To check |
 | Body Kit Pack (E94) | FM3, FH1, FH2 | `4b811c7` | To check |
+| DLC packages for FH1 and FH2, the port window as FM4's (E95) | FH1, FH2 | not committed | To check |
+| Port windows: one look, colours for FM3, cars of the second disc (E96) | all five | not committed | To check |
+| Pictures for the traffic cars, night colour, digital gauge in FM3 (E97) | FM4, FM3, FH1, FH2 | not committed | To check |
 | Save of an FM2 car with its database open | FM2 | `0ccc17f` | Checked on the files |
 
 ## Savegame Editor (`39eb2dc`)
@@ -26,7 +29,7 @@ seen in game and what was not. The last stable version is **0.0.9**; 0.0.10 has 
   in use.
 - **Repair** takes out the cars that are no longer installed and gives the player an installed one. An FM3 career whose car in
   use came from a removed package did not start; it starts after Repair.
-- **Photos** of the profile, shown and exported as JPEG ([SAVE_PHOTOS.md](SAVE_PHOTOS.md)): checked on real photos of FM2 and FM4.
+- **Photos** of the profile, shown and exported as JPEG ([SAVE_PHOTOS.md](SAVE_PHOTOS.md)): checked on real photos of FM2, FM4 and FH1 (1280 x 720; FH1's keys found 2027-01-02).
 - **Fixed**: Forza Horizon 1 profiles did not open, the signature key was wrong.
 - **Files**: `SaveCareer.cs` (fields), `SaveCatalog.cs` (which cars exist), `SavePhotos.cs`, `SaveGameForm.cs` (window),
   `SaveGame.cs` (encryption and signature).
@@ -78,6 +81,15 @@ seen in game and what was not. The last stable version is **0.0.9**; 0.0.10 has 
 
 - Copy Part From Another Car > **Bring the donor's interior texture**: a copied seat or wheel used to show this car's cloth. Its
   piece of the donor's texture is now copied into free room of this car's, and its UVs follow (`InteriorAtlas.cs`).
+- **FM3, FH1 and FH2 too, and from a car of another game** (E98). When the pictures would get smaller the texture grows to 1024 x 1024 or 2048 x 2048. Not with FM2,
+  which has no interior texture; a cloth that repeats beyond its picture cannot be brought: the part is copied without it and the report says so.
+- From a donor's main model into a cockpit the texture brought is the body one, where its UVs lie (it was the interior one: wrong colours).
+
+### Copy Part into FH1 and FH2 cars (E98)
+
+- Copy Part From Another Car takes a part of any of the five games into a Horizon car (it was refused): main, lod0 and cockpit models.
+- **How it works** (`PartImport.Horizon.cs`): the copy is made on the car's FM4 form, then only that part goes into the car's own file; the
+  others keep every byte. From Horizon to Horizon the part keeps its own data.
 
 ## Boss kit, FM4 (`a0d2d9d`)
 
@@ -116,11 +128,72 @@ seen in game and what was not. The last stable version is **0.0.9**; 0.0.10 has 
   give the same files as before. The car must be opened with Open Car Model from the game's database: its rows travel in the mod pack.
 - **Displays**: Horizon keeps the dash in the car as FM4 does. FM3 gets a dash of its own (`List_DigitalGauges`, `Data_Car.GaugeID`), its files
   loose in the mod pack as in FM3's official packs.
-- **Horizon's `stripped_*` models** follow every change of a model, also Move Part, Copy Part and Import OBJ.
+- **Horizon's `stripped_*` models** follow every change of a model, also Move Part, Copy Part (E98) and Import OBJ.
 - **Body kits**: a button per game in Tools. The rows are the same in the four games. FM3 gets no cockpit camera row.
 - **Fixed**: the editor did not read its own FM3 packs (`<4 hex>_pri_999.zip`) when it looked for free Ids.
-- **Limits**: 15 FH1 and 14 FH2 cars have no `steering_wheel` in the cockpit, so no display. "Keep the car's own dash and add this display" is FM4 only.
+- **Limits**: 15 FH1 and 14 FH2 cars have no `steering_wheel` in the cockpit, so no display.
 - **Checks**: offline, see [INTERIORS_OTHER_GAMES.md](INTERIORS_OTHER_GAMES.md). Nothing seen in game yet.
+
+## After the first in-game checks of FH1 and FH2 (2026-12-31)
+
+- **Race LCD, the revs stood still** (FH1, FH2, seen in game): the game fades only what has an `opacity` of its own, the 38 segments had
+  none (`HaltechDash.Page.cs`). A page already made must be applied again.
+- **White steering wheel of another car** (M3 of FH2): the material settings of the donor (`shadersettings.xml`) now come with the part, for
+  the materials no other part of the cockpit uses (`CabinParts.CarrySettings`). Likely cause, not confirmed in game yet.
+- **The car's own dash and the new display together** on every car with a digital dash, FM3, FM4, FH1 and FH2: it was the Abarth 500 only.
+- **Switching the car's own screens off**: the window says that they are black on the stock car too.
+- **Body Kit Pack on a car with a mod pack**: the kits are made on the mod pack, which stays inside the kit pack and comes back with Uninstall.
+- **Checked offline**: both dashes joined on every car of the four games that has a digital dash, 2 pages each; kits on a mod pack on 5 cars,
+  the mod pack given back byte for byte. The pages without a second dash are the same bytes as before, but for the Race LCD.
+
+## DLC packages for FH1 and FH2 (2027-01-01, E95)
+
+Checked on the files and by driving the windows; nothing of it was seen in game yet.
+
+- **Every pack has its offer** (2027-01-02): a `ContentOffers` row with the pack's name in every language and a `ContentOffersMapping` row
+  per car. Without them a new car was never in FH1's shop. Packs built before must be built again, or opened with Add To Package.
+- Build for Xbox 360 into Xenia's own folder takes the place of the pack with the same offer; two packs with one offer are reported.
+- **The same for FM4, FM3 and FM2** (2027-01-02, `PackSwap`): Build DLC Package, Build for Xbox 360 and Duplicate Car ask before they take the
+  place of our pack with the same offer, file or folder. The old one goes to `bak\`, and comes back if the build fails. An offer used by
+  another package is refused.
+- **Create DLC package for: FH1 / FH2** (`CarPortFhForm`, `FhPack`): Trial Pack, Build DLC Package, Build for Xbox 360, Add To Package, Remove
+  Pack. One file per pack: `DLCZips\<offer>_pri_65.zip`, `<offer>000_merge.slt`, `StringTables_pri_<P>.zip`, `.puboffer`, the sounds loose. The
+  game's files are not changed. Built again, a pack keeps the ids of its cars.
+- **The window is the FM4 one**: template, arcade, make (and **+**), engine sound, tires, brakes, disc, calipers, price, colours, Review, Upgrades.
+- **Emissive**: FH lights the gauges from `interior_emissive_LOD0.xds`, which the Motorsport games do not have. Every port into FH makes it from
+  the interior atlas (`CarPortToFh.Emissive.cs`). The night tint is in no source file (see Night colour, E97), and a few light pieces of the atlas may stay lit.
+- **Digital gauge** for a car without one (the box in the window), as in FM4.
+- **Makes** that FH1 or FH2 lack are created by the port.
+- **Upgrades**: engine swaps can be taken out and added. Neither game sells drivetrain conversions, so Drive type is off.
+- **A car the target already has** goes in beside it as `<name>_FM4`, `_FM3` or `_FM2`. FH1 to FH2 and back is a copy: that car keeps its name.
+- **Rally Expansion Pack** (FH1, offer 1600): the package is sound, the program's own catalogue called it damaged. Corrected (`DlcCatalog`).
+
+## Port windows (2027-01-01, E96)
+
+- **One look** for FM4, FM3, FM2, FH1 and FH2: same places, sizes and buttons, darker lists, a click on a column header sorts. On a low screen
+  (1240 x 680) the rows close up instead of covering each other.
+- **Colours** for FM3 too: the whole colour list of an FM3 car, as in FM4.
+- **Cars of the second disc** (FM4 and FM3 sources): a car with rows but no files in the folder is grey and hidden in the FM3 and FH windows
+  too; with its package (**Package...** or **Include the game's DLC**) it is taken from there. Before, the port stopped.
+- **Fixed**: the rows of such a car that are both in the game and in its package went in twice (`DlcSource.MergeRows`, tables without a key).
+- **Fixed**: FH1 / FH2 into FM3 stopped with "UNIQUE constraint failed: CameraOverrides.CarId" when no FM3 package was installed.
+- **FM4 packs take a car FM4 already has**, beside it as `<name>_FH`, `_FM3`..., as Install did: the Rally Expansion Pack's six new cars are all
+  in FM4, so they could not be added before.
+- **The kept pack** opens the **Package...** files of its cars again (FM3, FH1, FH2): they were left out of it.
+
+## Pictures, night colour, FM3 gauge (2027-01-01, E97)
+
+Checked on the files and by driving the windows; nothing of it was seen in game yet.
+
+- **A car without a picture gets one**: the Horizon traffic cars have no list picture in their own game. The port now draws it from the car's model
+  (`GameViewForm.Photo`): 768 x 288 as the official ones, the 3/4 view and the side one, with the cameras of the game's own
+  `ThumbnailCamSettings.xml`, no number plate, lorries and buses seen from farther. Into FM4, FM3, FH1 and FH2. When it cannot be drawn
+  (no graphics card, a car of a package) a "NO PICTURE" plate is put, as FM4 did.
+- **Night colour** (FH1, FH2 windows): the gauges' light in the interior's own colours, in a colour of your choice, or in the one of an FH car (BMW red,
+  Camaro green...), read from that car's `interior_emissive_LOD0.xds`. It also recolours a car copied between FH1 and FH2. One colour for everything lit.
+- **Digital gauge** in the FM3 window, for a car without a dash of its own, from FM4, FM2, FH1 and FH2: the screen in the cockpit, the dash in
+  `Media\DigitalGauges` with its `GaugeID`, the pictures in `UI\Textures.zip`. As in FM4 the screen goes in front of the steering wheel and can be
+  behind the car's own dashboard (RX-7 AB Flug): move it in the editor.
 
 ## Save of an FM2 car (`0ccc17f`)
 
@@ -136,6 +209,6 @@ seen in game and what was not. The last stable version is **0.0.9**; 0.0.10 has 
 
 ## Next
 
-- In game checks of E91 - E94 (FM3, FH1, FH2).
+- In game checks of E91 - E97 (FM3, FH1, FH2).
 - New parts and body kits are to be looked at in every game; FM2 is on hold until there is more information.
 - The release comes when FM3 and the two Horizons have the novelties too.

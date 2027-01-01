@@ -1073,7 +1073,22 @@ Built by `tools/DlcCatalog` from the packages installed in Xenia (content\000000
 
 - file `6F6992766050D818245ADD408031E280FB5F4E634D`, 1032.9 MB, offer 1600
 - Content ID `6F6992766050D818245ADD408031E280FB5F4E63`
-- ColoradoDirt_pri_65.zip is damaged or incomplete (Corrupted zip local header for _0x000024DC_B.bix)
+- car 346 `FOR_FocusSVT_03` SVT Focus (2003)
+- car 365 `SUB_WRXSTi_05` Impreza WRX STi (2005)
+- car 378 `MIT_LancerEvoVIIIMR_04` Lancer Evolution VIII MR (2004)
+- car 1272 `FOR_EscortRSCosworth_92` Escort RS Cosworth (1992)
+- car 1295 `LAN_037Stradale_82` 037 Stradale (1982)
+- car 1517 `TOY_CelicaST185_90` Celica GT-Four RC ST185 (1992)
+- car 1626 `SUB_WRXSTi_05` Impreza WRX STi (2005)
+- car 1627 `AUS_MiniCooperS_65` Cooper S (1965)
+- car 1628 `TOY_Sprinter_85` Sprinter Trueno GT Apex (1985)
+- car 1629 `PEU_205T16_84` 205 Turbo 16 (1984)
+- car 1630 `LAN_DeltaS4_86` Delta S4 (1986)
+- car 1631 `AUD_RS4_06` RS 4 (2006)
+- car 1632 `FOR_RS200Evolution_87` RS200 Evolution (1985)
+- car 1633 `LAM_LP7004_12` Aventador LP700-4 (2012)
+- car 1634 `ULT_GTR_12` GTR (2012)
+- car 1635 `FER_FXX_05` FXX (2005)
 
 ### 2012 Aston Martin Virage
 

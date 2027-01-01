@@ -27,6 +27,10 @@ Sources: `ST02\perf\fm3\xex\fm3_base.exe`, `ST02\perf\fh\xex\fh1_base.exe`, `fh2
 
 - E91: Add Boss Kit and Wheel Back On Its Axis for FM3, FH1 and FH2 (`UNTESTED.md`).
 - E92: seats, steering wheel and displays (`GameForm.cs`). E93: New Part for FH1 / FH2. E94: Body Kit Pack.
+- **Own dash and display together** (2026-12-31): on every car with a digital dash in the four games, both on the car's one page; seen in game on
+  FM4's Abarth 500 only.
+- **Gauge lights** (2027-01-01): FH's `cockpit_gauge_emissive` shaders read `interior_emissive_LOD0.xds` (512 x 512 DXT1), which FM2, FM3 and FM4 do
+  not have. Every port into FH now makes it from the interior atlas; the night tint is not in any source file, so the window asks for it (**Night colour**).
 
 Offline only: every car file of the three games (311 FM3, 179 FH1, 219 FH2) went through the display, the seats and steering wheel and New Part.
 9 files have no cockpit, 29 cars have no `steering_wheel` for the display; no other failure. The pieces not touched stay as they were, except the

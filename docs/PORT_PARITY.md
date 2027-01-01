@@ -7,6 +7,11 @@ Three windows: FM4 (`CarPortForm`, `.Makes`, `.Upgrades`), FM3 (`CarPortFm3Form`
 (`CarPortFm2Form`). All three have two modes, Import and DLC (`PortMode`); FM2 got its DLC mode with C (2026-11-27), before
 that `PortPairs.CanCreateDlc("FM2")` was false and the button greyed.
 
+**2027-01-01**: a fourth window, `CarPortFhForm` (`.Choices`, `.Upgrades`, `.Pack`), for FH1 and FH2, with everything in the FM4 column below and
+these differences: no drivetrain conversions (the games sell none), sounds only of engines with the same cylinders, template cars of the
+game folder only. FM3 got **Colours** and **Digital gauge** (any car without a dash, as FH). FH only: **Night colour**. Still FM4 and FH only: tires
+(FM3 has none per car). A car without a picture gets a drawn one in FM4, FM3, FH1 and FH2. FM2 has no brakes, colours or gauge of its own per car.
+
 ## 1. What each window has
 
 | Feature | FM4 | FM3 | FM2 |

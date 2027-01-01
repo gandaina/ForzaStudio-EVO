@@ -41,6 +41,9 @@ a folder. The package file is written to `<folder>\Content\0000000000000000\4D53
 Copy that `Content` folder to the console's `Hdd1:\` by FTP (Aurora / FSD) or Xbox 360
 Neighborhood. The pack shows in the game like the Xenia one.
 
+If you choose Xenia's own folder of the game, the new package takes the place of our pack with the same
+offer (asked first; the old one is kept in `bak\`).
+
 Other buttons:
 - **Remove** takes a car out of the pack.
 - **New Pack** starts an empty pack, with a new offer number.
@@ -180,6 +183,19 @@ package XTD built with the Xbox 360 authoring tool, which a console loads:
   rewrites the volume descriptor, the content size and the content id. Our own packages come back
   byte-identical; official FH1 packages keep every header byte except the content id and the top
   hash (the file table order and dates are ours).
+
+## FH1 and FH2 packages (2027-01-01)
+
+`FhPack` builds them from a trial folder: the difference between the game's database and the ported one becomes the merge. In the package:
+`DLCZips\<offer>_pri_65.zip` (cars, wheels, thumbnails), `<offer>000_merge.slt`, `StringTables_pri_<P>.zip`, `<offer>.puboffer`, the `.fsb` files
+loose. Offers from 9001 (`ModPack.FreeOfferHorizon`). A merge adds and replaces rows but cannot delete one. Checked: game database + merge = ported
+database, table by table, on every test pack.
+
+**The offer rows are needed** (2027-01-02; the first packs had none and their cars were not in the shop). FH1's start (`824843E8`) lists the
+cars without an offer (`824FE938`: `Data_Car` rows not in `ContentOffersMapping`) before it reads the packages' databases (`82484300`), so a
+new car is visible only through a mapping row. The start then sets `IsInstalled` by `PubOfferingId` = the `.puboffer` number, and
+`IsPurchased` when the licence has `LicenseMask` (ours 0: always). All the cars of the official packs checked have such a row. A mod pack needs
+none: its car is the game's. FH2 gets the same rows; its code was not read.
 
 ## Mod packs
 

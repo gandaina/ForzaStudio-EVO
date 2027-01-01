@@ -137,7 +137,9 @@ GAME VIEW (Ctrl+G) - seen in the program
 
 PORTS INTO FORZA HORIZON 1 AND 2 - seen in game
 - Tools > Import car from another Forza, into: FH1 / FH2 takes cars of the
-  other four games. Into the game's files only: no DLC package for these two.
+  other four games, into the game's files.
+- Create DLC package for: FH1 / FH2 (new, NOT yet seen in game) puts them in
+  a package and leaves the game's files alone.
 - Ports go straight from the source game to the target. The only step through
   FM4 left is an FM2 car into FM3.
 - Crash damage words are converted exactly between the games.
@@ -166,7 +168,7 @@ INTERIORS OF FM4 CARS (PART tab) - EXPERIMENTAL
 
 SAVEGAME EDITOR - checked on copies of real saves, not every point in game
 - Driver level, experience, car in use, cars of installed packages, Repair,
-  Checks, All fields, Photos (FM2 and FM4), Backups with Restore.
+  Checks, All fields, Photos (FM2, FM4 and FH1), Backups with Restore.
 - Forza Horizon 1 profiles that did not open now open.
 
 DATABASE AND MATERIALS

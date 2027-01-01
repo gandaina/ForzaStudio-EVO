@@ -68,7 +68,7 @@ Put them exactly here (paths from the folder of `ForzaStudioEVO.exe`):
 | `TireAOffroad.zip`, `TireBOffroad.zip`, `TireCOffroad.zip` | `Service\OffroadTires\` | the *Offroad* tire choice of the car port |
 | `TireASmall.zip`, `TireBSmall.zip`, `TireCSmall.zip` (FM4's `TireA/B/CCIT_C1_11.zip` renamed) | `Service\SmallTires\` | the *Small* tire choice of the car port |
 | `TireAOffroadBig.zip`, `TireBOffroadBig.zip`, `TireCOffroadBig.zip` (FM4's H1 tires renamed) | `Service\OffroadBigTires\` | the *Offroad Big* tire choice of the car port (bigger than the normal tires) |
-| `DigitalGauge.zip` (FM4's Bertone Mantide: its `<car>_cockpit.carbin` and its `digitalgauge\` folder, in one zip) | `Service\DigitalGauge\` | the *Digital gauge (Bertone)* box of the port windows (FM2 and traffic cars) |
+| `DigitalGauge.zip` (FM4's Bertone Mantide: its `<car>_cockpit.carbin` and its `digitalgauge\` folder, in one zip) | `Service\DigitalGauge\` | the *Digital gauge (Bertone)* box of the port windows (FM4: FM2 and traffic cars; FM3, FH1, FH2: cars without a dash) |
 
 Without one of them, the features in its row do not work.
 
@@ -536,8 +536,10 @@ one of its materials to edit only that material.
   display stays where it is. Oil, water and battery are made up from the rpm.
   The display always comes with weight reduction 2 and 3 in the upgrade shop: its database rows are saved with the car and go into
   the mod pack. **Skin** changes the look of the page (12 Haltech: the yellow one, carbon, white, retro LCD, light...; 6 MoTeC: rev bar across the page, gear in the middle; Race LCD: the half moon of the game's race cars, with a body of its own and **Race LCD background** to choose; TFT Orange; KFC).
-  **Keep the car's own dash and add this display** puts both on the car's one page: the own dash at the left edge, as large as it was, the display beside it, and each
-  screen shows its own. A display of the first, larger shape becomes the new one (three quarters of the size, signs on the keys) when a page is applied again. A display added before with the car's screens off gets them back from the game's files. For now only on the Abarth 500 (FIA_500AbarthSS_10).
+  **Keep the car's own dash and add this display** puts both on the car's one page: the own dash at the left edge, the display beside it, and each
+  screen shows its own. A display of the first, larger shape becomes the new one (three quarters of the size, signs on the keys) when a page is applied again. A display added before with the car's screens off gets them back from the game's files.
+  On every car with a digital dash, in the four games; in game seen on the Abarth 500 of FM4 only. A wide own dash shrinks a little to make room, the display never goes below half its sharpness. The game gives each value
+  to one element: gauges both have are joined, speed and gear reach the display another way (always in km/h), and what is left (often lap times and position on race cars) stays on the car's own dash alone: the window lists it.
 - **Seats / Steering Wheel...** (FM3, FM4, FH1, FH2, as above) gives the car other seats and steering wheels with weight reduction 1, 2 or 3. The table has a
   row for the steering wheel, the driver's seat and the passenger's seat and a column for each weight reduction: every cell has a
   piece of its own. Click a cell, choose the piece on the left (**Another Car...**, or **Carbin / 3D File...** for a loose `.carbin`
@@ -559,7 +561,7 @@ one of its materials to edit only that material.
   *(another file...)* (a file dialog for a car zip, pack zip, DLC package or `_lod0.carbin`). For a game
   only its cars are read and listed: `Media\cars` of its folders (the open car's game, Tools > Settings >
   Folders, the FM4 folder of the port window) and its packages installed in Xenia (disc 2 and DLC). The
-  source can be a car of any game (FM2, FM3, FM4, FH1, FH2) and the open car can be an FM4, FM3 or FM2 one
+  source can be a car of any game (FM2, FM3, FM4, FH1, FH2) and so can the open car
   (see "FM2 and FM3 cars" below). A part goes into the same kind of file it comes from: lod0 into lod0,
   cockpit into cockpit, LODs 1 to 5 into the main model. On the right of the part list the
   source car is shown in a small viewport (materials, no textures) with the highlighted and ticked parts in
@@ -570,7 +572,8 @@ one of its materials to edit only that material.
   - to replace one of this car's parts, choose it in *Replace in this car* (only then);
   - several parts can be picked at once (tick them): each is added as a new part the same way;
   - optionally place it at the replaced part's center;
-  - optionally use this car's texture regions for its materials.
+  - optionally **Bring the donor's interior texture** (cockpit models of FM3, FM4, FH1, FH2, between games too): a seat or a wheel keeps
+    its own cloth and leather, copied into free room of this car's interior texture.
 - **Export OBJ...** and **Import OBJ...** (one part):
   - import an OBJ to replace a part, or to add a new part based on a template;
   - choose which car material each OBJ material becomes;
@@ -839,6 +842,8 @@ FM3 loads all the rims of a maker when you open it in the shop: keep it under ab
 
 Adds body kits to one car, in the upgrade shop under **Conversion > Body Kit**, in a DLC package of their own. The game's files are
 not changed. The game shows only one package per car: the window tells when another one already changes it.
+A car with a **mod pack** is no problem: the kits are made on it, and the kit pack takes its place with its files and rows inside. **Uninstall** puts the mod pack back as it was.
+To change the car after that: Uninstall the kit pack, change and Save the car, make the kits again.
 
 1. **Choose Car...** lists the cars of the game and of the installed packages. **Open** opens a kit pack again.
 2. **Empty Kit...** asks a name, a maker and the parts the kit has of its own. Each starts as a copy of the car's part, with IMPORT ME written on it.
@@ -1195,16 +1200,17 @@ or on a car ported before this rule:
 
 Technical details of the package format are in [DLC_PACKAGES.md](DLC_PACKAGES.md).
 
-### What the three port windows share
+### What the port windows share
 
-The FM4, FM3 and FM2 windows are laid out the same way, in both modes (import and DLC package):
+The FM4, FM3, FM2, FH1 and FH2 windows are laid out the same way, in both modes (import and DLC package):
 
 - **Source game** is a list of the games set in Tools > Settings > Folders; another folder can be typed or chosen with
   **Folder...**, and **Package...** adds DLC package files. The line under it says what was found (the game, its DLC in
   Xenia) and turns yellow when something is missing.
 - The car list shows the source game's **PI** and its **Class** as the game's badge. Yellow rows are Forza Horizon
   traffic cars; grey rows are cars the target already has. Those are hidden until you tick **Also show cars already
-  in target (N hidden)**; the number says how many.
+  in target (N hidden)**; the number says how many. A car of the game's second disc whose files are not in the folder is
+  grey too: add its package with **Package...**, or tick **Include the game's DLC**. A click on a column header sorts.
 - Under the list: the **template car**, **Make** with **+** for a new make, **Engine sound**, then **Trial Run**,
   **Install In ...** and **Uninstall...**.
 - The tabs at the bottom: **Report**, **Review** (what the port changed or could not do, with a **Fix** choice where
@@ -1223,7 +1229,8 @@ too (it is read, not written); Forza Horizon cars go straight to FM3 since 0.0.1
    copy of the game: the window starts on it when there is one.
 2. Pick a car and an **FM3 template car**. Choose the **Make** (or **+** for a make FM3 lacks), the **Engine
    sound** (the car's own or an FM3 car's), and brakes for a car that has none: pistons, caliper angle, **disc**
-   and **calipers** colour work as in the FM4 window (see [Setting up](#setting-up), point 5).
+   and **calipers** colour work as in the FM4 window (see [Setting up](#setting-up), point 5). **Colours** gives the car
+   the whole colour list of an FM3 car.
 3. **Trial Run** writes the car into a temporary folder: **Open Trial Folder** shows it. Read the **Review** tab.
 4. **Install In FM3...** copies the files into the FM3 folder, with a backup. **Uninstall...** takes a ported car
    out again (never one of FM3's own).
@@ -1300,14 +1307,32 @@ A car bought in a saved game before a port was installed over it can crash: sell
 
 ### Porting a car into Forza Horizon 1 or 2
 
-**Tools ▾ > Import car from another Forza, into: FH1** or **FH2** (new in 0.0.10) takes cars of the other four games. There is
-no DLC package for these two games: the car goes into the game's files.
+**Tools ▾ > Import car from another Forza, into: FH1** or **FH2** (new in 0.0.10) takes cars of the other four games and
+writes the car into the game's files. **Create DLC package for: FH1** or **FH2** puts the cars in a package instead and leaves the
+game's files alone: it is the recommended way. Not seen in game yet.
 
 1. Choose the source game's folder and the target folder and press **Load Cars** (F5). Use a copy of the game whose folder name
    ends in `_DEV`: a folder ending in `_Extracted` is taken for the clean game and is never written.
 2. Pick a car and, if you want, a **template car** for what the car lacks; else the port takes the nearest one.
 3. **Trial Run** (Ctrl+T) writes into a temporary folder only; **Open Trial Folder** (Ctrl+O) shows it.
 4. **Install** (Ctrl+I), with Xenia closed. Every file it replaces is backed up. **Uninstall...** (Ctrl+U) takes a ported car out.
+
+The window is the FM4 one, with the games' own rules:
+
+- **Digital gauge** gives a dash to a car that has none; it is off for a car with its own.
+- **Brakes**, disc and calipers work for the cars without brakes of their own (FM2 and traffic cars).
+- **Engine sound**: only an engine with the same number of cylinders; else the car keeps its own and the report says so.
+- **Upgrades**: engine swaps can be taken out or added. FH has no drivetrain conversions in its shop, so **Drive type** is off.
+- A make the game lacks is created with the car.
+- **Night colour** (**Night** in the package window): the light of the gauges at night. *as the interior* keeps the interior's own colours;
+  *choose a colour...* opens the colour dialog; an FH car of the list gives its own colour.
+- A car without a list picture (the traffic cars) gets one drawn from its model, in FM4 and FM3 too.
+- A Motorsport car the game already has goes in beside it (`<name>_FM4`, `_FM3`, `_FM2`). Between FH1 and FH2 the car is copied under its
+  own name, so one the target has cannot be added.
+- The gauge lights (`interior_emissive_LOD0.xds`) are made by the port: without the night colour the game's own cars have.
+
+**DLC mode**: **Add →** the cars, **Trial Pack**, then **Build DLC Package** with Xenia closed (or **Build for Xbox 360...**). A pack built
+again keeps its cars' ids. Packages that Forza Studio did not make are never replaced.
 
 The ports were checked in game without the games' title updates: a title update has a database of its own, which the program
 does not change, so the new car is not in it. Review by hand the materials of the lamps and of the lit parts of the interior.
@@ -1340,6 +1365,7 @@ converted with `xma2encode` from the Xbox 360 SDK, which is Microsoft's and **no
 - **Rim packs** (0.0.10): in game OK for FM4 and FH1. **FM3** (the maker was missing) and **FM2** (rims shown twice) are corrected, to be
   tried again: open the pack and build it once more. **FH2**: the pack does not show in the shop.
 - **Mod packs of FH1 and FH2** (0.0.10): checked on the files of every car, not in game.
+- **DLC packages for FH1 and FH2** (0.0.10): checked on the files, not in game.
 - **New Part** (0.0.10): in game OK for FM4 (bumper, hood) and FM2; FM3 not tried.
 - **Savegame Editor** (0.0.10): FM4 and FM3 OK in game; FM2's level after a race not checked.
 - **Digital dash editing** beyond changing a value in place: Duplicate, Delete, Add, and Texts from another
@@ -1374,7 +1400,6 @@ converted with `xma2encode` from the Xbox 360 SDK, which is Microsoft's and **no
 
 **Not available yet**
 
-- **DLC packages and New Part for the Horizon games.** Car ports into them write the game's files.
 - **FM2 port window:** the rim size upgrade of a ported wheel does not change its size yet (FM2 has no morph table).
   It has no Open Trial Folder button, because its trial writes no files.
 - **Gauges, Driver and Exhaust tabs on FM2 / FM3 cars** (FM4 header data).
@@ -1390,7 +1415,7 @@ All in the **Tools ▾** panel of the top bar.
 | Command | What it does |
 |---|---|
 | **Import car from another Forza, into: FM4 / FM3 / FM2 / FH1 / FH2** | Port a car into that game's files. See [Porting cars](#11-porting-cars-from-forza-horizon-or-forza-motorsport-3-to-fm4). |
-| **Create DLC package for: FM4 / FM3 / FM2** | Port cars into a DLC package for that game. Same section. |
+| **Create DLC package for: FM4 / FM3 / FM2 / FH1 / FH2** | Port cars into a DLC package for that game. Same section. |
 | **Copy Dash From Another Car...** | Copy another car's digital dash into the open car zip (experimental). |
 | **Mod packs (list, uninstall) of: FM2 / FM3 / FM4 / FH1 / FH2** | The installed mod packs of that game. See [section 3](#game-and-dlc-cars-mod-packs-fm4). |
 | **New Texture from Image...** | A standalone `.xds` from a picture. See [section 7](#7-adding-files-and-new-textures). |
@@ -1452,10 +1477,10 @@ and liveries, parts of cars no longer there, level against experience, packages 
 
 **Photos**: the photos the game saved in the profile, read only. Thumbnails on the left, the selected photo and what its
 metadata says on the right (FM2: track and date; FM4: gamertag). **Export...** / **Export All...** write them as JPEG,
-exactly as the game saved them (FM2 and FM4: 1280 x 720), named `<game>_<date>_<folder>.jpg`; a double-click opens one
+exactly as the game saved them (1280 x 720), named `<game>_<date>_<folder>.jpg`; a double-click opens one
 in the Windows viewer, **Open Folder** shows the file in the profile. FM2 keeps them as plain JPEG
 (`SavedPhotos\<n>\photo`), FM4 encrypts them (`photo\vs<n>\image@...`, with a plain thumbnail next to it); the
-program opens them only when the signature matches. FM3, FH1 and FH2 are read the same way but not tested yet
+program opens them only when the signature matches. FH1 is read the same way; FM3 and FH2 too, but not tested yet
 (`docs/SAVE_PHOTOS.md`).
 
 **Backups**: the copies made before each write, newest first. **Restore...** puts one back (a backup holds only the files
