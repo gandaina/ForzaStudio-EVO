@@ -148,7 +148,8 @@ seen in game and what was not. The last stable version is **0.0.9**; 0.0.10 has 
 
 ## DLC packages for FH1 and FH2 (2027-01-01, E95)
 
-Checked on the files and by driving the windows; nothing of it was seen in game yet.
+Checked on the files and by driving the windows; of it, the FH1 and FH2 packs were seen in game (2027-01-02:
+Kia Stinger and 360 Modena).
 
 - **Every pack has its offer** (2027-01-02): a `ContentOffers` row with the pack's name in every language and a `ContentOffersMapping` row
   per car. Without them a new car was never in FH1's shop. Packs built before must be built again, or opened with Add To Package.
@@ -156,6 +157,10 @@ Checked on the files and by driving the windows; nothing of it was seen in game 
 - **The same for FM4, FM3 and FM2** (2027-01-02, `PackSwap`): Build DLC Package, Build for Xbox 360 and Duplicate Car ask before they take the
   place of our pack with the same offer, file or folder. The old one goes to `bak\`, and comes back if the build fails. An offer used by
   another package is refused.
+- **A pack built again keeps the ids of its cars in FM4, FM3 and FM2 too** (2027-01-02, as FH1 / FH2): with a new id the car bought in the
+  game would be another one. When the offer changes after Trial Pack and an id would clash, the build asks for a new trial.
+- **Fixed, FM3**: with a First car id, two cars of a pack could both end on id 1321 and the second took the rows of the first.
+- **Fixed, FH1 / FH2**: a car that was itself ported (`port_log.txt` in its zip) stopped the trial.
 - **Create DLC package for: FH1 / FH2** (`CarPortFhForm`, `FhPack`): Trial Pack, Build DLC Package, Build for Xbox 360, Add To Package, Remove
   Pack. One file per pack: `DLCZips\<offer>_pri_65.zip`, `<offer>000_merge.slt`, `StringTables_pri_<P>.zip`, `.puboffer`, the sounds loose. The
   game's files are not changed. Built again, a pack keeps the ids of its cars.

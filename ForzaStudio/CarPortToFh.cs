@@ -40,6 +40,7 @@ namespace ForzaStudio
         // DLC pack (FhPack): OutputRoot is a stage that already holds the database and strings to build on, and the earlier cars of the pack.
         public bool ForPack;            // the thumbnail as a loose file, not in a copy of Textures.zip
         public long WantedCarId;        // the id the car had in the package being replaced (0: none); taken when it is free
+        public ICollection<long> ReservedIds;   // the ids of that package's other cars: a car new to it leaves them free; null: none
         public string ReplacedPackage;  // the installed package the new one replaces: not counted as installed
         public readonly StringBuilder Report = new StringBuilder();
 
@@ -194,7 +195,8 @@ namespace ForzaStudio
                 first = this.FirstCarId;    // the pack's first id: the next free one from it
             }
             this.carId = first;
-            while (DbIds.Taken(this.target, this.carId) || this.CarColumnUse(this.carId) != null || this.dlc.Cars.ContainsKey(this.carId))
+            while (DbIds.Taken(this.target, this.carId) || this.CarColumnUse(this.carId) != null || this.dlc.Cars.ContainsKey(this.carId)
+                || (this.ReservedIds != null && this.ReservedIds.Contains(this.carId)))
             {
                 this.carId++;
             }

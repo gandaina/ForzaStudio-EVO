@@ -483,6 +483,10 @@ namespace ForzaStudio
             {
                 return;
             }
+            if (!PackSwap.TrialFits(this, this.Text, content, DlcPackage.TitleIdFm3, 0, trial, target))
+            {
+                return;
+            }
             string package = CarPortFm2Form.PickPackage(this, ForzaGame.Motorsport3, content, this.Text);
             if (package == null)
             {
@@ -561,13 +565,7 @@ namespace ForzaStudio
         // The installed packs' merges but this pack's own (its car ids are given again by the trial).
         private static List<string> OtherPacks3(string content, int offer)
         {
-            List<string> others = DbIds.PackDatabases(content);
-            if (content != null && offer > 0)
-            {
-                string own = DlcPackage.PackagePathFm3(content, offer);
-                others.RemoveAll(delegate(string path) { return path.StartsWith(own, StringComparison.OrdinalIgnoreCase); });
-            }
-            return others;
+            return new PackSwap.Old(content, DlcPackage.TitleIdFm3, offer).Without(content);
         }
 
         // The first car id from 'from' on that neither the database nor an installed pack uses (0: none in 100000).

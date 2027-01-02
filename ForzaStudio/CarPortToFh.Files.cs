@@ -344,6 +344,11 @@ namespace ForzaStudio
         {
             string output = this.Out(Path.Combine(Media(this.TargetRoot, "cars"), this.carName + ".zip"));
             ForzaZip car = new ForzaZip(output);
+            ForzaZip.Entry earlier = car.Find("port_log.txt");     // the source is a ported car itself: its record is of the other port
+            if (earlier != null)
+            {
+                car.Remove(earlier);
+            }
             car.Add("port_log.txt", Encoding.UTF8.GetBytes(this.Report.ToString()));
             car.Save(output);
             this.Line("car zip: + port_log.txt (this report up to here; Uninstall reads its wheel zip line)");

@@ -61,6 +61,92 @@ namespace ForzaStudio
             return swap;
         }
 
+        // Our pack with 'offer' that is installed now, and the ids its cars have. A car built again keeps its id: the one bought in the
+        // game is found by it (as FhPack; FM2 and FM3 gave a new one, seen 2027-01-02).
+        internal sealed class Old
+        {
+            public readonly List<string> Items = new List<string>();         // files and folders, for DbIds.Replacing
+            public readonly Dictionary<string, long> Ids = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+
+            public Old(string content, string title, int offer)
+            {
+                if (content == null || offer <= 0 || !IsContent(Path.GetFullPath(content).TrimEnd('\\'), title))
+                {
+                    return;
+                }
+                PackSwap swap = new PackSwap(Path.GetFullPath(content).TrimEnd('\\'));
+                if (swap.Find(title, offer, true, new List<string>()) != null)
+                {
+                    return;      // another package's offer: the build refuses it
+                }
+                List<string> all = DbIds.PackDatabases(content);
+                this.Items.AddRange(swap.old);
+                foreach (string database in all.Except(this.Without(content), StringComparer.OrdinalIgnoreCase).ToList())
+                {
+                    foreach (KeyValuePair<long, string> car in DbIds.PackCarIds(new List<string> { database }))
+                    {
+                        this.Ids[car.Value] = car.Key;
+                    }
+                }
+            }
+
+            // The databases of the other packages.
+            public List<string> Without(string content)
+            {
+                List<string> before = DbIds.Replacing;
+                DbIds.Replacing = this.Items;
+                try
+                {
+                    return DbIds.PackDatabases(content);
+                }
+                finally
+                {
+                    DbIds.Replacing = before;
+                }
+            }
+
+            // The id 'media' had, when it is still free in 'db' and the other packs; 0: none.
+            public long Keep(SqliteDatabase db, string media, Dictionary<long, string> packCars)
+            {
+                long id;
+                return (this.Ids.TryGetValue(media, out id) && !packCars.ContainsKey(id) && !DbIds.Taken(db, id)) ? id : 0;
+            }
+
+            // packCars and the old ids: what a car that was not in the old pack must leave free.
+            public Dictionary<long, string> Reserved(Dictionary<long, string> packCars)
+            {
+                Dictionary<long, string> all = new Dictionary<long, string>(packCars);
+                foreach (KeyValuePair<string, long> car in this.Ids)
+                {
+                    all[car.Value] = car.Key;
+                }
+                return all;
+            }
+        }
+
+        // The trial took its ids as if the pack with its offer were not there. When the offer changed since (or the cars go into another
+        // package: offer 0), that pack stays, and a car id of the trial may be one of its cars'.
+        public static bool TrialFits(IWin32Window owner, string caption, string content, string title, int offer, string trial, string target)
+        {
+            string made = Path.Combine(trial, "Media\\db\\gamedb.slt"), game = Path.Combine(target, "Media\\db\\gamedb.slt");
+            if (content == null || !File.Exists(made) || !File.Exists(game))
+            {
+                return true;      // the build itself says what is missing
+            }
+            Dictionary<long, string> cars = DbIds.PackCarIds(new List<string> { made }), own = DbIds.PackCarIds(new List<string> { game });
+            Dictionary<long, string> others = DbIds.PackCarIds(new Old(content, title, offer).Without(content));
+            foreach (KeyValuePair<long, string> car in cars)
+            {
+                string used;
+                if (!own.ContainsKey(car.Key) && others.TryGetValue(car.Key, out used))
+                {
+                    MessageBox.Show(owner, "Car id " + car.Key + " of " + car.Value + " is used by " + used + " of a pack that stays in Xenia.\n\nChoose an offer no pack has (Free), then Trial Pack again.", caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return false;
+                }
+            }
+            return true;
+        }
+
         // ...\<title id>\00000002
         private static bool IsContent(string folder, string title)
         {

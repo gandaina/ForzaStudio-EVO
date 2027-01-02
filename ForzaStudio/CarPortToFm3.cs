@@ -133,7 +133,7 @@ namespace ForzaStudio
                 {
                     this.carId = this.ChosenCarId.Value;   // the pack's First car id (the checks below still move it off a taken id)
                 }
-                while (this.carId != sourceId && Convert.ToInt64(this.source.Scalar("SELECT count(*) FROM Data_Car WHERE Id = ?", this.carId)) > 0)
+                while (DbIds.Taken(this.target, this.carId) || (this.carId != sourceId && Convert.ToInt64(this.source.Scalar("SELECT count(*) FROM Data_Car WHERE Id = ?", this.carId)) > 0))
                 {
                     this.carId++;   // the id is also written into a copy of FM4's database: it must not be another FM4 car's (id 1314 is the McLaren F1)
                 }
@@ -141,7 +141,9 @@ namespace ForzaStudio
                 // with cars installed there) and the FM3 packages in Xenia. A pack built against the clean FM3 took 1712, the id of
                 // a Veyron installed in the DEV folder: the merge failed and neither pack car showed (user 2026-11-21).
                 List<SqliteDatabase> others = this.OtherDatabases();
-                while (others.Exists(delegate(SqliteDatabase db) { return DbIds.Taken(db, this.carId); })
+                // The target too, at every step: with a First car id two cars of a pack both moved up to 1321, the second one over the
+                // first (seen 2027-01-02).
+                while (DbIds.Taken(this.target, this.carId) || others.Exists(delegate(SqliteDatabase db) { return DbIds.Taken(db, this.carId); })
                     || (this.carId != sourceId && Convert.ToInt64(this.source.Scalar("SELECT count(*) FROM Data_Car WHERE Id = ?", this.carId)) > 0))
                 {
                     this.carId++;

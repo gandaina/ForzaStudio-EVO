@@ -1941,10 +1941,13 @@ namespace ForzaStudio
             Dictionary<string, List<CarPort.Issue>> foundInPack = new Dictionary<string, List<CarPort.Issue>>(StringComparer.OrdinalIgnoreCase);
             List<CarMakeSpec> newMakes = this.MakesToWrite(false, null);   // the pack's new makes: into the trial, and with it into the pack
             long firstCar = this.FirstCar();       // D4: 0 = the first free id, as before
-            List<string> otherPacks = OtherPacks3(this.XeniaContent(), this.Offer());
+            string xeniaContent = this.XeniaContent();
+            int trialOffer = this.Offer();
             this.Background(delegate
             {
-                Dictionary<long, string> packCars = DbIds.PackCarIds(otherPacks);
+                PackSwap.Old replaced = new PackSwap.Old(xeniaContent, DlcPackage.TitleIdFm3, trialOffer);
+                DbIds.Replacing = replaced.Items;      // the pack this one takes the place of: its ids are free for its own cars
+                Dictionary<long, string> packCars = DbIds.PackCarIds(DbIds.PackDatabases(xeniaContent)), reserved = replaced.Reserved(packCars);
                 long nextCar = firstCar;
                 StringBuilder text = new StringBuilder();
                 string failed = null;
@@ -1972,14 +1975,19 @@ namespace ForzaStudio
                         List<CarPort.Issue> carIssues;
                         string carReview;
                         long? chosenId = null;
-                        if (nextCar > 0)
+                        if (nextCar > 0 || replaced.Ids.Count > 0)
                         {
                             // the cars before this one are in the trial folder's database: the next free id from First car id
                             string trialDb = Path.Combine(Path.Combine(Path.Combine(folder, "Media"), "db"), "gamedb.slt");
                             using (SqliteDatabase db = SqliteDatabase.FromBytes(File.ReadAllBytes(File.Exists(trialDb) ? trialDb : Db(target))))
                             {
-                                long id = FreeFm3CarId(db, nextCar, packCars);
+                                long id = replaced.Keep(db, item.Car.MediaName, packCars);
                                 if (id > 0)
+                                {
+                                    chosenId = id;
+                                    text.AppendLine("car id " + id + " (the one it has in the pack being replaced)");
+                                }
+                                else if ((id = FreeFm3CarId(db, (nextCar > 0) ? nextCar : Math.Max(GameIdLimits.MaxCarBase(ForzaGame.Motorsport3), 0) + 1, reserved)) > 0)
                                 {
                                     chosenId = id;
                                     nextCar = id + 1;
@@ -2003,6 +2011,7 @@ namespace ForzaStudio
                 }
                 finally
                 {
+                    DbIds.Replacing = null;
                     try
                     {
                         if (Directory.Exists(fm4Stage))
@@ -2063,6 +2072,10 @@ namespace ForzaStudio
                 return;
             }
             if (!XeniaGuard.Confirm(this, this.Text, "FM3's DLC packages"))
+            {
+                return;
+            }
+            if (!PackSwap.TrialFits(this, this.Text, content, DlcPackage.TitleIdFm3, offer, trial, target))
             {
                 return;
             }
@@ -2140,6 +2153,10 @@ namespace ForzaStudio
                 return;
             }
             AppSettings.Set("CarPort.XboxOut.FM3", output);
+            if (!PackSwap.TrialFits(this, this.Text, this.XeniaContent(), DlcPackage.TitleIdFm3, offer, trial, this.targetBox.Text.Trim()))
+            {
+                return;
+            }
             PackSwap swap = PackSwap.Ask(this, this.Text, output, DlcPackage.TitleIdFm3, offer, true);
             if (swap == null)
             {

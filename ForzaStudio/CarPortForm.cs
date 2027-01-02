@@ -1918,6 +1918,7 @@ namespace ForzaStudio
             this.packStatus.Text = "Trial running...";
             List<CarMakeSpec> newMakes = new List<CarMakeSpec>(this.pendingMakes);
             long firstCar = this.packFirstCar;
+            int trialOffer = this.packOffer;
             this.Background(delegate
             {
                 Stopwatch watch = Stopwatch.StartNew();
@@ -1925,6 +1926,8 @@ namespace ForzaStudio
                 List<CarPort> ports = new List<CarPort>();
                 Exception error = null;
                 PackEntry failed = null;
+                PackSwap.Old replaced = new PackSwap.Old(content, DlcPackage.TitleId, trialOffer);
+                DbIds.Replacing = replaced.Items;      // the pack this one takes the place of: its ids are free for its own cars
                 try
                 {
                     WriteMakes(newMakes, target, folder, text);
@@ -1954,6 +1957,7 @@ namespace ForzaStudio
                     port.OutputRoot = folder;
                     port.XeniaContent = content;
                     port.FirstCarId = firstCar;
+                    port.OldIds = replaced.Ids;
                     port.DeferIntegrity = true;   // checked once for the whole pack below
                     port.MediaName = entries[i].Car.MediaName;
                     if (entries[i].Car.State == Status.InFm4)
@@ -2008,6 +2012,7 @@ namespace ForzaStudio
                         failed.Car.MediaName = "pack";
                     }
                 }
+                DbIds.Replacing = null;
                 return delegate
                 {
                     this.report.Text += text.ToString();
@@ -2066,6 +2071,10 @@ namespace ForzaStudio
             }
             if (Directory.Exists(DlcPackage.PackagePath(content, offer)) && MessageBox.Show(this, string.Format("A package with offer {0} is already in Xenia (it may be another pack). Replace it with this build?", offer),
                 this.Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            {
+                return;
+            }
+            if (!PackSwap.TrialFits(this, this.Text, content, DlcPackage.TitleId, offer, trial, target))
             {
                 return;
             }
@@ -2201,6 +2210,10 @@ namespace ForzaStudio
             {
                 return;
             }
+            if (!PackSwap.TrialFits(this, this.Text, content, DlcPackage.TitleId, 0, trial, target))
+            {
+                return;
+            }
             List<string> names = new List<string>();
             foreach (PackEntry entry in this.pack)
             {
@@ -2281,6 +2294,10 @@ namespace ForzaStudio
             AppSettings.Set("CarPort.XboxOut", output);
             int offer = this.packOffer;
             if (offer == 0)
+            {
+                return;
+            }
+            if (!PackSwap.TrialFits(this, this.Text, this.XeniaContent(), DlcPackage.TitleId, offer, trial, target))
             {
                 return;
             }

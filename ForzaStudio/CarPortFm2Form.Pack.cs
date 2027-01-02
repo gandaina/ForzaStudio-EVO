@@ -353,13 +353,7 @@ namespace ForzaStudio
         // The installed packs' merges but this pack's own (its car ids are given again by the trial).
         private static List<string> OtherPacks(string content, int offer)
         {
-            List<string> others = DbIds.PackDatabases(content);
-            if (content != null && offer > 0)
-            {
-                string own = DlcPackage.PackagePathFm2(content, offer).TrimEnd('\\') + "\\";
-                others.RemoveAll(delegate(string path) { return path.StartsWith(own, StringComparison.OrdinalIgnoreCase); });
-            }
-            return others;
+            return new PackSwap.Old(content, DlcPackage.TitleIdFm2, offer).Without(content);
         }
 
         // The first car id from 'from' on that neither the database nor an installed pack uses (0: none left up to 1000).
@@ -740,6 +734,8 @@ namespace ForzaStudio
                         }
                     }
                 }
+                PackSwap.Old replaced = new PackSwap.Old(content, DlcPackage.TitleIdFm2, offer);
+                DbIds.Replacing = replaced.Items;      // the pack this one takes the place of: its ids are free for its own cars
                 StringBuilder text = new StringBuilder();
                 Dictionary<string, List<ReviewRow>> reviews = new Dictionary<string, List<ReviewRow>>(StringComparer.OrdinalIgnoreCase);
                 Dictionary<PackItem, long> ids = new Dictionary<PackItem, long>();
@@ -769,7 +765,7 @@ namespace ForzaStudio
                 {
                     text.AppendLine(line);
                 }
-                Dictionary<long, string> packCars = (failed == null) ? DbIds.PackCarIds(OtherPacks(content, offer)) : null;
+                Dictionary<long, string> packCars = (failed == null) ? DbIds.PackCarIds(DbIds.PackDatabases(content)) : null, reserved = (failed == null) ? replaced.Reserved(packCars) : null;
                 long next = first;
                 foreach (PackItem item in items)
                 {
@@ -784,13 +780,17 @@ namespace ForzaStudio
                         long id;
                         using (SqliteDatabase db = SqliteDatabase.FromBytes(File.ReadAllBytes(CarPortFm2Chain.FindDatabase(folder))))
                         {
-                            id = FreeCarId(db, next, packCars);
+                            id = replaced.Keep(db, car.TargetMedia, packCars);
+                            if (id == 0)
+                            {
+                                id = FreeCarId(db, next, reserved);
+                                next = id + 1;
+                            }
                         }
                         if (id == 0)
                         {
                             throw new InvalidOperationException("no free car id left from " + next + " up to " + DbIds.Fm2LastFreeCarId + ".");
                         }
-                        next = id + 1;
                         chain.SourceRoot = SourceRootOf(car, source, chain.Log);
                         chain.SourceBaseRoot = (car.Pack != null) ? source : null;
                         chain.SourceMediaName = car.MediaName;
@@ -836,6 +836,7 @@ namespace ForzaStudio
                     }
                     reviews[car.MediaName] = review;
                 }
+                DbIds.Replacing = null;
                 return delegate
                 {
                     foreach (KeyValuePair<string, List<ReviewRow>> pair in reviews)
@@ -877,6 +878,10 @@ namespace ForzaStudio
                 return;
             }
             if (!XeniaGuard.Confirm(this, this.Text, "FM2's DLC packages"))
+            {
+                return;
+            }
+            if (!PackSwap.TrialFits(this, this.Text, content, DlcPackage.TitleIdFm2, offer, trial, target))
             {
                 return;
             }
@@ -969,6 +974,10 @@ namespace ForzaStudio
             {
                 return;
             }
+            if (!PackSwap.TrialFits(this, this.Text, content, DlcPackage.TitleIdFm2, 0, trial, target))
+            {
+                return;
+            }
             string package = PickPackage(this, ForzaGame.Motorsport2, content, this.Text);
             if (package == null)
             {
@@ -1042,6 +1051,10 @@ namespace ForzaStudio
                 return;
             }
             AppSettings.Set("CarPort.XboxOut.FM2", output);
+            if (!PackSwap.TrialFits(this, this.Text, this.XeniaContent(), DlcPackage.TitleIdFm2, offer, trial, target))
+            {
+                return;
+            }
             PackSwap swap = PackSwap.Ask(this, this.Text, output, DlcPackage.TitleIdFm2, offer, true);
             if (swap == null)
             {

@@ -105,6 +105,18 @@ namespace ForzaStudio
         #region Cars
 
         // The merge databases of the packages in Xenia's content folder (every db\patch\*_merge.slt).
+        // The packages a Trial Pack is going to replace (files and folders, PackSwap.Old): as if they were not installed. Null: none.
+        public static List<string> Replacing;
+
+        private static bool IsReplaced(string path)
+        {
+            List<string> replacing = Replacing;
+            return replacing != null && replacing.Exists(delegate(string item)
+            {
+                return string.Equals(path, item, StringComparison.OrdinalIgnoreCase) || path.StartsWith(item.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
         public static List<string> PackDatabases(string content)
         {
             List<string> found = new List<string>();
@@ -115,9 +127,14 @@ namespace ForzaStudio
             try
             {
                 found.AddRange(Directory.GetFiles(content, "*_merge.slt", SearchOption.AllDirectories));
+                found.RemoveAll(IsReplaced);
                 // Xenia keeps a package as one STFS file: its merge database is taken out once (cached by size and date).
                 foreach (string file in Directory.GetFiles(content, "*", SearchOption.AllDirectories))
                 {
+                    if (IsReplaced(file))
+                    {
+                        continue;
+                    }
                     string extracted = file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? ZipMerge(file) : StfsMerge(file);
                     if (extracted != null)
                     {

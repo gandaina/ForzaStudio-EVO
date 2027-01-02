@@ -227,6 +227,7 @@ namespace ForzaStudio
             port.ForPack = true;
             long old;
             port.WantedCarId = this.oldIds.TryGetValue((choices == null || string.IsNullOrEmpty(choices.RenameTo)) ? media : choices.RenameTo, out old) ? old : 0;
+            port.ReservedIds = this.oldIds.Values;
             bool written = packRoot != null && DlcSource.Materialize(packRoot, media);
             try
             {

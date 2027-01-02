@@ -60,6 +60,7 @@ namespace ForzaStudio
         public string OutputRoot;       // trial run: files written here (same layout) instead of TargetRoot;
                                         // a file already there (an earlier car of the same DLC pack) is
                                         // read instead of the target's, so the cars of a pack chain
+        public Dictionary<string, long> OldIds;      // the ids of the pack being replaced (PackSwap.Old): a car keeps its own, null: none
         public string XeniaContent;     // Xenia's FM4 content folder: car Ids of the installed packs stay theirs (DbIds.CarId)
         public string BackupFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bak");
         public StringBuilder Report = new StringBuilder();
@@ -354,6 +355,27 @@ namespace ForzaStudio
             lap.Start();
         }
 
+        // The car's id: the one it had in the pack being replaced, else the first free one that is not an old id of that pack.
+        private long ChooseCarId(out string reason)
+        {
+            List<string> packs = DbIds.PackDatabases(this.XeniaContent);
+            long first = this.FirstCarId ?? DbIds.InstallFirstCar, id;
+            if (!this.FirstCarId.HasValue || this.OldIds == null)
+            {
+                return DbIds.CarId(this.target, this.source, this.CarName, packs, first, !this.FirstCarId.HasValue, out reason);
+            }
+            if (this.OldIds.TryGetValue(this.CarName, out id) && DbIds.CarId(this.target, this.source, this.CarName, packs, id, false, out reason) == id)
+            {
+                reason = "the one it has in the pack being replaced";
+                return id;
+            }
+            while (this.OldIds.ContainsValue(id = DbIds.CarId(this.target, this.source, this.CarName, packs, first, false, out reason)))
+            {
+                first = id + 1;
+            }
+            return id;
+        }
+
         private void RunCore()
         {
             this.stamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture);
@@ -393,7 +415,7 @@ namespace ForzaStudio
                     this.source.Execute("UPDATE Data_Car SET MediaName = ? WHERE Id = ?", this.RenameTo, sourceId);
                 }
                 DbIds.PackContent = this.XeniaContent;
-                this.carId = DbIds.CarId(this.target, this.source, this.CarName, DbIds.PackDatabases(this.XeniaContent), this.FirstCarId ?? DbIds.InstallFirstCar, !this.FirstCarId.HasValue, out reason);
+                this.carId = this.ChooseCarId(out reason);
                 this.ResolveDonor();
                 this.donorId = ToLong(this.DonorScalar("SELECT Id FROM Data_Car WHERE MediaName = ? COLLATE NOCASE", this.DonorMediaName), "the target database has no car " + this.DonorMediaName);
                 object existing = this.target.Scalar("SELECT MediaName FROM Data_Car WHERE Id = ?", this.carId);
